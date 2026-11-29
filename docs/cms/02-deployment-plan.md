@@ -71,8 +71,9 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    `9c53e1a` dengan `[skip ci]`, lalu dispatch `prod` diterima. Run production
    `46265438329` selesai sukses pada 13:04:02 UTC. Log helper mengonfirmasi backup,
    migration, API/CMS healthy, manifest, dan ID layanan terlindungi tidak berubah.
-   Selanjutnya verifikasi origin dari gateway, route hostname dan provisioning
-   akun production. Ikuti
+   Operator kemudian mengonfirmasi API/CMS/PostgreSQL production healthy dan
+   origin dari gateway `status: ok`. Caddy aktif masih hanya merutekan CMS staging
+   dan web; selanjutnya tambahkan route hostname serta provisioning akun production. Ikuti
    [runbook production](../../deploy/cms-production.md).
    Tidak ada data/akun uji staging yang disalin. Backup di luar VM/jadwal/retensi
    dan uji sesi lengkap tetap pekerjaan lanjutan sebelum penerimaan penuh.
@@ -80,7 +81,7 @@ Urutan kelanjutan untuk agent/operator berikutnya:
 3. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
    migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
 
-Status yang belum dilengkapi: origin/hostname/login production, smoke test sesi kandidat terbaru, uji refresh/logout
+Status yang belum dilengkapi: route/hostname/login production, smoke test sesi kandidat terbaru, uji refresh/logout
 dan penolakan akses, serta pemulihan release gagal. Read API, slug/ID, dan metadata
 prefix media artikel uji sudah dicatat pada checkpoint di bawah.
 Cloudflare Access tetap ditunda sesuai keputusan operator. Jalankan langkah VM

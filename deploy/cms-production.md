@@ -6,8 +6,9 @@ sudah dibuat pada exact SHA staging `9b1e789`. Push awal tidak membuat run;
 setelah registrasi workflow pada default branch, manual dispatch diterima dan
 [run pertama](https://github.com/ETH-APPS/eth-web/actions/runs/46265438329)
 selesai sukses pada 13:04:02 UTC. Log helper mengonfirmasi backup, migration,
-API/CMS healthy, dan manifest; verifikasi origin dari gateway, hostname publik,
-serta provisioning/login production masih menunggu. Ikuti status terbaru di
+API/CMS healthy, dan manifest. Operator kemudian mengonfirmasi ketiga container
+production healthy serta health dari gateway `{"status":"ok"}`. Route hostname
+publik serta provisioning/login production masih menunggu. Ikuti status terbaru di
 [deployment CMS](../docs/cms/02-deployment-plan.md). Operator menjalankan command
 VM satu langkah per giliran; agent tidak mengambil akses SSH.
 
@@ -164,8 +165,12 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   selesai, API/CMS healthy, serta ID staging/web/gateway/tunnel tidak berubah.
   Backup: `/var/backups/eth-cms/production/20261129T130345Z-3429678-9b1e7890550c.dump`.
   Manifest: `/var/lib/eth-cms-deploy/production/manifests/20261129T130345Z-3429678-9b1e7890550c509ab1bc959987220523197f8c5a.json`.
-- [ ] Verifikasi origin dari gateway, route Caddy/tunnel, hostname HTTPS, dan
-  akun/login production. Helper sukses belum menjadi bukti layanan publik siap.
+- [x] Operator mengonfirmasi API/CMS `9b1e7890550c` dan PostgreSQL production
+  healthy; gateway menjangkau `http://cms-production:3000/api/health` dengan
+  `{"status":"ok"}`. Caddy aktif masih memuat hanya route CMS staging dan
+  catch-all web, sehingga route production masih harus ditambahkan.
+- [ ] Pasang route Caddy/tunnel, verifikasi hostname HTTPS dan akun/login
+  production. Helper sukses belum menjadi bukti layanan publik siap.
 
 ## Registrasi workflow dan pemicu pertama
 
