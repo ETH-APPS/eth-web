@@ -52,10 +52,13 @@ domain, dan konfigurasi production tetap menggunakan identitas runtime saat ini.
   merespons staging `/api/health` dengan HTTP 200 dan
   `X-Robots-Tag: noindex, nofollow`. Health website production, CMS staging,
   dan CMS production tetap HTTP 200 setelah reload.
-- [ ] Tambahkan hostname/CNAME Named Tunnel ke gateway. Operator menyetujui
-  publikasi web staging sementara tanpa Cloudflare Access pada 30 November;
-  header `noindex` sudah aktif tetapi tidak membatasi pengunjung. Aktifkan
-  Access untuk tim internal setelah izin akun tersedia.
+- [x] Published application route `staging.ethcargoindo.com` pada Named Tunnel
+  `ethcargo` dan CNAME ke `8bb5451e-3ed3-4047-974d-ca88b4027a30.cfargotunnel.com`
+  sudah dibuat. HTTPS publik `/api/health` merespons HTTP 200 dengan
+  `X-Robots-Tag: noindex, nofollow`.
+- [ ] Aktifkan Cloudflare Access untuk tim internal setelah izin akun tersedia.
+  Operator menyetujui publikasi web staging sementara tanpa Access pada
+  30 November; `noindex` tidak membatasi pengunjung.
 - [x] Uji lokal staging lulus: `/api/health` dan Home HTTP 200; artikel
   `airwaybill-adalah` HTTP 200 dengan judul di HTML server, canonical ke
   hostname staging, dan header `noindex, nofollow`. Sitemap HTTP 200 memuat
@@ -63,8 +66,12 @@ domain, dan konfigurasi production tetap menggunakan identitas runtime saat ini.
 - [x] Setelah reload, health lokal apex, `www`, CMS staging, dan CMS
   production tetap HTTP 200. SHA, image, dan prosedur rollback bootstrap
   dicatat di bawah.
-- [ ] Verifikasi HTTPS publik setelah route tunnel tersedia, termasuk health,
-  halaman utama, artikel, sitemap, dan header `noindex` pada hostname staging.
+- [x] HTTPS publik staging lewat `curl` merespons HTTP 200 untuk health,
+  Home, artikel `airwaybill-adalah`, dan sitemap. Keempat respons membawa
+  `X-Robots-Tag: noindex, nofollow`. Health publik apex, `www` (redirect ke
+  apex), CMS staging, dan CMS production juga HTTP 200 setelah route baru.
+  Request Home memakai Python `urllib` mendapat 403; penyebabnya belum
+  diperiksa, sementara `curl` mendapat 200.
 
 ### Persiapan VM dan batas bootstrap
 
@@ -79,7 +86,7 @@ Operator memeriksa source exact SHA, backup jika ada file lama, lalu memvalidasi
 Workflow sudah dipromosikan ke branch `staging` setelah langkah VM ini. Staging
 web mengisi `NUXT_PUBLIC_SITE_URL=https://staging.ethcargoindo.com` tanpa
 secret Ducking; endpoint produk mengembalikan 503 hingga konfigurasi uji siap.
-Route Caddy lokal sudah aktif; hostname Cloudflare masih menunggu konfigurasi.
+Route Caddy dan hostname Cloudflare sudah aktif.
 
 ### Rollback bootstrap web staging
 
