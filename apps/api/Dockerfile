@@ -16,11 +16,13 @@ RUN pnpm --filter api deploy --prod /prod/api
 FROM build AS migration
 WORKDIR /repo/apps/api
 
-RUN chown node:node .corepack.env
+# Release worktrees may have restrictive permissions from the deploy helper's umask.
+RUN chmod -R a+rX /repo
 
 USER node
 
-CMD ["pnpm", "db:migrate:deploy"]
+# Run the installed CLI without requiring Corepack's root-owned build cache.
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 FROM node:24-slim AS runtime
 WORKDIR /app

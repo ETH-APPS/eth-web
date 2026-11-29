@@ -121,8 +121,17 @@ dan production yang belum seluruhnya selesai.
   sebelum membuat `_prisma_migrations`: Corepack mendapat `EACCES` saat user
   `node` membaca `/repo/apps/api/.corepack.env`. API/CMS belum dimulai dan helper
   belum mencapai application swap; Caddy, tunnel, DNS, dan Access tidak diubah.
-- [ ] Perbaiki permission file Corepack pada image migration, promosikan kandidat
-  baru ke `staging`, lalu lanjutkan migration, API, dan CMS.
+- [x] Log run kedua untuk commit `a81bc0b` menunjukkan image API berhasil dibangun,
+  tetapi build image migration gagal pada `chown node:node .corepack.env` karena
+  file tersebut tidak ada. Migration belum dijalankan pada percobaan ini.
+- [x] Perbaikan lokal mengatur izin baca/traversal source image migration untuk
+  user `node` dan menjalankan Prisma CLI terpasang langsung melalui Node, tanpa
+  Corepack atau cache package manager milik root. Build image ARM64, migration
+  ke PostgreSQL 17 sementara, serta pengulangan dengan hasil `No pending migrations
+  to apply` lulus. API lint/build/type-check dan seluruh 58 tes E2E lulus dengan
+  database test sementara. Hasil ini bukan verifikasi deploy VM AMD64.
+- [ ] Promosikan perbaikan image migration yang sudah diuji ke `staging`, lalu
+  verifikasi hasil workflow, migration, API, dan CMS di VM.
 
 ## Persiapan dan bootstrap VM
 

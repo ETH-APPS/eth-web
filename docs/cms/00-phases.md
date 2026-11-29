@@ -206,8 +206,15 @@ mendapat 401 yang benar, bukan 404 route.
   menyentuh database karena user non-root image tidak dapat membaca
   `/repo/apps/api/.corepack.env`; API/CMS belum dimulai dan tahap application
   swap production belum dicapai.
-- [ ] Promosikan perbaikan permission image migration, jalankan ulang migration/
-  API/CMS project `eth-cms-staging`, lalu pasang route dan uji hostname staging.
+- [x] Run kedua commit `a81bc0b` berhenti pada build image migration: `.corepack.env`
+  tidak ada sehingga `chown` gagal. Image API berhasil dibangun; migration belum
+  dijalankan pada percobaan ini.
+- [x] Perbaikan lokal memberi user `node` izin membaca source migration dan
+  menjalankan Prisma CLI langsung tanpa Corepack. Build image ARM64, penerapan
+  ke PostgreSQL 17 sementara, pengulangan tanpa pending migration, lint/build/
+  type-check API, serta seluruh 58 tes E2E lulus. Deployment VM AMD64 belum diuji.
+- [ ] Promosikan perbaikan image migration, jalankan ulang migration/API/CMS
+  project `eth-cms-staging`, lalu pasang route dan uji hostname staging.
 
 ### Fase 6 — Website publik mengonsumsi API
 
