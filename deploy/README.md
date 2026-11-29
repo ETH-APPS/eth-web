@@ -85,14 +85,16 @@ Push perbaikan egress/dokumentasi dilakukan pada branch fitur
 dengan web main `90c7528`; konflik CSS/CTA selesai, build/type-check terkait,
 17 tes web, serta 44 kasus responsive lulus. Snapshot 390/1440px konsisten
 dengan main; detail dan batas pengujian ada pada deployment CMS.
-Release staging saat ini terverifikasi memakai API/CMS `e16d74ac27cf`, healthy.
+Release staging saat ini terverifikasi memakai API/CMS `9b1e7890550c`, healthy.
 Compose root-owned sudah dipasang; koneksi Spaces dan upload banner setelah
 recreate sudah dikonfirmasi operator. Kandidat helper/workflow CMS production
 dari branch `prod` kini tersedia di repository. Helper memakai ulang artifact
 yang sedang healthy di staging, memvalidasi env terpisah, membuat backup sebelum
-migration, dan menyediakan rollback aplikasi; belum dipasang/dijalankan pada VM.
-Langkah berikutnya adalah merilis kandidat automation ke staging, memeriksa
-kapasitas/file production, lalu menyiapkan bootstrap sesuai
+migration, dan menyediakan rollback aplikasi. Helper/Compose/sudoers serta env
+production sudah terpasang dan tervalidasi. Uji dump/restore PostgreSQL sementara
+di VM lulus. Branch `prod` dibuat pada exact SHA staging `9b1e789`; hasil workflow
+bootstrap masih perlu diverifikasi. Berikutnya periksa container, backup, manifest,
+lalu route hostname/provisioning sesuai
 [runbook CMS/API production](cms-production.md).
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
 production existing `main`; nama sumber production belum diubah.
@@ -350,8 +352,8 @@ cukup untuk mengetahui versi aplikasi yang sedang berjalan.
 | [`deploy/cms.compose.yaml`](cms.compose.yaml) | Spec CMS/API/PostgreSQL bersama; untuk staging disalin ke `/etc/eth-cms/staging/cms.compose.yaml`. |
 | [`deploy/deploy-cms-staging.sh`](deploy-cms-staging.sh) | Helper staging, disalin root-owned ke `/usr/local/sbin/deploy-eth-cms-staging`. |
 | [`deploy/github-runner-cms-staging.sudoers`](github-runner-cms-staging.sudoers) | Disalin ke `/etc/sudoers.d/github-runner-deploy-eth-cms-staging`. |
-| [`deploy/deploy-cms-production.sh`](deploy-cms-production.sh) | Kandidat helper promosi artifact; target root-owned `/usr/local/sbin/deploy-eth-cms-production`, belum dipasang. |
-| [`deploy/github-runner-cms-production.sudoers`](github-runner-cms-production.sudoers) | Kandidat aturan sudo khusus helper production; target `/etc/sudoers.d/github-runner-deploy-eth-cms-production`. |
+| [`deploy/deploy-cms-production.sh`](deploy-cms-production.sh) | Helper promosi artifact, terpasang root-owned `/usr/local/sbin/deploy-eth-cms-production`. |
+| [`deploy/github-runner-cms-production.sudoers`](github-runner-cms-production.sudoers) | Aturan sudo khusus helper production, terpasang `/etc/sudoers.d/github-runner-deploy-eth-cms-production`. |
 | `/etc/eth-web/site-url` | File root-owned di VM berisi satu origin HTTPS untuk `NUXT_PUBLIC_SITE_URL`; bukan file repository. |
 | `/etc/eth-web/ducking-signing-secret` | File root-owned mode 0600 di VM berisi signing secret Ducking satu baris; bukan file repository. |
 | `/etc/eth-web/ethcargo-tunnel-token` | Token Named Tunnel di VM saja, owner `root:65532`, mode `0440`; jangan tampilkan atau masukkan Git. |

@@ -73,7 +73,9 @@ Banner sempat terhambat DNS Spaces dan pulih setelah API mendapat bridge egress
 manual. Compose permanen di VM sudah dipasang dan divalidasi; image kandidat
 gabungan `e16d74a` sudah aktif dan healthy. Network `internal`/`egress`, DNS,
 HTTPS Spaces, dan upload banner setelah recreate sudah dikonfirmasi operator.
-Hasil akhir workflow masih perlu dicatat. Automation production disiapkan terpisah;
+Hasil akhir workflow masih perlu dicatat. Kandidat automation `9b1e789` kemudian
+aktif/healthy di staging dan dipush ke `prod` setelah file/env production serta
+uji backup/restore VM lulus. Hasil bootstrap/hostname production belum terverifikasi;
 prosedurnya ada di [runbook CMS/API production](../deploy/cms-production.md).
 List/detail artikel publik merespons 200 dengan metadata cover/banner pada
 prefix `articles/staging`. Refresh/logout dan penolakan akses masih perlu

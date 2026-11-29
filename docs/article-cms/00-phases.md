@@ -52,8 +52,10 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
   prefix `articles/staging`; refresh/logout serta penolakan akses masih perlu diuji. Compose egress VM sudah dipasang permanen;
   image API/CMS kandidat gabungan `e16d74ac27cf` sudah aktif dan healthy.
   Koneksi Spaces dan banner setelah recreate sudah dikonfirmasi; hasil akhir
-  workflow masih perlu dicatat. Kandidat automation CMS production dari `prod`
-  tersedia di [runbook production](../../deploy/cms-production.md), belum dijalankan di VM.
+  workflow masih perlu dicatat. Release staging berikutnya `9b1e789` healthy;
+  helper/env production dan uji backup/restore VM lulus. Branch `prod` dibuat pada
+  SHA tersebut untuk memicu bootstrap; hasil workflow belum terverifikasi.
+  Prosedur ada di [runbook production](../../deploy/cms-production.md).
   Lihat [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.
   Staging ditargetkan memakai subdomain baru dengan akses tim internal. Operator

@@ -256,7 +256,10 @@ mendapat 401 yang benar, bukan 404 route.
   staging, validasi env unik, backup sebelum migration, manifest, dan rollback.
   Sintaks/sudoers/workflow YAML, 19 skenario sandbox, dan dump/restore PostgreSQL 17
   terpisah lulus lokal; ini belum menjadi bukti deployment production.
-- [ ] Rilis kandidat automation ke staging dan bootstrap production sesuai
+- [x] Kandidat automation `9b1e789` healthy di staging; file/env production dan
+  backup/restore PostgreSQL sementara di VM terverifikasi. Branch `prod` dibuat
+  pada exact SHA staging; push memicu workflow production.
+- [ ] Verifikasi hasil bootstrap dan publikasi hostname production sesuai
   [runbook production](../../deploy/cms-production.md).
 - [ ] Lengkapi uji refresh/logout dan penolakan akses, lalu upload → create → read API.
   Detail konfigurasi aktif dan handoff ada di

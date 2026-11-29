@@ -63,10 +63,13 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    source `9b1e789` terkonfirmasi. Validasi env production di VM lulus tanpa
    menampilkan secret. Health/login/list artikel publik staging `200`; auth/me
    dan banners tanpa sesi `401`, semuanya dengan header `noindex, nofollow`.
-   Selanjutnya uji backup/restore VM, pencatatan batas smoke test, dan promosi exact SHA
-   staging ke `prod`. Ikuti [runbook production](../../deploy/cms-production.md).
-   Jangan membuat branch release/push `prod` sebelum prasyarat VM siap karena
-   workflow akan mulai deploy. Tidak ada data/akun uji staging yang disalin.
+   Uji custom dump/restore PostgreSQL sementara di VM lulus. Branch `prod` sudah
+   dibuat pada exact SHA staging `9b1e789` untuk memicu workflow bootstrap.
+   Selanjutnya periksa hasil workflow, container healthy, backup, dan manifest;
+   kemudian route hostname dan provisioning akun production. Ikuti
+   [runbook production](../../deploy/cms-production.md).
+   Tidak ada data/akun uji staging yang disalin. Backup di luar VM/jadwal/retensi
+   dan uji sesi lengkap tetap pekerjaan lanjutan sebelum penerimaan penuh.
    Web masih memakai `main` sampai cutover workflow/helper web terpisah selesai.
 3. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
    migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
@@ -273,8 +276,9 @@ dan production yang belum seluruhnya selesai.
 Operator meminta target alur tiga branch `dev` → `staging` → `prod`. Pada
 pemeriksaan awal remote 29 November, branch release existing masih `main` dan
 `staging`; `dev`/`prod` belum tersedia. Kandidat penggabungan sekarang berada
-di `dev`; branch `prod` belum dibuat. Workflow/helper CMS production untuk `prod`
-sudah disiapkan pada kandidat repository, sementara perpindahan web masih tersisa.
+di `dev`; branch `prod` kemudian dibuat pada exact SHA staging `9b1e789` setelah
+helper/env production dipasang dan uji backup/restore VM lulus. Workflow/helper
+CMS production memakai `prod`, sementara perpindahan web masih tersisa.
 Workflow web production dan helper aktif
 masih terikat `main`. Pergantian nama branch memerlukan perubahan workflow,
 referensi fetch helper, salinan root-owned VM, dan pengaturan default/protection

@@ -1,7 +1,9 @@
 # Bootstrap dan promosi CMS/API production
 
-Disiapkan 29 November 2026. Helper/workflow tersedia sebagai kandidat repository;
-belum dipasang atau dijalankan pada VM production. Ikuti status terbaru di
+Status 29 November 2026: helper/Compose/sudoers serta env production terpasang dan
+tervalidasi di VM; uji dump/restore database sementara di VM lulus. Branch `prod`
+sudah dibuat pada exact SHA staging `9b1e789`; push memicu workflow production.
+Hasil bootstrap, backup, manifest, dan hostname publik belum terverifikasi. Ikuti status terbaru di
 [deployment CMS](../docs/cms/02-deployment-plan.md). Operator menjalankan command
 VM satu langkah per giliran; agent tidak mengambil akses SSH.
 
@@ -140,13 +142,17 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   `Production environment validated without exposing credentials`; database,
   pemisahan password/JWT/secret sesi, origin, dan prefix diperiksa dengan fungsi
   validator helper. Bagian deployment helper tidak dijalankan.
-- [ ] Selesaikan pemeriksaan backup/restore serta prosedur rollback. Backup
-  otomatis helper berada di luar volume database tetapi masih di VM yang sama;
-  salinan di luar VM, jadwal, dan retensi tetap perlu ditetapkan operator.
-- [ ] Promosikan exact SHA staging ke branch `prod` tanpa force-push atau merge
-  baru yang mengubah SHA. Push ini menjalankan workflow production, sehingga
-  lakukan setelah file/env/helper VM siap. Jika SHA merge berbeda, uji SHA baru
-  melalui staging sebelum mempromosikannya.
+- [x] Operator menjalankan uji PostgreSQL 17 pada VM menggunakan script exact
+  source `9b1e789` dengan checksum sesuai. Custom dump direstore ke database uji
+  terpisah dan sentinel terverifikasi; output `PASS PostgreSQL 17 custom
+  dump/restore to a separate test database`. Container/data sementara dibersihkan.
+- [ ] Tetapkan salinan backup di luar VM, jadwal, retensi, dan prosedur pemulihan
+  data production. Backup otomatis helper di luar volume database masih berada
+  pada VM yang sama. Uji database sementara belum membuktikan restore data riil.
+- [x] Branch `prod` dibuat pada `9b1e7890550c509ab1bc959987220523197f8c5a`, sama
+  dengan `staging`, setelah prasyarat VM terverifikasi. Push memicu workflow
+  production; hasil run masih menunggu output operator. Source aplikasi/dependency
+  kandidat sama dengan `e16d74a` yang sebelumnya diuji login/upload oleh operator.
 - [ ] Periksa log workflow, image ID/tag, healthcheck, backup, dan manifest.
   Jangan menyatakan layanan publik siap hanya karena helper sukses.
 
