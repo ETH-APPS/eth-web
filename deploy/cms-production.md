@@ -129,12 +129,12 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   CMS `sha256:0c4639082f17e3381202aa72e0b8f05e095c144dee0ef125ca387d08733b56fc`.
 - [ ] Lengkapi smoke test yang relevan pada kandidat terbaru sebelum promosi.
   Healthcheck dan kesamaan artifact belum membuktikan seluruh alur CMS.
-- [ ] Fetch source kandidat tanpa mengubah HEAD checkout `/opt/eth-web`.
-  Ekstrak helper, Compose, dan sudoers dari exact SHA tersebut; simpan backup
-  salinan lama jika sudah ada. Jangan menimpa Caddy hasil konfigurasi manual.
-- [ ] Validasi `bash -n`, `visudo -cf`, dan Compose memakai env production,
-  kemudian pasang file root-owned pada mode tabel di atas. Helper dan Compose
-  harus identik dengan kandidat yang akan dipromosikan.
+- [x] Helper, Compose, dan sudoers production terpasang. Pemeriksaan operator
+  mengonfirmasi `root:root` dengan mode `755`, `644`, dan `440`; ketiga checksum
+  cocok source `9b1e789`. Tidak ada bukti deployment production pada langkah ini.
+- [ ] Catat hasil validasi sintaks Bash/sudoers dan resolved Compose/env production,
+  termasuk kesesuaian database serta pemisahan password/JWT/secret sesi dari
+  staging. Pemeriksaan checksum/mode belum memverifikasi isi env.
 - [ ] Selesaikan pemeriksaan backup/restore serta prosedur rollback. Backup
   otomatis helper berada di luar volume database tetapi masih di VM yang sama;
   salinan di luar VM, jadwal, dan retensi tetap perlu ditetapkan operator.
