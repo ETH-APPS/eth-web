@@ -73,7 +73,9 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    migration, API/CMS healthy, manifest, dan ID layanan terlindungi tidak berubah.
    Operator kemudian mengonfirmasi API/CMS/PostgreSQL production healthy dan
    origin dari gateway `status: ok`. Caddy aktif masih hanya merutekan CMS staging
-   dan web; selanjutnya tambahkan route hostname serta provisioning akun production. Ikuti
+   dan web. Kandidat route production sudah divalidasi Caddy (`Valid configuration`)
+   dan snapshot tersimpan; selanjutnya pasang/reload, cek health tiap host, lalu
+   konfigurasi tunnel serta provisioning akun production. Ikuti
    [runbook production](../../deploy/cms-production.md).
    Tidak ada data/akun uji staging yang disalin. Backup di luar VM/jadwal/retensi
    dan uji sesi lengkap tetap pekerjaan lanjutan sebelum penerimaan penuh.

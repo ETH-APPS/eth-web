@@ -171,6 +171,11 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   catch-all web, sehingga route production masih harus ditambahkan.
 - [ ] Pasang route Caddy/tunnel, verifikasi hostname HTTPS dan akun/login
   production. Helper sukses belum menjadi bukti layanan publik siap.
+- [x] Kandidat `/etc/eth-cms/production/Caddyfile.candidate` sudah dibuat dengan
+  menambahkan host production sebelum catch-all; route existing dipertahankan.
+  Snapshot awal berada di `/etc/eth-cms/production/Caddyfile.before-production`.
+  Operator mengonfirmasi `Valid configuration` dari Caddy. Warning formatting
+  tidak membatalkan validasi; file aktif belum diubah pada langkah kandidat.
 
 ## Registrasi workflow dan pemicu pertama
 
