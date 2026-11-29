@@ -114,10 +114,15 @@ dan production yang belum seluruhnya selesai.
 - [x] Branch release `staging` dibuat dari commit `4706b80`. Push awal tidak
   mengirim job ke runner karena commit terakhir hanya mengubah dokumentasi dan
   tidak cocok dengan filter `paths`; tidak ada container yang dibuat.
-- [ ] Filter workflow sudah diperluas agar perubahan helper/sudoers staging ikut
-  memicu deploy. Perubahan ini belum dipromosikan ke branch `staging`.
-- [ ] Image kandidat belum dibangun di VM; PostgreSQL/migration/API/CMS staging
-  belum dijalankan; Caddy, Cloudflare Tunnel, DNS, dan Access staging belum diubah.
+- [x] Filter workflow yang diperluas sudah dipromosikan ke branch `staging` pada
+  commit `fb191402199102d8325778c3400dafae9d776d8c`; runner menerima job tersebut.
+- [x] Percobaan deploy pertama berhasil membangun image API, migration, dan CMS
+  dari exact commit serta membuat PostgreSQL staging sehat. Migration berhenti
+  sebelum membuat `_prisma_migrations`: Corepack mendapat `EACCES` saat user
+  `node` membaca `/repo/apps/api/.corepack.env`. API/CMS belum dimulai dan helper
+  belum mencapai application swap; Caddy, tunnel, DNS, dan Access tidak diubah.
+- [ ] Perbaiki permission file Corepack pada image migration, promosikan kandidat
+  baru ke `staging`, lalu lanjutkan migration, API, dan CMS.
 
 ## Persiapan dan bootstrap VM
 

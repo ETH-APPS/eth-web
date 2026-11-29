@@ -199,10 +199,15 @@ mendapat 401 yang benar, bukan 404 route.
   sesudah pemasangan sudah diverifikasi tanpa menjalankan service staging.
 - [x] Branch release `staging` sudah dibuat dari commit `4706b80`. Push awal
   dilewati filter path GitHub sehingga belum ada job atau container staging.
-- [ ] Promosikan perbaikan filter workflow ke `staging`; push tersebut akan
-  memicu build, migration, dan startup project `eth-cms-staging`.
-- [ ] Build image dari exact commit SHA, jalankan database/migration/API/CMS dengan
-  project `eth-cms-staging`, lalu pasang route dan uji hostname staging.
+- [x] Perbaikan filter workflow dipromosikan ke `staging` pada commit kandidat
+  `fb191402199102d8325778c3400dafae9d776d8c`; runner menerima dan menjalankan job.
+- [x] Percobaan deploy pertama membangun ketiga image dari exact commit dan
+  membuat PostgreSQL project `eth-cms-staging` sehat. Migration berhenti sebelum
+  menyentuh database karena user non-root image tidak dapat membaca
+  `/repo/apps/api/.corepack.env`; API/CMS belum dimulai dan tahap application
+  swap production belum dicapai.
+- [ ] Promosikan perbaikan permission image migration, jalankan ulang migration/
+  API/CMS project `eth-cms-staging`, lalu pasang route dan uji hostname staging.
 
 ### Fase 6 — Website publik mengonsumsi API
 

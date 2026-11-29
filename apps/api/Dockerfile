@@ -16,6 +16,8 @@ RUN pnpm --filter api deploy --prod /prod/api
 FROM build AS migration
 WORKDIR /repo/apps/api
 
+RUN chown node:node .corepack.env
+
 USER node
 
 CMD ["pnpm", "db:migrate:deploy"]
