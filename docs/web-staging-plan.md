@@ -24,13 +24,17 @@ domain, dan konfigurasi production tetap menggunakan identitas runtime saat ini.
 
 ## Fase A — Bootstrap web staging
 
-- [ ] Buat workflow web staging dari `staging` dengan filter `apps/web/**`,
+- [x] Workflow web staging sudah disiapkan di repository dengan filter `apps/web/**`,
   `packages/ui/**`, dependency workspace, dan file deployment web staging.
-  Sediakan pemicu manual untuk bootstrap atau verifikasi SHA jika filter push
-  melewati kandidat. Pertahankan workflow CMS staging yang sudah ada.
-- [ ] Siapkan helper, Compose, dan konfigurasi VM khusus staging. Gunakan
+  Pemicu manual tersedia untuk bootstrap; workflow CMS staging tetap ada.
+- [x] Helper, Compose, dan sudoers web staging sudah disiapkan di repository.
+  Helper menerima exact SHA melalui stdin, build image dari worktree bersih,
+  dan menjaga container web production/gateway/tunnel. Bash, sudoers, serta
+  validasi Compose lulus secara lokal.
+- [ ] Pasang helper, Compose, sudoers, dan konfigurasi VM khusus staging. Gunakan
   project dan identitas container terpisah dengan alias gateway `web-staging`.
-  Build dengan label exact SHA dan jalankan healthcheck `/api/health`.
+  Build dengan label exact SHA dan jalankan healthcheck `/api/health`. Penyalinan
+  file root-owned di VM membutuhkan review dan validasi sebelum memicu workflow.
 - [ ] Boot versi web yang masih menggunakan katalog lokal. Gunakan origin
   `https://staging.ethcargoindo.com`. Untuk bagian produk Ducking, gunakan
   fixture atau nonaktifkan panggilan berbayar di staging sampai akses uji siap.
@@ -43,6 +47,22 @@ domain, dan konfigurasi production tetap menggunakan identitas runtime saat ini.
 - [ ] Verifikasi health, Home, artikel yang ada, SSR, canonical, dan sitemap
   staging. Periksa ulang health apex/`www` dan kedua CMS. Catat SHA, image,
   hasil uji, dan cara rollback container/route staging di dokumentasi.
+
+### Persiapan VM dan batas bootstrap
+
+| File repository | Lokasi VM | Owner dan mode |
+| --- | --- | --- |
+| `deploy/deploy-web-staging.sh` | `/usr/local/sbin/deploy-eth-web-staging` | `root:root 0755` |
+| `deploy/web-staging.compose.yaml` | `/etc/eth-web/staging/web.compose.yaml` | `root:root 0644` |
+| `deploy/github-runner-web-staging.sudoers` | `/etc/sudoers.d/github-runner-deploy-eth-web-staging` | `root:root 0440` |
+
+Operator memeriksa source exact SHA, backup jika ada file lama, lalu memvalidasi
+`bash -n`, `visudo -cf`, dan `docker compose config --quiet` terhadap file aktif.
+Workflow baru dipromosikan ke branch `staging` setelah langkah VM ini. Push ke
+`dev` hanya menyimpan kandidat kode. Staging web mengisi
+`NUXT_PUBLIC_SITE_URL=https://staging.ethcargoindo.com` dan tidak memasang
+secret Ducking; endpoint produk mengembalikan 503 hingga konfigurasi uji siap.
+Route Caddy dan Cloudflare disiapkan sesudah container web staging healthy.
 
 ## Fase B — Satukan sumber rilis production ke `main`
 

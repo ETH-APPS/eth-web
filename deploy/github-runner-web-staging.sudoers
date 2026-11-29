@@ -1,0 +1,2 @@
+Defaults:github-runner secure_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+github-runner ALL=(root) NOPASSWD: /usr/local/sbin/deploy-eth-web-staging ""

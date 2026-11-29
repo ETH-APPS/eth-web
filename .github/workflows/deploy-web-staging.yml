@@ -1,0 +1,35 @@
+name: Deploy web staging to VM
+
+on:
+  push:
+    branches:
+      - staging
+    paths:
+      - .github/workflows/deploy-web-staging.yml
+      - apps/web/**
+      - packages/ui/**
+      - deploy/web-staging.compose.yaml
+      - deploy/deploy-web-staging.sh
+      - deploy/github-runner-web-staging.sudoers
+      - .dockerignore
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: staging-web
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'ETH-APPS/eth-web' && github.ref == 'refs/heads/staging'
+    runs-on: [self-hosted, Linux, X64, eth-web-production]
+    timeout-minutes: 45
+    steps:
+      - name: Deploy the triggering staging revision
+        shell: bash
+        run: printf '%s\n' "$GITHUB_SHA" | sudo -n /usr/local/sbin/deploy-eth-web-staging

@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+
+# Deploy an exact staging commit into an isolated web-only Compose project.
+set -Eeuo pipefail
+umask 027
+export PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+unset BASH_ENV CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME DOCKER_CONTEXT DOCKER_HOST \
+  ENV GIT_CONFIG_COUNT GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE IMAGE_TAG
+
+readonly REPO_DIR='/opt/eth-web'
+readonly REPO_URL='git@github.com:ETH-APPS/eth-web.git'
+readonly RELEASE_ROOT='/var/lib/eth-web-staging-deploy/releases'
+readonly HELPER_PATH='/usr/local/sbin/deploy-eth-web-staging'
+readonly COMPOSE_PATH='/etc/eth-web/staging/web.compose.yaml'
+readonly PROJECT_NAME='eth-web-staging'
+readonly IMAGE_NAME='eth-web-staging'
+readonly DEPLOY_KEY='/home/ethapps/.ssh/eth-web-deploy'
+readonly KNOWN_HOSTS='/home/ethapps/.ssh/known_hosts'
+
+fail() { printf '[deploy-web-staging] ERROR: %s\n' "$*" >&2; exit 1; }
+log() { printf '[deploy-web-staging] %s\n' "$*"; }
+
+git_as_ethapps() {
+  local directory="$1"
+  shift
+  runuser -u ethapps -- env -i HOME='/home/ethapps' PATH='/usr/bin:/bin' \
+    GIT_SSH_COMMAND="ssh -p 443 -o Hostname=ssh.github.com -o HostKeyAlias=github.com -o ConnectTimeout=15 -i ${DEPLOY_KEY} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${KNOWN_HOSTS}" \
+    git -C "$directory" "$@"
+}
+
+compose() {
+  local tag="$1"
+  shift
+  env -i HOME='/root' PATH="$PATH" IMAGE_TAG="$tag" \
+    docker compose --project-name "$PROJECT_NAME" --env-file /dev/null \
+      --file "$COMPOSE_PATH" "$@"
+}
+
+container_id() {
+  local project="$1" service="$2"
+  docker ps --no-trunc --quiet \
+    --filter "label=com.docker.compose.project=${project}" \
+    --filter "label=com.docker.compose.service=${service}"
+}
+
+single_container_id() {
+  local ids
+  ids="$(container_id "$1" "$2")"
+  [[ -n "$ids" && "$ids" != *$'\n'* ]] || fail "expected one running $2 in $1"
+  printf '%s\n' "$ids"
+}
+
+wait_healthy() {
+  local id="$1" deadline=$((SECONDS + 180)) status
+  while ((SECONDS < deadline)); do
+    status="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$id")"
+    [[ "$status" == 'running healthy' ]] && return 0
+    [[ "$status" == *' unhealthy' || "$status" == *' missing' || "$status" == exited* || "$status" == dead* ]] && return 1
+    sleep 2
+  done
+  return 1
+}
+
+[[ "$EUID" -eq 0 && "$#" -eq 0 ]] || fail 'root and no arguments required'
+IFS= read -r REQUESTED_SHA || fail 'expected commit SHA on stdin'
+[[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid commit SHA'
+if IFS= read -r _; then fail 'expected one line on stdin'; fi
+
+[[ -d "$REPO_DIR/.git" && -f "$DEPLOY_KEY" && -f "$KNOWN_HOSTS" ]] || fail 'deploy prerequisites missing'
+[[ -f "$COMPOSE_PATH" && ! -L "$COMPOSE_PATH" ]] || fail 'Compose file missing or unsafe'
+[[ "$(stat -c '%U:%G %a' "$COMPOSE_PATH")" == 'root:root 644' ]] || fail 'Compose file must be root:root 644'
+[[ "$(stat -c '%U:%G %a' "$HELPER_PATH")" == 'root:root 755' ]] || fail 'helper must be root:root 755'
+docker network inspect eth-web_default >/dev/null
+
+# The production CMS helper also takes the production web lock.
+exec 9>/run/lock/eth-web-deploy.lock
+flock -n 9 || fail 'another web or CMS production deployment is running'
+exec 8>/run/lock/eth-web-staging-deploy.lock
+flock -n 8 || fail 'another web staging deployment is running'
+
+PROD_WEB_ID="$(single_container_id eth-web web)"
+GATEWAY_ID="$(single_container_id eth-web gateway)"
+TUNNEL_ID="$(single_container_id eth-web-named-tunnel cloudflared)"
+wait_healthy "$PROD_WEB_ID" || fail 'production web is unhealthy'
+wait_healthy "$GATEWAY_ID" || fail 'gateway is unhealthy'
+
+log 'fetching origin/staging'
+git_as_ethapps "$REPO_DIR" fetch --force --no-tags "$REPO_URL" \
+  '+refs/heads/staging:refs/remotes/origin/staging'
+TARGET_SHA="$(git_as_ethapps "$REPO_DIR" rev-parse --verify 'refs/remotes/origin/staging^{commit}')"
+[[ "$TARGET_SHA" == "$REQUESTED_SHA" ]] || fail 'staging head differs from requested commit'
+TARGET_TAG="$(git_as_ethapps "$REPO_DIR" rev-parse --short=12 "$TARGET_SHA")"
+[[ "$TARGET_TAG" =~ ^[0-9a-f]{12,40}$ ]] || fail 'invalid image tag'
+readonly TARGET_IMAGE="${IMAGE_NAME}:${TARGET_TAG}"
+readonly RELEASE_DIR="${RELEASE_ROOT}/${TARGET_SHA}"
+
+install -d -o ethapps -g ethapps -m 0750 "$RELEASE_ROOT"
+if [[ -e "$RELEASE_DIR" ]]; then
+  [[ -d "$RELEASE_DIR" && -f "$RELEASE_DIR/.git" ]] || fail 'unsafe release directory'
+  [[ "$(git_as_ethapps "$RELEASE_DIR" rev-parse --verify HEAD)" == "$TARGET_SHA" ]] || fail 'release SHA mismatch'
+  [[ -z "$(git_as_ethapps "$RELEASE_DIR" status --porcelain --untracked-files=all)" ]] || fail 'release worktree dirty'
+else
+  git_as_ethapps "$REPO_DIR" worktree add --detach "$RELEASE_DIR" "$TARGET_SHA"
+fi
+cmp --silent "$HELPER_PATH" "$RELEASE_DIR/deploy/deploy-web-staging.sh" || fail 'installed helper differs from release'
+cmp --silent "$COMPOSE_PATH" "$RELEASE_DIR/deploy/web-staging.compose.yaml" || fail 'installed Compose differs from release'
+compose "$TARGET_TAG" config --quiet
+
+OLD_WEB_ID="$(container_id "$PROJECT_NAME" web)"
+[[ "$OLD_WEB_ID" != *$'\n'* ]] || fail 'multiple staging web containers'
+OLD_IMAGE=''
+if [[ -n "$OLD_WEB_ID" ]]; then
+  wait_healthy "$OLD_WEB_ID" || fail 'existing staging web is unhealthy'
+  OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$OLD_WEB_ID")"
+  [[ "$OLD_IMAGE" == "${IMAGE_NAME}:"* ]] || fail 'unexpected staging web image'
+fi
+
+if ! docker image inspect "$TARGET_IMAGE" >/dev/null 2>&1 || \
+  [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$TARGET_IMAGE")" != "$TARGET_SHA" ]]; then
+  log "building ${TARGET_IMAGE}"
+  docker build --label "org.opencontainers.image.revision=${TARGET_SHA}" \
+    --tag "$TARGET_IMAGE" --file "$RELEASE_DIR/apps/web/Dockerfile" "$RELEASE_DIR"
+fi
+[[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$TARGET_IMAGE")" == "$TARGET_SHA" ]] || fail 'image revision mismatch'
+[[ "$(container_id eth-web web)" == "$PROD_WEB_ID" && "$(container_id eth-web gateway)" == "$GATEWAY_ID" && "$(container_id eth-web-named-tunnel cloudflared)" == "$TUNNEL_ID" ]] || fail 'production changed during build'
+
+swap_started=false
+rollback() {
+  local exit_code="$1"
+  local restored_id
+  trap - EXIT INT TERM
+  if [[ "$swap_started" == true ]]; then
+    if [[ -n "$OLD_IMAGE" ]]; then
+      log "restoring ${OLD_IMAGE}"
+      if compose "${OLD_IMAGE#${IMAGE_NAME}:}" up --detach --no-build --no-deps web; then
+        restored_id="$(container_id "$PROJECT_NAME" web)"
+        if [[ -n "$restored_id" ]] && wait_healthy "$restored_id"; then
+          log 'staging rollback succeeded'
+        else
+          log 'URGENT: staging rollback did not become healthy'
+        fi
+      else
+        log 'URGENT: staging rollback failed'
+      fi
+    else
+      log 'removing failed staging web bootstrap'
+      compose "$TARGET_TAG" stop web || true
+      compose "$TARGET_TAG" rm --force --stop web || true
+    fi
+  fi
+  exit "$exit_code"
+}
+trap 'rollback $?' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+swap_started=true
+compose "$TARGET_TAG" up --detach --no-build --no-deps web
+NEW_WEB_ID="$(single_container_id "$PROJECT_NAME" web)"
+wait_healthy "$NEW_WEB_ID" || fail 'staging web did not become healthy'
+[[ "$(container_id eth-web web)" == "$PROD_WEB_ID" && "$(container_id eth-web gateway)" == "$GATEWAY_ID" && "$(container_id eth-web-named-tunnel cloudflared)" == "$TUNNEL_ID" ]] || fail 'production changed during staging deploy'
+swap_started=false
+log "deployed ${TARGET_SHA} to web staging"
