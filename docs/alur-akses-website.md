@@ -76,7 +76,10 @@ HTTPS Spaces, dan upload banner setelah recreate sudah dikonfirmasi operator.
 Hasil akhir workflow masih perlu dicatat. Kandidat automation `9b1e789` kemudian
 aktif/healthy di staging dan dipush ke `prod` setelah file/env production serta
 uji backup/restore VM lulus. Setelah registrasi workflow pada default branch dan
-dispatch, bootstrap run `46265438329` sukses; hostname/login production belum terverifikasi;
+dispatch, bootstrap run `46265438329` sukses. Origin production healthy dan
+route Caddy production sudah direload; health lokal production/staging/web
+masing-masing HTTP 200, kedua CMS dengan `noindex, nofollow`. Route tunnel/DNS,
+HTTPS publik serta login production belum terverifikasi;
 prosedurnya ada di [runbook CMS/API production](../deploy/cms-production.md).
 List/detail artikel publik merespons 200 dengan metadata cover/banner pada
 prefix `articles/staging`. Refresh/logout dan penolakan akses masih perlu

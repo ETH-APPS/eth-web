@@ -56,7 +56,10 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
   helper/env production dan uji backup/restore VM lulus. Branch `prod` dibuat pada
   SHA tersebut. Setelah registrasi workflow pada default branch dan dispatch,
   run `46265438329` sukses dengan backup, migration, healthcheck, dan manifest.
-  Verifikasi origin/hostname serta login production masih menunggu.
+  Operator mengonfirmasi origin production healthy. Route Caddy production sudah
+  dipasang/reload; health lokal production, staging, dan web HTTP 200, kedua CMS
+  berheader `noindex, nofollow`. Route tunnel/DNS, HTTPS publik serta login
+  production masih menunggu.
   Prosedur ada di [runbook production](../../deploy/cms-production.md).
   Lihat [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.

@@ -261,7 +261,11 @@ mendapat 401 yang benar, bukan 404 route.
   pada exact SHA staging. Push awal tidak membuat run; registrasi workflow pada
   default branch dan dispatch kemudian menghasilkan run `46265438329` sukses.
   Log mengonfirmasi backup, migration, healthcheck, dan manifest production.
-- [ ] Verifikasi hasil bootstrap dan publikasi hostname production sesuai
+- [x] Operator mengonfirmasi API/CMS/PostgreSQL production healthy dan origin
+  gateway `status: ok`. Route Caddy production dipasang, divalidasi, dan direload
+  `SIGUSR1`; health lokal production/staging/web HTTP 200, kedua CMS berheader
+  `noindex, nofollow` pada 13:18:46 UTC.
+- [ ] Lengkapi route Cloudflare Tunnel/DNS serta HTTPS/login production sesuai
   [runbook production](../../deploy/cms-production.md).
 - [ ] Lengkapi uji refresh/logout dan penolakan akses, lalu upload → create → read API.
   Detail konfigurasi aktif dan handoff ada di
@@ -269,7 +273,8 @@ mendapat 401 yang benar, bukan 404 route.
 
 Deploy, login, create banner, dan publish artikel uji staging sudah dilaporkan
 berhasil. Spec egress permanen, koneksi Spaces, dan banner setelah recreate sudah
-terverifikasi; penerimaan sesi/artikel lengkap serta rilis production masih menunggu.
+terverifikasi; bootstrap dan routing lokal production juga berhasil. Penerimaan
+sesi/artikel lengkap serta publikasi hostname/login production masih menunggu.
 Kandidat `dev` sudah menggabungkan CMS/perbaikan egress `c942e67` dan web main
 `90c7528`; konflik selesai, build/type-check web/CMS/API, 17 tes web, serta
 44 kasus responsive lulus. Kandidat `e16d74a` sudah dipush ke staging sesudah

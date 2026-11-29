@@ -96,8 +96,11 @@ di VM lulus. Branch `prod` dibuat pada exact SHA staging `9b1e789`. Push awal ti
 membuat run; registrasi workflow di default branch melalui commit CI-only
 `9c53e1a` dan dispatch `prod` kemudian memulai run `46265438329`.
 Run tersebut selesai sukses; log mengonfirmasi backup, migration, API/CMS healthy,
-manifest, dan ID layanan terlindungi tidak berubah. Berikutnya verifikasi origin
-dari gateway, route hostname/provisioning sesuai
+manifest, dan ID layanan terlindungi tidak berubah. Operator mengonfirmasi
+origin production healthy, lalu route Caddy dipasang dan direload. Pada
+13:18:46 UTC, health lokal production/staging/web HTTP 200; kedua host CMS
+memiliki `X-Robots-Tag: noindex, nofollow`. Berikutnya route production pada
+Cloudflare Tunnel `ethcargo`, verifikasi HTTPS publik, dan provisioning/login sesuai
 [runbook CMS/API production](cms-production.md).
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
 production existing `main`; nama sumber production belum diubah.

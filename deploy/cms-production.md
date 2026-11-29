@@ -7,8 +7,11 @@ setelah registrasi workflow pada default branch, manual dispatch diterima dan
 [run pertama](https://github.com/ETH-APPS/eth-web/actions/runs/46265438329)
 selesai sukses pada 13:04:02 UTC. Log helper mengonfirmasi backup, migration,
 API/CMS healthy, dan manifest. Operator kemudian mengonfirmasi ketiga container
-production healthy serta health dari gateway `{"status":"ok"}`. Route hostname
-publik serta provisioning/login production masih menunggu. Ikuti status terbaru di
+production healthy serta health dari gateway `{"status":"ok"}`. Route Caddy
+production kemudian dipasang dan direload pada 13:18:46 UTC; health lokal
+production, staging, dan web masing-masing HTTP 200. Kedua host CMS mengirim
+`X-Robots-Tag: noindex, nofollow`. Route Cloudflare Tunnel, HTTPS publik, serta
+provisioning/login production masih menunggu. Ikuti status terbaru di
 [deployment CMS](../docs/cms/02-deployment-plan.md). Operator menjalankan command
 VM satu langkah per giliran; agent tidak mengambil akses SSH.
 
@@ -167,15 +170,20 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   Manifest: `/var/lib/eth-cms-deploy/production/manifests/20261129T130345Z-3429678-9b1e7890550c509ab1bc959987220523197f8c5a.json`.
 - [x] Operator mengonfirmasi API/CMS `9b1e7890550c` dan PostgreSQL production
   healthy; gateway menjangkau `http://cms-production:3000/api/health` dengan
-  `{"status":"ok"}`. Caddy aktif masih memuat hanya route CMS staging dan
-  catch-all web, sehingga route production masih harus ditambahkan.
-- [ ] Pasang route Caddy/tunnel, verifikasi hostname HTTPS dan akun/login
-  production. Helper sukses belum menjadi bukti layanan publik siap.
+  `{"status":"ok"}`.
 - [x] Kandidat `/etc/eth-cms/production/Caddyfile.candidate` sudah dibuat dengan
   menambahkan host production sebelum catch-all; route existing dipertahankan.
   Snapshot awal berada di `/etc/eth-cms/production/Caddyfile.before-production`.
   Operator mengonfirmasi `Valid configuration` dari Caddy. Warning formatting
   tidak membatalkan validasi; file aktif belum diubah pada langkah kandidat.
+- [x] Operator memasang kandidat ke file bind mount aktif dengan mempertahankan
+  inode, memvalidasi file aktif, dan reload `SIGUSR1`. Pada 13:18:46 UTC,
+  `http://127.0.0.1:8080/api/health` dengan Host production, staging, serta web
+  masing-masing merespons HTTP 200 dan `{"status":"ok"}`. Kedua host CMS
+  memiliki `X-Robots-Tag: noindex, nofollow`; web tidak memiliki header tersebut.
+- [ ] Tambahkan/verifikasi Published application route dan DNS production pada
+  tunnel `ethcargo`, lalu periksa HTTPS publik dan akun/login production.
+  Pemeriksaan lokal belum membuktikan hostname publik dapat diakses.
 
 ## Registrasi workflow dan pemicu pertama
 
@@ -199,8 +207,8 @@ tidak ada run aktif dan head `prod` masih cocok dengan artifact staging.
 
 ## Caddy, tunnel, dan hostname production
 
-Setelah CMS/API production healthy, tambahkan blok berikut ke kandidat Caddy
-sebelum catch-all web. Pertahankan blok CMS staging yang sudah aktif:
+Blok berikut sudah aktif di Caddy sejak 29 November pukul 13:18:46 UTC,
+sebelum catch-all web. Blok CMS staging tetap dipertahankan:
 
 ```caddyfile
 http://cms.ethcargoindo.com {
