@@ -1,0 +1,42 @@
+name: Deploy CMS production to VM
+
+on:
+  push:
+    branches:
+      - prod
+    paths:
+      - .github/workflows/deploy-cms-production.yml
+      - apps/api/**
+      - apps/cms/**
+      - deploy/cms.compose.yaml
+      - deploy/deploy-cms-production.sh
+      - deploy/github-runner-cms-production.sudoers
+      - .dockerignore
+      - package.json
+      - packages/ui/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - turbo.json
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: production-cms
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Promote tested CMS artifacts
+    if: github.repository == 'ETH-APPS/eth-web' && github.ref == 'refs/heads/prod'
+    runs-on:
+      - self-hosted
+      - Linux
+      - X64
+      - eth-web-production
+    timeout-minutes: 60
+
+    steps:
+      - name: Deploy the triggering production revision
+        shell: bash
+        run: printf '%s\n' "$GITHUB_SHA" | sudo -n /usr/local/sbin/deploy-eth-cms-production

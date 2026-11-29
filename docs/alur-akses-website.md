@@ -71,10 +71,13 @@ profil penulis, dan login API sudah berhasil disiapkan/diverifikasi, lalu
 mengonfirmasi login browser, create banner, serta publish artikel uji berhasil.
 Banner sempat terhambat DNS Spaces dan pulih setelah API mendapat bridge egress
 manual. Compose permanen di VM sudah dipasang dan divalidasi; image kandidat
-gabungan `e16d74a` sudah aktif dan healthy. Hasil akhir workflow dan koneksi
-Spaces setelah recreate masih perlu dicatat.
-Refresh/logout, penolakan akses, prefix media, dan read API masih
-perlu diverifikasi lengkap; detail ada di
+gabungan `e16d74a` sudah aktif dan healthy. Network `internal`/`egress`, DNS,
+HTTPS Spaces, dan upload banner setelah recreate sudah dikonfirmasi operator.
+Hasil akhir workflow masih perlu dicatat. Automation production disiapkan terpisah;
+prosedurnya ada di [runbook CMS/API production](../deploy/cms-production.md).
+List/detail artikel publik merespons 200 dengan metadata cover/banner pada
+prefix `articles/staging`. Refresh/logout dan penolakan akses masih perlu
+diverifikasi; detail ada di
 [deployment CMS](cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).
 
 ## Alternatif masa depan: akses langsung melalui IP publik

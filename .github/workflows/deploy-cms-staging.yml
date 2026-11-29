@@ -6,11 +6,15 @@ on:
       - staging
     paths:
       - .github/workflows/deploy-cms-staging.yml
+      - .github/workflows/deploy-cms-production.yml
       - apps/api/**
       - apps/cms/**
       - deploy/cms.compose.yaml
       - deploy/deploy-cms-staging.sh
       - deploy/github-runner-cms-staging.sudoers
+      - deploy/deploy-cms-production.sh
+      - deploy/github-runner-cms-production.sudoers
+      - .dockerignore
       - package.json
       - packages/ui/**
       - pnpm-lock.yaml

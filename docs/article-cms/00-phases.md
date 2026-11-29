@@ -48,10 +48,12 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
   dan healthcheck API/CMS di VM pada 29 November. Health endpoint dan halaman login
   hostname publik sudah terverifikasi HTTP 200 dengan `noindex`; provisioning akun
   uji, login API/browser, create banner, dan publish artikel uji dilaporkan
-  berhasil. Read API/prefix media, refresh/logout, serta penolakan akses masih
-  perlu diverifikasi lengkap. Compose egress VM sudah dipasang permanen;
+  berhasil. List/detail API publik merespons 200 dan metadata media memakai
+  prefix `articles/staging`; refresh/logout serta penolakan akses masih perlu diuji. Compose egress VM sudah dipasang permanen;
   image API/CMS kandidat gabungan `e16d74ac27cf` sudah aktif dan healthy.
-  Hasil akhir workflow serta koneksi Spaces setelah recreate masih perlu dicatat.
+  Koneksi Spaces dan banner setelah recreate sudah dikonfirmasi; hasil akhir
+  workflow masih perlu dicatat. Kandidat automation CMS production dari `prod`
+  tersedia di [runbook production](../../deploy/cms-production.md), belum dijalankan di VM.
   Lihat [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.
   Staging ditargetkan memakai subdomain baru dengan akses tim internal. Operator
@@ -231,7 +233,8 @@ dipromosikan ke `main` dan production. Checklist operasional terbaru ada di
 - [ ] Setelah staging lulus, siapkan deployment API dan PostgreSQL production
    (belum ada saat ini), backup serta migration schema, dan CMS production di
    `cms.ethcargoindo.com`. Catat SHA/artifact staging yang dipromosikan melalui
-   `main`; lakukan smoke test CMS/API. Cutover web dan migrasi tujuh artikel
+   `prod` sebagai exact SHA/artifact staging; lakukan smoke test CMS/API.
+   Web masih memakai main sampai migrasi pipeline tersendiri. Cutover web dan migrasi tujuh artikel
    dilakukan terpisah setelah rilis CMS ini.
 
 - [ ] **Fase 5 selesai:** CMS/API staging dan production menjalankan release teruji;

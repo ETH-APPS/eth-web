@@ -172,8 +172,9 @@ mendapat 401 yang benar, bukan 404 route.
   termasuk CI, bootstrap VM, isolasi environment, backup, serta rollback.
 - [ ] Deploy kandidat ke staging; uji login → upload → create → read API dengan
   database dan prefix Spaces staging. Jangan mengirim data test ke production.
-- [ ] Setelah staging lulus, merge/promosikan perubahan teruji ke `main`, lalu
-  deploy release CMS/API production. Catat SHA/artifact yang diuji dan dirilis.
+- [ ] Setelah staging lulus dan bootstrap VM siap, promosikan exact SHA/artifact
+  teruji ke `prod`, lalu deploy CMS/API production. Web existing masih memakai
+  `main` sampai cutover pipeline web tersendiri selesai.
 - [ ] Provision akun penulis/permission/profile dan banner production secara
   terkontrol; jangan menyalin password dummy atau record sesi development.
 - [ ] **Fase 5 selesai:** CMS production bisa login dan create melalui API
@@ -245,21 +246,32 @@ mendapat 401 yang benar, bukan 404 route.
   Compose repository juga sudah lulus validasi dan pengujian DNS/HTTPS lokal.
 - [x] Compose egress dari `c942e67` sudah diambil dengan checksum cocok, divalidasi,
   dibackup, lalu dipasang di VM. Operator mengonfirmasi owner/mode `root:root 644`.
-- [x] Operator melaporkan artikel uji sudah terbit. Slug/ID, public read API,
-  prefix media, dan uji sesi masih perlu dicatat untuk penerimaan lengkap.
+- [x] Operator melaporkan artikel uji sudah terbit. List/detail API publik
+  merespons 200 dan metadata cover/banner memakai `articles/staging`; slug/ID
+  tercatat pada deployment CMS. Uji sesi masih perlu dilengkapi.
+- [x] Pada release `e16d74a`, operator mengonfirmasi API tetap terhubung ke
+  `internal`/`egress`, DNS dan HTTPS Spaces terjangkau, serta create/upload banner
+  berhasil setelah recreate. Perbaikan egress kini terverifikasi pada release baru.
+- [x] Kandidat helper/workflow CMS/API production tersedia dengan promosi artifact
+  staging, validasi env unik, backup sebelum migration, manifest, dan rollback.
+  Sintaks/sudoers/workflow YAML, 19 skenario sandbox, dan dump/restore PostgreSQL 17
+  terpisah lulus lokal; ini belum menjadi bukti deployment production.
+- [ ] Rilis kandidat automation ke staging dan bootstrap production sesuai
+  [runbook production](../../deploy/cms-production.md).
 - [ ] Lengkapi uji refresh/logout dan penolakan akses, lalu upload → create → read API.
   Detail konfigurasi aktif dan handoff ada di
   [checkpoint setelah login](02-deployment-plan.md#handoff-setelah-login-staging-berhasil--29-november-2026).
 
 Deploy, login, create banner, dan publish artikel uji staging sudah dilaporkan
-berhasil. Spec egress permanen sudah dipasang; verifikasi setelah recreate dan
-penerimaan lengkap masih menunggu.
+berhasil. Spec egress permanen, koneksi Spaces, dan banner setelah recreate sudah
+terverifikasi; penerimaan sesi/artikel lengkap serta rilis production masih menunggu.
 Kandidat `dev` sudah menggabungkan CMS/perbaikan egress `c942e67` dan web main
 `90c7528`; konflik selesai, build/type-check web/CMS/API, 17 tes web, serta
 44 kasus responsive lulus. Kandidat `e16d74a` sudah dipush ke staging sesudah
 Compose VM terpasang. Output Docker operator mengonfirmasi image API/CMS
 `e16d74ac27cf` aktif dan healthy; PostgreSQL juga healthy. Hasil akhir workflow
-serta koneksi Spaces setelah recreate masih perlu dilengkapi.
+masih perlu dicatat; koneksi Spaces dan upload banner setelah recreate sudah
+dikonfirmasi operator.
 Target alur branch berikutnya adalah `dev` → `staging` → `prod`,
 dengan migrasi deployment dari `main` yang perlu disiapkan tersendiri.
 Lanjutkan dari [NEXT deployment](02-deployment-plan.md#next--setelah-push-perbaikan-egress-dan-handoff).

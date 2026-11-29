@@ -1,0 +1,211 @@
+# Bootstrap dan promosi CMS/API production
+
+Disiapkan 29 November 2026. Helper/workflow tersedia sebagai kandidat repository;
+belum dipasang atau dijalankan pada VM production. Ikuti status terbaru di
+[deployment CMS](../docs/cms/02-deployment-plan.md). Operator menjalankan command
+VM satu langkah per giliran; agent tidak mengambil akses SSH.
+
+## Batas layanan dan branch
+
+| Bagian | Production CMS/API |
+| --- | --- |
+| Branch release | `prod`, dipromosikan dengan fast-forward dari SHA teruji staging |
+| Project Compose | `eth-cms-production` |
+| CMS hostname | `cms.ethcargoindo.com` |
+| Alias pada network gateway | `cms-production` |
+| Upstream CMS ke API | `http://api:3001` pada network internal production |
+| Database | `eth_apps_production`, volume project production tersendiri |
+| Spaces prefix | `articles/production` |
+| Backup sebelum migration | `/var/backups/eth-cms/production/` |
+| Manifest release | `/var/lib/eth-cms-deploy/production/manifests/` |
+
+Website marketing tetap dirilis dari `main` dengan helper web existing sampai
+cutover pipeline web ke `prod` disiapkan. Rilis CMS/API melalui `prod` tidak
+mengganti web, gateway, tunnel, atau database staging. Jangan mengambil alih
+`api.ethcargoindo.com`, yang masih dipakai layanan sebelumnya.
+
+## Apa yang dilakukan helper production
+
+[`deploy-cms-production.sh`](deploy-cms-production.sh) menerima satu exact commit
+SHA melalui stdin dan menolak argumen. Workflow
+[`deploy-cms-production.yml`](../.github/workflows/deploy-cms-production.yml)
+hanya menerima branch `prod`; runner hanya diberi akses sudo ke helper root-owned.
+
+1. Memeriksa mode/owner helper, Compose, dan env production serta konfigurasi
+   staging yang dipakai untuk memeriksa pemisahan secret.
+2. Mengambil lock production CMS, staging CMS, dan web. Deployment lain yang
+   memakai lock tersebut harus selesai terlebih dahulu; tidak ada proses dibunuh.
+3. Fetch `prod` dan `staging` melalui deploy key read-only SSH 443. SHA pemicu
+   harus sama dengan head `origin/prod` dan termasuk riwayat staging.
+4. Membuat worktree source bersih dan membandingkan helper/Compose terpasang
+   dengan source kandidat. Push tidak memperbarui file root-owned di VM.
+5. Menggunakan ulang image API, migration, dan CMS dari SHA tersebut. Tidak ada
+   build, pull ulang artifact aplikasi, atau fallback ke HEAD terbaru. Label
+   revision harus cocok, dan image ID API/CMS harus sama dengan container yang
+   sedang healthy di staging.
+6. Memvalidasi konfigurasi resolved Compose tanpa menampilkan nilai rahasia.
+   Validasi berjalan melalui Node pada container sementara tanpa network.
+   Database/user/password, JWT, dan secret sesi harus khusus production;
+   origin CMS dan prefix Spaces juga harus tepat.
+7. Bootstrap PostgreSQL bila belum ada. Database existing yang sehat dipakai
+   kembali tanpa recreate otomatis; pergantian image/database adalah pekerjaan
+   maintenance tersendiri. Tunggu TCP serta query SQL siap, bukan hanya socket
+   sementara saat init PostgreSQL.
+8. Menyimpan custom dump `pg_dump` sebelum migration, memeriksa hasil tidak kosong,
+   dan memeriksa archive dengan `pg_restore --list`. Backup gagal menghentikan
+   deploy sebelum migration. File `.partial` bukan backup yang sudah tervalidasi.
+9. Menjalankan committed migration dengan `migrate deploy`, lalu mengganti API
+   dan CMS production secara berurutan dan menunggu healthy. Tidak ada `down`
+   atau penghapusan volume.
+10. Jika gagal setelah swap, mencoba mengembalikan image aplikasi sebelumnya.
+    Saat bootstrap pertama, hanya aplikasi baru yang dihentikan/dihapus; database
+    dan backup dipertahankan. Workflow tetap gagal meskipun rollback berhasil.
+11. Memastikan ID web/gateway/tunnel, aplikasi staging, serta PostgreSQL
+    production tetap sesuai, lalu menyimpan manifest berisi SHA, image ID,
+    tag sebelumnya, dan lokasi backup.
+
+Healthcheck dan image ID bukan pengganti smoke test. Operator tetap harus
+mencatat kandidat yang diuji dan hasilnya sebelum promosi.
+
+## File operasional dan environment
+
+| File VM | Owner / mode |
+| --- | --- |
+| `/usr/local/sbin/deploy-eth-cms-production` | `root:root 0755` |
+| `/etc/sudoers.d/github-runner-deploy-eth-cms-production` | `root:root 0440` |
+| `/etc/eth-cms/production/` | `root:root 0700` |
+| `/etc/eth-cms/production/cms.compose.yaml` | `root:root 0644` |
+| `/etc/eth-cms/production/postgres.env` | `root:root 0600` |
+| `/etc/eth-cms/production/api.env` | `root:root 0600` |
+| `/etc/eth-cms/production/cms.env` | `root:root 0600` |
+
+`postgres.env` memuat `POSTGRES_DB=eth_apps_production`, user production tersendiri
+(misalnya `eth_cms_production`), dan password acak baru. User/password harus
+berbeda dari staging. `DATABASE_URL` API harus menunjuk `postgres:5432`, database
+production, dan credential yang sama dengan `postgres.env`; encode karakter
+khusus pada URL jika ada.
+
+`api.env` memuat `NODE_ENV=production`, `PORT=3001`, `DATABASE_URL`,
+`JWT_ACCESS_SECRET` baru minimal 32 byte, serta konfigurasi logging dan Spaces:
+
+```dotenv
+LOG_LEVEL=info
+LOG_FORMAT=json
+LOG_HTTP_BODY=false
+SPACES_REGION=sgp1
+SPACES_ENDPOINT=https://sgp1.digitaloceanspaces.com
+SPACES_BUCKET=cargoindo
+SPACES_CDN_BASE_URL=https://cargoindo.sgp1.cdn.digitaloceanspaces.com
+SPACES_ARTICLE_PREFIX=articles/production
+```
+
+`SPACES_ACCESS_KEY_ID` dan `SPACES_SECRET_ACCESS_KEY` hanya diisi pada file VM.
+Bucket/credential Spaces sementara boleh dibagi sesuai keputusan existing;
+prefix production wajib berbeda. Jangan menyalin env staging lalu membiarkan
+JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
+
+`cms.env` memuat `NUXT_API_BASE_URL=http://api:3001`,
+`NUXT_CMS_ORIGIN=https://cms.ethcargoindo.com`, dan `NUXT_APP_SECRET` baru minimal
+32 byte yang berbeda dari staging. Jangan menyimpan nilainya di Git atau log.
+
+## Urutan bootstrap operator
+
+- [ ] Periksa kapasitas disk/VM, container project production, serta keberadaan
+  file production. Jangan menimpa file atau data yang ternyata sudah tersedia.
+- [ ] Siapkan env production root-owned dengan secret baru. Provision ini tidak
+  menyalin akun, refresh session, artikel uji, atau volume staging.
+- [ ] Pastikan kandidat yang memuat helper/workflow production sudah dirilis ke
+  staging, healthy, dan smoke test yang relevan lulus. Perubahan file production
+  deployment juga memicu workflow staging agar artifact SHA kandidat tersedia.
+- [ ] Fetch source kandidat tanpa mengubah HEAD checkout `/opt/eth-web`.
+  Ekstrak helper, Compose, dan sudoers dari exact SHA tersebut; simpan backup
+  salinan lama jika sudah ada. Jangan menimpa Caddy hasil konfigurasi manual.
+- [ ] Validasi `bash -n`, `visudo -cf`, dan Compose memakai env production,
+  kemudian pasang file root-owned pada mode tabel di atas. Helper dan Compose
+  harus identik dengan kandidat yang akan dipromosikan.
+- [ ] Selesaikan pemeriksaan backup/restore serta prosedur rollback. Backup
+  otomatis helper berada di luar volume database tetapi masih di VM yang sama;
+  salinan di luar VM, jadwal, dan retensi tetap perlu ditetapkan operator.
+- [ ] Promosikan exact SHA staging ke branch `prod` tanpa force-push atau merge
+  baru yang mengubah SHA. Push ini menjalankan workflow production, sehingga
+  lakukan setelah file/env/helper VM siap. Jika SHA merge berbeda, uji SHA baru
+  melalui staging sebelum mempromosikannya.
+- [ ] Periksa log workflow, image ID/tag, healthcheck, backup, dan manifest.
+  Jangan menyatakan layanan publik siap hanya karena helper sukses.
+
+## Caddy, tunnel, dan hostname production
+
+Setelah CMS/API production healthy, tambahkan blok berikut ke kandidat Caddy
+sebelum catch-all web. Pertahankan blok CMS staging yang sudah aktif:
+
+```caddyfile
+http://cms.ethcargoindo.com {
+    encode zstd gzip
+    header X-Robots-Tag "noindex, nofollow"
+    reverse_proxy cms-production:3000
+}
+```
+
+Simpan backup, validasi kandidat, lalu tulis ke file bind mount aktif dengan
+mempertahankan inode. Periksa proses Caddy masih `caddy run --config ...`
+sebelum reload `SIGUSR1`; admin API existing dimatikan. Jangan recreate gateway
+atau tunnel. Prosedur teruji ada di
+[deployment CMS](../docs/cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).
+
+Pada Named Tunnel `ethcargo`, tambahkan Published application route hostname
+`cms.ethcargoindo.com` menuju `http://gateway:80`. Periksa CNAME otomatis ke
+tunnel. Jangan mengganti route/domain web existing atau record layanan lama.
+
+Setelah route tersedia:
+
+```bash
+curl --fail --silent --show-error --include --max-time 20 https://cms.ethcargoindo.com/api/health
+curl --fail --silent --show-error --dump-header - --output /dev/null --max-time 20 https://cms.ethcargoindo.com/login
+```
+
+Keduanya harus HTTP 200 dan memiliki header `noindex, nofollow`; health endpoint
+harus mengembalikan status `ok`. Uji login dengan akun production yang diprovisi
+tersendiri melalui register API dan pemberian `CMS_ACCESS`/AuthorProfile.
+Jangan memakai script `staff:create` untuk memberi akses CMS saja.
+
+Uji upload/create production hanya dengan konten pertama yang disetujui untuk
+tersimpan; MVP belum menyediakan delete. Pastikan prefix production, sesi host-only,
+refresh/logout, dan penolakan user tanpa izin. Artikel tidak otomatis tampil di
+website marketing sampai integrasi web dan migrasi konten Fase 6 selesai.
+
+## Validasi lokal kandidat automation
+
+```bash
+bash -n deploy/deploy-cms-production.sh
+visudo -cf deploy/github-runner-cms-production.sudoers
+bash deploy/tests/test-cms-production.sh
+git diff --check
+```
+
+Sebanyak 19 skenario helper lulus dalam sandbox Linux tanpa network dan tanpa
+socket Docker host. Helper Bash asli dipakai dengan boundary Docker/Git fake;
+ini menguji bootstrap, upgrade, SHA/artifact mismatch, staging tidak sehat,
+lock, isolasi env, backup/migration gagal, cleanup bootstrap, serta rollback.
+Hasil ini bukan bukti helper sudah dijalankan di VM production.
+
+Custom dump/restore PostgreSQL 17 juga diuji pada container/database sementara
+terpisah dengan sentinel yang berhasil dipulihkan. Itu memverifikasi format
+backup dan command restore, bukan hasil restore data production yang belum ada.
+Jalankan uji restore operator pada salinan backup yang relevan sebelum
+menyatakan backup/restore production siap.
+
+## Perpindahan web dari main ke prod
+
+Workflow CMS baru tidak memindahkan workflow web existing. Setelah bootstrap
+CMS/API dan pengujian kandidat lulus, siapkan perubahan terkoordinasi:
+
+1. Ubah trigger/guard workflow web dan referensi fetch helper dari `main` ke `prod`.
+2. Review dan pasang helper web root-owned yang sesuai sebelum mengaktifkan
+   workflow baru. Hentikan sementara push rilis web ke main saat cutover agar
+   pemicu main lama tidak menjalankan helper yang sudah mengambil prod.
+3. Uji web dari artifact/source production yang disepakati, lalu sesuaikan default
+   branch dan branch protection GitHub. Jangan hapus main sebelum cutover selesai.
+
+Target akhir tetap `dev` → `staging` → `prod`; `main` menjadi jalur transisi
+web sampai pekerjaan ini selesai. Migrasi branch tidak memindahkan database,
+secret, domain, ataupun konten staging secara otomatis.

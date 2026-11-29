@@ -63,7 +63,9 @@ diperbarui untuk recreate berikutnya; operator sudah mengonfirmasi checksum,
 validasi, backup, dan pemasangan spec permanen sebagai `root:root 644`.
 Output Docker operator sudah mengonfirmasi kandidat `e16d74a` aktif dengan image
 API/CMS bertag `e16d74ac27cf` dan keduanya healthy; PostgreSQL juga healthy.
-Hasil akhir workflow dan koneksi Spaces setelah recreate masih perlu dicatat.
+Operator juga mengonfirmasi network `internal`/`egress`, DNS Spaces, unsigned
+HTTPS HEAD 403, dan upload banner setelah recreate berhasil. Hasil akhir workflow
+dan penerimaan sesi/read API lengkap masih perlu dicatat.
 Health endpoint staging dan apex production kembali diperiksa agent dengan
 User-Agent verifikasi, keduanya HTTP 200/status `ok`. Detail ada di
 [insiden DNS Spaces](../docs/cms/02-deployment-plan.md#insiden-upload-banner-dns-spaces--29-november-2026).
@@ -84,9 +86,14 @@ dengan web main `90c7528`; konflik CSS/CTA selesai, build/type-check terkait,
 17 tes web, serta 44 kasus responsive lulus. Snapshot 390/1440px konsisten
 dengan main; detail dan batas pengujian ada pada deployment CMS.
 Release staging saat ini terverifikasi memakai API/CMS `e16d74ac27cf`, healthy.
-Compose root-owned sudah dipasang. Urutan berikutnya adalah mencatat hasil akhir
-workflow dan memeriksa koneksi Spaces setelah
-recreate sebelum menyiapkan production.
+Compose root-owned sudah dipasang; koneksi Spaces dan upload banner setelah
+recreate sudah dikonfirmasi operator. Kandidat helper/workflow CMS production
+dari branch `prod` kini tersedia di repository. Helper memakai ulang artifact
+yang sedang healthy di staging, memvalidasi env terpisah, membuat backup sebelum
+migration, dan menyediakan rollback aplikasi; belum dipasang/dijalankan pada VM.
+Langkah berikutnya adalah merilis kandidat automation ke staging, memeriksa
+kapasitas/file production, lalu menyiapkan bootstrap sesuai
+[runbook CMS/API production](cms-production.md).
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
 production existing `main`; nama sumber production belum diubah.
 
@@ -275,7 +282,8 @@ untuk memeriksa perubahan sebelum dirilis.
 
 **Saat ini belum ada job CI terpisah untuk lint, typecheck, test, atau pemeriksaan
 pull request.** Repository memiliki workflow deployment web production dan CMS
-staging yang terpisah. Instalasi dependency dengan lockfile dan build dilakukan
+staging, serta kandidat workflow CMS production dari `prod`. Instalasi dependency
+dengan lockfile dan build dilakukan
 di dalam proses deployment terkait. Build sukses dan healthcheck `/api/health`
 bukan bukti bahwa semua fitur aplikasi benar.
 
@@ -342,6 +350,8 @@ cukup untuk mengetahui versi aplikasi yang sedang berjalan.
 | [`deploy/cms.compose.yaml`](cms.compose.yaml) | Spec CMS/API/PostgreSQL bersama; untuk staging disalin ke `/etc/eth-cms/staging/cms.compose.yaml`. |
 | [`deploy/deploy-cms-staging.sh`](deploy-cms-staging.sh) | Helper staging, disalin root-owned ke `/usr/local/sbin/deploy-eth-cms-staging`. |
 | [`deploy/github-runner-cms-staging.sudoers`](github-runner-cms-staging.sudoers) | Disalin ke `/etc/sudoers.d/github-runner-deploy-eth-cms-staging`. |
+| [`deploy/deploy-cms-production.sh`](deploy-cms-production.sh) | Kandidat helper promosi artifact; target root-owned `/usr/local/sbin/deploy-eth-cms-production`, belum dipasang. |
+| [`deploy/github-runner-cms-production.sudoers`](github-runner-cms-production.sudoers) | Kandidat aturan sudo khusus helper production; target `/etc/sudoers.d/github-runner-deploy-eth-cms-production`. |
 | `/etc/eth-web/site-url` | File root-owned di VM berisi satu origin HTTPS untuk `NUXT_PUBLIC_SITE_URL`; bukan file repository. |
 | `/etc/eth-web/ducking-signing-secret` | File root-owned mode 0600 di VM berisi signing secret Ducking satu baris; bukan file repository. |
 | `/etc/eth-web/ethcargo-tunnel-token` | Token Named Tunnel di VM saja, owner `root:65532`, mode `0440`; jangan tampilkan atau masukkan Git. |
@@ -400,6 +410,12 @@ Pemasangan helper, Compose, dan sudoers merupakan bootstrap manual. Jangan
 menjalankan workflow staging sebelum `bash -n`, `docker compose config`, dan
 `visudo -cf` lulus terhadap salinan yang akan dipasang. Instruksi operator dan
 status aktual dicatat di [deployment CMS](../docs/cms/02-deployment-plan.md).
+
+Workflow CMS production baru menggunakan branch `prod` dan tidak melakukan build
+ulang. Sebelum promosi, artifact exact SHA harus aktif dan healthy di staging,
+serta helper/Compose/env production sudah terpasang di VM. Detail validasi,
+backup, rollback, dan perpindahan web dari main ada di
+[runbook production](cms-production.md).
 
 ### Healthcheck tanpa pencarian produk
 
