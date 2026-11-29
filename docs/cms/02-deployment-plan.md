@@ -75,9 +75,12 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    origin dari gateway `status: ok`. Route Caddy production sudah dipasang,
    divalidasi, dan direload melalui `SIGUSR1` pada 13:18:46 UTC. Health lokal
    production, staging, serta web semuanya HTTP 200/status ok; kedua CMS memiliki
-   header `noindex, nofollow`. Snapshot sebelum production tersimpan. Selanjutnya
-   tambahkan/verifikasi route production di tunnel `ethcargo`, periksa HTTPS
-   publik, lalu provisioning/login production. Ikuti
+   header `noindex, nofollow`. Snapshot sebelum production tersimpan. Screenshot
+   operator berikutnya mengonfirmasi Published application route dan CNAME
+   production berhasil dibuat. HTTPS health/login production HTTP 200 dengan
+   `noindex`; auth/me dan banners tanpa sesi HTTP 401. Health staging/apex/www
+   juga HTTP 200. Selanjutnya periksa akun existing dan provisioning/login
+   production. Ikuti
    [runbook production](../../deploy/cms-production.md).
    Tidak ada data/akun uji staging yang disalin. Backup di luar VM/jadwal/retensi
    dan uji sesi lengkap tetap pekerjaan lanjutan sebelum penerimaan penuh.
@@ -85,7 +88,7 @@ Urutan kelanjutan untuk agent/operator berikutnya:
 3. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
    migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
 
-Status yang belum dilengkapi: route tunnel/DNS, HTTPS/login production, smoke test sesi kandidat terbaru, uji refresh/logout
+Status yang belum dilengkapi: provisioning/login production, smoke test sesi kandidat terbaru, uji refresh/logout
 dan penolakan akses, serta pemulihan release gagal. Read API, slug/ID, dan metadata
 prefix media artikel uji sudah dicatat pada checkpoint di bawah.
 Cloudflare Access tetap ditunda sesuai keputusan operator. Jalankan langkah VM
@@ -559,8 +562,8 @@ dengan `{"status":"ok"}`:
 | `cms-staging.ethcargoindo.com` | `noindex, nofollow` |
 | `ethcargoindo.com` | Tidak ada |
 
-Ini memverifikasi routing lokal Caddy; HTTPS publik production masih perlu diuji
-setelah konfigurasi tunnel/DNS dikonfirmasi.
+Ini memverifikasi routing lokal Caddy. Setelah konfigurasi tunnel/DNS oleh
+operator, HTTPS publik production kemudian juga terverifikasi pada health/login.
 
 ### Konfigurasi Cloudflare dan pemeriksaan publik
 
@@ -569,16 +572,17 @@ Tiga pengaturan mempunyai fungsi berbeda:
 | Pengaturan | Nilai atau peran |
 | --- | --- |
 | Published application route pada tunnel `ethcargo` | Hostname `cms-staging.ethcargoindo.com`, path kosong, service `HTTP`, URL `gateway:80`. |
-| Target route production, belum terverifikasi | Hostname `cms.ethcargoindo.com`, path kosong, service `HTTP`, URL `gateway:80` pada tunnel `ethcargo`. |
-| DNS pada zone `ethcargoindo.com` | Dashboard route sudah membuat CNAME `cms-staging` menuju `8bb5451e-3ed3-4047-974d-ca88b4027a30.cfargotunnel.com`. Jangan membuat record duplikat. |
+| Published application route production | Screenshot mengonfirmasi `cms.ethcargoindo.com` berhasil ditambahkan; target layanan `HTTP gateway:80` pada tunnel `ethcargo`, HTTPS health/login lulus. |
+| DNS pada zone `ethcargoindo.com` | Dashboard route sudah membuat CNAME `cms-staging` dan `cms` menuju `8bb5451e-3ed3-4047-974d-ca88b4027a30.cfargotunnel.com`. Jangan membuat record duplikat. |
 | Cloudflare Access | Membatasi akses sebelum halaman CMS; sementara ditunda atas keputusan operator. |
 
 Pada dashboard yang ditunjukkan operator, buka tunnel `ethcargo`, lalu
 **Add route → Published application** (atau tab **Routes**). Route menuju Caddy
 `http://gateway:80`; Caddy memilih upstream `cms-staging:3000` berdasarkan Host.
-Untuk production, tambahkan hostname `cms.ethcargoindo.com` dengan service yang
-sama; Caddy memilih `cms-production:3000`. Periksa CNAME `cms` yang dibuat
-dashboard sebelum menambah DNS manual agar tidak membuat record duplikat.
+Hostname production `cms.ethcargoindo.com` sudah ditambahkan dengan layanan yang
+sama; Caddy memilih `cms-production:3000`. Screenshot operator mengonfirmasi
+`Route added successfully` dan CNAME `cms` dibuat dashboard; tidak perlu menambah
+DNS manual untuk hostname tersebut.
 DNS saja tidak menambahkan aturan ingress tunnel. Jangan mengganti route apex,
 `www`, `revamp-preview`, atau record layanan `api`, `member`, dan `cdn`.
 
@@ -639,14 +643,15 @@ yang benar-benar ditolak.
 - [x] Hostname Caddy eksplisit untuk kedua CMS sudah terpasang sebelum catch-all
   web, tervalidasi, dan reload terkontrol. Health lokal tiga host HTTP 200;
   header `noindex` ada pada kedua CMS.
-- [ ] Lengkapi route hostname production pada Named Tunnel dan DNS sesuai akses
-  operator, lalu verifikasi HTTPS. Hindari recreate seluruh stack/tunnel.
+- [x] Route hostname production pada Named Tunnel dan CNAME sudah dikonfirmasi
+  operator. HTTPS health/login production HTTP 200 dengan `noindex`; auth/banner
+  tanpa sesi HTTP 401. Health staging/apex/www tetap HTTP 200/status ok.
 - [ ] Tindak lanjut: aktifkan pembatasan staging melalui Cloudflare Access setelah
   izin akun tersedia. Operator menundanya pada 29 November; keputusan ini tidak
   boleh dicatat sebagai staging sudah terbatas ke tim internal. CMS staging dan
   production ditargetkan mengirim `noindex, nofollow`; header HTTPS staging
   sudah terverifikasi pada health endpoint dan login. Production healthy dengan
-  header lokal terverifikasi; HTTPS publik production masih menunggu tunnel/DNS.
+  header HTTPS publik juga terverifikasi pada health endpoint dan halaman login.
 - [ ] Bucket `cargoindo` sementara boleh dibagi dengan prefix berbeda. File
   staging yang public tetap dapat diakses lewat URL langsung; gunakan data uji
   nonrahasia. Pemisahan bucket/credential menjadi tindak lanjut.

@@ -58,8 +58,9 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
   run `46265438329` sukses dengan backup, migration, healthcheck, dan manifest.
   Operator mengonfirmasi origin production healthy. Route Caddy production sudah
   dipasang/reload; health lokal production, staging, dan web HTTP 200, kedua CMS
-  berheader `noindex, nofollow`. Route tunnel/DNS, HTTPS publik serta login
-  production masih menunggu.
+  berheader `noindex, nofollow`. Route tunnel/CNAME kemudian dikonfirmasi operator;
+  HTTPS health/login production HTTP 200 dengan `noindex`, endpoint auth/banner
+  tanpa sesi HTTP 401. Provisioning/login akun production masih menunggu.
   Prosedur ada di [runbook production](../../deploy/cms-production.md).
   Lihat [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.

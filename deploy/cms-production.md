@@ -10,8 +10,10 @@ API/CMS healthy, dan manifest. Operator kemudian mengonfirmasi ketiga container
 production healthy serta health dari gateway `{"status":"ok"}`. Route Caddy
 production kemudian dipasang dan direload pada 13:18:46 UTC; health lokal
 production, staging, dan web masing-masing HTTP 200. Kedua host CMS mengirim
-`X-Robots-Tag: noindex, nofollow`. Route Cloudflare Tunnel, HTTPS publik, serta
-provisioning/login production masih menunggu. Ikuti status terbaru di
+`X-Robots-Tag: noindex, nofollow`. Screenshot operator kemudian mengonfirmasi
+route Published application dan CNAME production berhasil dibuat. HTTPS health
+serta halaman login production terverifikasi HTTP 200 dengan `noindex`; endpoint
+auth/banner tanpa sesi HTTP 401. Provisioning/login akun production masih menunggu. Ikuti status terbaru di
 [deployment CMS](../docs/cms/02-deployment-plan.md). Operator menjalankan command
 VM satu langkah per giliran; agent tidak mengambil akses SSH.
 
@@ -181,9 +183,16 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   `http://127.0.0.1:8080/api/health` dengan Host production, staging, serta web
   masing-masing merespons HTTP 200 dan `{"status":"ok"}`. Kedua host CMS
   memiliki `X-Robots-Tag: noindex, nofollow`; web tidak memiliki header tersebut.
-- [ ] Tambahkan/verifikasi Published application route dan DNS production pada
-  tunnel `ethcargo`, lalu periksa HTTPS publik dan akun/login production.
-  Pemeriksaan lokal belum membuktikan hostname publik dapat diakses.
+- [x] Screenshot operator mengonfirmasi Published application route
+  `cms.ethcargoindo.com` berhasil ditambahkan dan CNAME dibuat menuju
+  `8bb5451e-3ed3-4047-974d-ca88b4027a30.cfargotunnel.com` pada tunnel `ethcargo`.
+- [x] Pemeriksaan HTTPS publik production: `/api/health` HTTP 200/status ok,
+  `/login` HTTP 200 HTML, `/api/auth/me` serta `/api/cms/banners` tanpa sesi HTTP
+  401. Semua response production memiliki `X-Robots-Tag: noindex, nofollow`.
+  HTTPS health staging, apex, dan `www` juga HTTP 200/status ok; `www` redirect
+  ke apex. Pemeriksaan memakai User-Agent `ETH-staging-verification`.
+- [ ] Periksa akun production existing, provision admin/permission/profile bila
+  diperlukan, lalu uji login, refresh/logout, dan operasi CMS production.
 
 ## Registrasi workflow dan pemicu pertama
 
@@ -224,9 +233,11 @@ sebelum reload `SIGUSR1`; admin API existing dimatikan. Jangan recreate gateway
 atau tunnel. Prosedur teruji ada di
 [deployment CMS](../docs/cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).
 
-Pada Named Tunnel `ethcargo`, tambahkan Published application route hostname
-`cms.ethcargoindo.com` menuju `http://gateway:80`. Periksa CNAME otomatis ke
-tunnel. Jangan mengganti route/domain web existing atau record layanan lama.
+Published application route hostname `cms.ethcargoindo.com` pada Named Tunnel
+`ethcargo` sudah ditambahkan. Target layanan adalah `http://gateway:80`.
+Screenshot operator mengonfirmasi CNAME otomatis menuju
+`8bb5451e-3ed3-4047-974d-ca88b4027a30.cfargotunnel.com`; pemeriksaan HTTPS publik
+berhasil. Jangan membuat ulang record atau mengganti route/domain layanan lain.
 
 Setelah route tersedia:
 
@@ -235,8 +246,8 @@ curl --fail --silent --show-error --include --max-time 20 https://cms.ethcargoin
 curl --fail --silent --show-error --dump-header - --output /dev/null --max-time 20 https://cms.ethcargoindo.com/login
 ```
 
-Keduanya harus HTTP 200 dan memiliki header `noindex, nofollow`; health endpoint
-harus mengembalikan status `ok`. Uji login dengan akun production yang diprovisi
+Kedua pemeriksaan di atas sudah lulus: HTTP 200, header `noindex, nofollow`, dan
+health endpoint berstatus `ok`. Uji login dengan akun production yang diprovisi
 tersendiri melalui register API dan pemberian `CMS_ACCESS`/AuthorProfile.
 Jangan memakai script `staff:create` untuk memberi akses CMS saja.
 
@@ -244,6 +255,30 @@ Uji upload/create production hanya dengan konten pertama yang disetujui untuk
 tersimpan; MVP belum menyediakan delete. Pastikan prefix production, sesi host-only,
 refresh/logout, dan penolakan user tanpa izin. Artikel tidak otomatis tampil di
 website marketing sampai integrasi web dan migrasi konten Fase 6 selesai.
+
+## Provisioning akun CMS production
+
+Utility [`provision-cms-production-user.mjs`](provision-cms-production-user.mjs)
+dijalankan operator dengan Node di container API production. Argumennya email,
+nama depan, dan nama belakang; password dibaca dari stdin melalui prompt
+tersembunyi pada VM, tanpa ditulis ke file, environment, atau argumen proses.
+Utility menolak database selain `eth_apps_production` dan mensyaratkan
+`LOG_HTTP_BODY=false`.
+
+Akun baru dibuat melalui register API agar hashing/validasi mengikuti aplikasi.
+Jika email sudah ada, password diverifikasi melalui login sebelum pemberian
+akses. Utility kemudian meng-upsert `CMS_ACCESS` dan profil penulis yang belum
+ada dalam satu transaksi; role dan metadata profil existing dipertahankan.
+Profil baru memakai slug berbasis UUID, jabatan `Admin CMS`, bio pengelola konten,
+dan LinkedIn kosong. Setelah login API dan pembacaan banner terproteksi lulus,
+semua refresh session verifikasi dicabut. Output hanya identitas, permission,
+slug, dan status pemeriksaan; password maupun token tidak dicetak.
+
+Utility diuji terhadap API aplikasi dan PostgreSQL sementara: registrasi baru,
+pengulangan akun existing, penolakan password salah, satu grant/profil, dan
+pencabutan sesi verifikasi lulus. Provisioning akun production pada VM masih
+menunggu eksekusi operator; login browser/refresh/logout tetap diverifikasi
+setelahnya. Identitas akun ditentukan operator, bukan disalin dari staging.
 
 ## Validasi lokal kandidat automation
 

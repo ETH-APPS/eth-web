@@ -13,7 +13,7 @@ pengguna serta API/log GitHub Actions, bukan akses SSH langsung agent ke VM.
 | Hal | Kondisi |
 | --- | --- |
 | Aplikasi aktif | Web production (`apps/web`); CMS/API staging healthy, bootstrap CMS/API production sukses menurut log Actions |
-| Backend NestJS | Staging aktif; migration dan healthcheck production lulus, verifikasi hostname/login production menunggu |
+| Backend NestJS | Staging aktif; migration, healthcheck dan HTTPS production lulus, provisioning/login akun production menunggu |
 | VM | Ubuntu 24.04.2 LTS amd64, hostname `eth-apps` |
 | Operator | User `ethapps` |
 | IP lokal | `192.168.10.95`, di belakang router `192.168.10.1` |
@@ -99,8 +99,10 @@ Run tersebut selesai sukses; log mengonfirmasi backup, migration, API/CMS health
 manifest, dan ID layanan terlindungi tidak berubah. Operator mengonfirmasi
 origin production healthy, lalu route Caddy dipasang dan direload. Pada
 13:18:46 UTC, health lokal production/staging/web HTTP 200; kedua host CMS
-memiliki `X-Robots-Tag: noindex, nofollow`. Berikutnya route production pada
-Cloudflare Tunnel `ethcargo`, verifikasi HTTPS publik, dan provisioning/login sesuai
+memiliki `X-Robots-Tag: noindex, nofollow`. Route production dan CNAME pada
+Cloudflare Tunnel `ethcargo` kemudian berhasil dibuat. HTTPS health/login
+production HTTP 200 dengan `noindex`, auth/banner tanpa sesi HTTP 401; health
+staging/apex/www tetap HTTP 200. Berikutnya provisioning/login production sesuai
 [runbook CMS/API production](cms-production.md).
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
 production existing `main`; nama sumber production belum diubah.

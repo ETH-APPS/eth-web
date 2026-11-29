@@ -265,7 +265,11 @@ mendapat 401 yang benar, bukan 404 route.
   gateway `status: ok`. Route Caddy production dipasang, divalidasi, dan direload
   `SIGUSR1`; health lokal production/staging/web HTTP 200, kedua CMS berheader
   `noindex, nofollow` pada 13:18:46 UTC.
-- [ ] Lengkapi route Cloudflare Tunnel/DNS serta HTTPS/login production sesuai
+- [x] Screenshot operator mengonfirmasi route Cloudflare Tunnel dan CNAME
+  `cms.ethcargoindo.com` berhasil dibuat. HTTPS health/login production HTTP 200
+  dengan `noindex`, auth/banner tanpa sesi HTTP 401; health staging/apex/www tetap
+  HTTP 200/status ok.
+- [ ] Periksa akun existing dan provisioning/login production sesuai
   [runbook production](../../deploy/cms-production.md).
 - [ ] Lengkapi uji refresh/logout dan penolakan akses, lalu upload → create → read API.
   Detail konfigurasi aktif dan handoff ada di
@@ -274,7 +278,8 @@ mendapat 401 yang benar, bukan 404 route.
 Deploy, login, create banner, dan publish artikel uji staging sudah dilaporkan
 berhasil. Spec egress permanen, koneksi Spaces, dan banner setelah recreate sudah
 terverifikasi; bootstrap dan routing lokal production juga berhasil. Penerimaan
-sesi/artikel lengkap serta publikasi hostname/login production masih menunggu.
+sesi/artikel lengkap serta provisioning/login production masih menunggu; HTTPS
+hostname production untuk health dan halaman login sudah terverifikasi.
 Kandidat `dev` sudah menggabungkan CMS/perbaikan egress `c942e67` dan web main
 `90c7528`; konflik selesai, build/type-check web/CMS/API, 17 tes web, serta
 44 kasus responsive lulus. Kandidat `e16d74a` sudah dipush ke staging sesudah
