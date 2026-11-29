@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LocationQueryValue } from 'vue-router'
 import { homeFaqContent } from '~/constants/faq'
 import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
 
@@ -26,7 +27,7 @@ useSeoMeta({
 
 const route = useRoute()
 
-function queryValue(value: string | string[] | undefined) {
+function queryValue(value: LocationQueryValue | LocationQueryValue[] | undefined) {
   return Array.isArray(value) ? value[0] ?? '' : value ?? ''
 }
 

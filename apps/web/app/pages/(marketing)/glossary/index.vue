@@ -11,8 +11,11 @@ definePageMeta({
   middleware: 'glossary-unavailable',
 })
 
+useHead({
+  meta: [{ name: 'keywords', content: 'glosarium impor' }],
+})
+
 useSeoMeta({
-  keywords: 'glosarium impor',
   title: 'Glosarium Impor: Arti CBM, HS Code, Lartas, PIB | ETH Cargo',
   description: 'Kamus istilah impor-kargo: CBM, HS Code, Lartas, PIB, LCL, FCL, B/L, dan AWB dijelaskan sederhana oleh tim ETH Cargo.',
   ogTitle: 'Glosarium Impor: Arti CBM, HS Code, Lartas, PIB | ETH Cargo',

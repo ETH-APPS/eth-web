@@ -73,10 +73,13 @@ reload, DNS/tunnel, serta checklist tersisa ada di
 ### NEXT — permanenkan network dan sinkronkan kandidat sebelum production
 
 Push perbaikan egress/dokumentasi dilakukan pada branch fitur
-`codex/article-cms-plan`; release staging tetap `2b85ebe` sampai kandidat baru
-dipromosikan dan dideploy. Urutan berikutnya adalah memasang Compose root-owned
-yang cocok di VM, menggabungkan web `main` terbaru ke kandidat CMS pada branch
-pengembangan, memverifikasi gabungannya, lalu mempromosikannya ke `staging`.
+`codex/article-cms-plan` pada `c942e67`. Kandidat `dev` sudah menggabungkan CMS/API
+dengan web main `90c7528`; konflik CSS/CTA selesai, build/type-check terkait,
+17 tes web, serta 44 kasus responsive lulus. Snapshot 390/1440px konsisten
+dengan main; detail dan batas pengujian ada pada deployment CMS.
+Release staging tetap `2b85ebe` sampai kandidat baru dipromosikan dan dideploy.
+Urutan berikutnya adalah memasang Compose root-owned yang cocok di VM, lalu
+mempromosikan kandidat `dev` ke `staging` dan memeriksa hasil deployment.
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
 production existing `main`; nama sumber production belum diubah.
 

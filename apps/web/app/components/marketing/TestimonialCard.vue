@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { Star } from 'lucide-vue-next'
 import googleLogo from '~/assets/images/marketing/google.png'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   name: string
   reviewSource: string
   reviewDate: string
@@ -16,6 +15,25 @@ withDefaults(defineProps<{
 })
 
 const avatarFailed = ref(false)
+const avatarImage = useTemplateRef<HTMLImageElement>('avatarImage')
+
+onMounted(() => {
+  // A lazy-loaded avatar can fail before its section is hydrated.
+  if (avatarImage.value?.complete && avatarImage.value.naturalWidth === 0) {
+    avatarFailed.value = true
+  }
+})
+
+// Foto profil Google (lh3.googleusercontent.com): "-rp" = PNG, "-rw" = WebP.
+// Avatar tampil 40px, jadi s80 sudah cukup tajam untuk layar retina.
+// Kalau pola URL-nya tidak cocok, URL dipakai apa adanya (aman).
+const optimizedAvatar = computed(() => {
+  if (!props.avatar.includes('googleusercontent.com')) {
+    return props.avatar
+  }
+
+  return props.avatar.replace(/=s\d+-c-rp-/, '=s80-c-rw-')
+})
 </script>
 
 <template>
@@ -26,10 +44,13 @@ const avatarFailed = ref(false)
     <div class="flex items-start gap-3">
       <img
         v-if="!avatarFailed"
-        :src="avatar"
+        ref="avatarImage"
+        :src="optimizedAvatar"
         alt=""
         width="40"
         height="40"
+        loading="lazy"
+        decoding="async"
         class="size-10 shrink-0 rounded-xl object-cover"
         @error="avatarFailed = true"
       >
@@ -62,19 +83,29 @@ const avatarFailed = ref(false)
         <div class="mt-1.5 flex items-center justify-between gap-4">
           <div
             class="flex items-center gap-0.5"
+            role="img"
             :aria-label="`Rating ${stars} dari 5`"
           >
-            <Star
+            <!-- Path bintang didefinisikan sekali sebagai <symbol id="testimonial-star"> di
+                 sections/Testimonials.vue; di sini hanya direferensikan supaya HTML marquee (×3) tetap kecil -->
+            <svg
               v-for="star in 5"
               :key="star"
-              :size="15"
-              :stroke-width="1.5"
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
               :fill="star <= stars ? 'currentColor' : 'none'"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
               :class="star <= stars ? 'text-[#fbbf24]' : 'text-border-300'"
               aria-hidden="true"
-            />
+            >
+              <use href="#testimonial-star" />
+            </svg>
           </div>
-          <p class="shrink-0 text-[11px] font-normal text-text-disable">
+          <p class="shrink-0 text-[11px] font-medium text-text-tertiary lg:font-normal lg:text-text-disable">
             {{ reviewDate }}
           </p>
         </div>
@@ -88,6 +119,7 @@ const avatarFailed = ref(false)
     <div
       v-if="attachments > 0"
       class="mt-3 flex gap-2"
+      role="group"
       aria-label="Lampiran ulasan"
     >
       <div

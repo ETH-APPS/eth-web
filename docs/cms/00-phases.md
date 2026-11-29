@@ -253,8 +253,11 @@ mendapat 401 yang benar, bukan 404 route.
 
 Deploy, login, create banner, dan publish artikel uji staging sudah dilaporkan
 berhasil; persistensi konfigurasi egress dan verifikasi lengkap masih menunggu.
-Sebelum production, integrasikan perubahan web main terbaru ke kandidat CMS dan
-uji gabungannya; target alur branch berikutnya adalah `dev` → `staging` → `prod`,
+Kandidat `dev` sudah menggabungkan CMS/perbaikan egress `c942e67` dan web main
+`90c7528`; konflik selesai, build/type-check web/CMS/API, 17 tes web, serta
+44 kasus responsive lulus. Runtime staging belum dipromosikan ke kandidat ini;
+permanenkan Compose VM sebelum deployment berikutnya.
+Target alur branch berikutnya adalah `dev` → `staging` → `prod`,
 dengan migrasi deployment dari `main` yang perlu disiapkan tersendiri.
 Lanjutkan dari [NEXT deployment](02-deployment-plan.md#next--setelah-push-perbaikan-egress-dan-handoff).
 Fase 5 tetap belum selesai sampai checklist staging dan rilis CMS/API production terpenuhi; integrasi artikel web

@@ -31,7 +31,7 @@ export function formatShippingPriceInput(value: string): string {
 
 export function calculateAirCargoEstimate(
   totalWeightKg: number,
-  ratePerKg = CARGO_ESTIMATE_RATES.airPerKg,
+  ratePerKg: number = CARGO_ESTIMATE_RATES.airPerKg,
 ): AirCargoEstimate {
   return {
     mode: 'air',
@@ -46,7 +46,7 @@ export function calculateSeaCargoEstimate(input: {
   widthCm: number
   heightCm: number
   boxCount: number
-}, ratePerCbm = CARGO_ESTIMATE_RATES.seaPerCbm): SeaCargoEstimate {
+}, ratePerCbm: number = CARGO_ESTIMATE_RATES.seaPerCbm): SeaCargoEstimate {
   const volumePerBoxCbm = (input.lengthCm * input.widthCm * input.heightCm) / 1_000_000
   const totalVolumeCbm = volumePerBoxCbm * input.boxCount
 

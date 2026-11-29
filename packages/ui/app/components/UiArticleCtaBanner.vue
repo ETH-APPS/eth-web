@@ -11,6 +11,7 @@ const props = withDefaults(defineProps<{
   ctaLabel?: string
   ctaTo?: string
   image?: string
+  loadImage?: boolean
   imageAlt?: string
   imageWidth?: number
   imageHeight?: number
@@ -24,6 +25,7 @@ const props = withDefaults(defineProps<{
   emailLabel: 'Atau hubungi kami via email:',
   ctaLabel: 'Konsultasi Gratis',
   imageAlt: '',
+  loadImage: true,
   imageAlign: 'right',
   imageRightOffset: 0,
   imageBottomOffset: 0,
@@ -71,7 +73,7 @@ const props = withDefaults(defineProps<{
     <div class="relative min-w-0">
       <img
         v-if="image"
-        :src="image"
+        :src="loadImage ? image : undefined"
         :alt="imageAlt"
         :width="imageWidth"
         :height="imageHeight"

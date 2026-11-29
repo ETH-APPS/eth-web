@@ -1,2 +1,8 @@
 @import "@eth/ui/styles.css";
 @source "../..";
+
+@utility defer-render {
+  content-visibility: auto;
+  /* Use the measured height after the section has rendered once. */
+  contain-intrinsic-block-size: auto var(--section-placeholder);
+}

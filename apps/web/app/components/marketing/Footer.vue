@@ -4,15 +4,15 @@ import logoUrl from '~/assets/images/brand/logo-white.png'
 import logo1688 from '~/assets/images/brand/1688.png'
 import logoTaobao from '~/assets/images/brand/taobao.png'
 import logoAlibaba from '~/assets/images/brand/alibaba.png'
-import logoAliexpress from '~/assets/images/brand/aliexpress.png'
+import logoAliexpress from '~/assets/images/brand/aliexpress.webp'
 import logoTmall from '~/assets/images/brand/tmall.png'
 import logoBca from '~/assets/images/brand/bca.png'
 import logoMandiri from '~/assets/images/brand/mandiri.png'
 import logoPermata from '~/assets/images/brand/permata.png'
 import iconFacebook from '~/assets/images/marketing/facebook.png'
-import iconInstagram from '~/assets/images/marketing/instagram.png'
-import iconTiktok from '~/assets/images/marketing/tiktok.png'
-import iconYoutube from '~/assets/images/marketing/youtube.png'
+import iconInstagram from '~/assets/images/marketing/instagram.png?no-inline'
+import iconTiktok from '~/assets/images/marketing/tiktok.png?no-inline'
+import iconYoutube from '~/assets/images/marketing/youtube.png?no-inline'
 
 const currentYear = new Date().getFullYear()
 const route = useRoute()
@@ -26,22 +26,17 @@ const socials = [
 ]
 
 const marketplaceLogos = [
-  { name: '1688', src: logo1688, class: 'h-6', mobileClass: 'h-5' },
-  { name: 'Taobao', src: logoTaobao, class: 'h-5', mobileClass: 'h-[18px]' },
-  { name: 'Alibaba.com', src: logoAlibaba, class: 'h-[18px]', mobileClass: 'h-[18px]' },
-  { name: 'Tmall', src: logoTmall, class: 'h-[18px]', mobileClass: 'h-[18px]' },
-]
-
-const mobileMarketplaceLogos = [
-  ...marketplaceLogos.filter(logo => logo.name !== 'Tmall'),
-  { name: 'AliExpress', src: logoAliexpress, mobileClass: 'h-[18px]' },
-  ...marketplaceLogos.filter(logo => logo.name === 'Tmall'),
+  { name: '1688', src: logo1688, width: 300, height: 105, class: 'h-6', mobileClass: 'h-5' },
+  { name: 'Taobao', src: logoTaobao, width: 360, height: 108, class: 'h-5', mobileClass: 'h-[18px]' },
+  { name: 'Alibaba.com', src: logoAlibaba, width: 360, height: 84, class: 'h-[18px]', mobileClass: 'h-[18px]' },
+  { name: 'AliExpress', src: logoAliexpress, width: 360, height: 93, class: 'h-[18px]', mobileClass: 'h-[18px]' },
+  { name: 'Tmall', src: logoTmall, width: 360, height: 90, class: 'h-[18px]', mobileClass: 'h-[18px]' },
 ]
 
 const bankLogos = [
-  { name: 'BCA', src: logoBca, class: 'h-8' },
-  { name: 'Mandiri', src: logoMandiri, class: 'h-7' },
-  { name: 'Permata Bank', src: logoPermata, class: 'h-6' },
+  { name: 'BCA', src: logoBca, width: 258, height: 81, class: 'h-8' },
+  { name: 'Mandiri', src: logoMandiri, width: 344, height: 100, class: 'h-7' },
+  { name: 'Permata Bank', src: logoPermata, width: 344, height: 84, class: 'h-6' },
 ]
 
 const navigationGroups = [
@@ -84,8 +79,6 @@ const navigationGroups = [
 ] as const
 
 const activeMobileSection = ref<string | null>(null)
-const mobileSeoOpen = ref(false)
-const seoDescription = 'Informasi tambahan mengenai layanan forwarder China–Indonesia, pengiriman kargo laut dan udara, jasa sourcing, serta solusi impor B2B ETH Cargo.'
 
 const seoTitle = 'Tentang ETH Cargo | Jasa Forwarder China Indonesia #1'
 const seoParagraphs = [
@@ -107,12 +100,14 @@ const linkClass =
   'text-[14px] font-normal text-text-secondary transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500'
 const headingClass = 'text-[17px] font-medium text-text-disable'
 const navHeadingClass = 'text-[16px] font-medium text-text-disable'
+const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
 </script>
 
 <template>
   <footer
     id="footer"
     class="bg-bg-100 text-text-secondary"
+    :class="isHomePage && 'max-lg:defer-render [--section-placeholder:1390px] sm:[--section-placeholder:1230px] md:[--section-placeholder:1150px]'"
   >
     <UiContainer class="py-6 lg:py-12">
       <!-- MOBILE -->
@@ -127,6 +122,7 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
               :src="logoUrl"
               width="220"
               height="66"
+              loading="lazy"
               alt="ETH Cargo"
               class="h-[66px] w-[220px] object-contain"
             >
@@ -140,7 +136,7 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
               :aria-label="social.label"
               class="flex size-8 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
             >
-              <img :src="social.icon" alt="" aria-hidden="true" width="20" height="20" class="size-5 object-contain">
+              <img :src="social.icon" alt="" aria-hidden="true" width="20" height="20" loading="lazy" class="size-5 object-contain">
             </a>
           </div>
         </div>
@@ -190,7 +186,7 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
         </nav>
 
         <div class="mt-7 text-center">
-          <p class="text-[18px] font-medium text-text-disable">Operasional</p>
+          <p :class="mobileHeadingClass">Operasional</p>
           <p class="mt-1 flex flex-wrap items-center justify-center gap-x-2 text-[16px] text-text-secondary">
             <Clock3 :size="24" :stroke-width="1.8" aria-hidden="true" class="text-primary-500" />
             <span>09.00 - 17.00</span>
@@ -199,19 +195,35 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
         </div>
 
         <div class="mt-8 text-center">
-          <p class="text-[18px] font-medium text-text-disable">E-Commerce</p>
+          <p :class="mobileHeadingClass">E-Commerce</p>
           <ul class="mt-3 flex flex-wrap items-center justify-between gap-y-2" aria-label="Marketplace">
-            <li v-for="logo in mobileMarketplaceLogos" :key="logo.name">
-              <img :src="logo.src" :alt="logo.name" loading="lazy" class="w-auto max-w-full object-contain" :class="logo.mobileClass">
+            <li v-for="logo in marketplaceLogos" :key="logo.name">
+              <img
+                :src="logo.src"
+                :alt="logo.name"
+                :width="logo.width"
+                :height="logo.height"
+                loading="lazy"
+                class="w-auto max-w-full object-contain"
+                :class="logo.mobileClass"
+              >
             </li>
           </ul>
         </div>
 
         <div class="mt-8 text-center">
-          <p class="text-[18px] font-medium text-text-disable">Pembayaran</p>
+          <p :class="mobileHeadingClass">Pembayaran</p>
           <ul class="mt-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-3" aria-label="Bank pembayaran">
             <li v-for="logo in bankLogos" :key="logo.name">
-              <img :src="logo.src" :alt="logo.name" loading="lazy" class="w-auto object-contain" :class="logo.class">
+              <img
+                :src="logo.src"
+                :alt="logo.name"
+                :width="logo.width"
+                :height="logo.height"
+                loading="lazy"
+                class="w-auto object-contain"
+                :class="logo.class"
+              >
             </li>
           </ul>
         </div>
@@ -229,6 +241,7 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
               :src="logoUrl"
               width="220"
               height="66"
+              loading="lazy"
               alt="ETH Cargo"
               class="h-[66px] w-[220px] object-contain object-left"
             >
@@ -251,6 +264,7 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
                 aria-hidden="true"
                 width="16"
                 height="16"
+                loading="lazy"
                 class="size-4 object-contain"
               >
             </a>
@@ -281,15 +295,17 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
               aria-label="Marketplace"
             >
               <li
-                v-for="logo in mobileMarketplaceLogos"
+                v-for="logo in marketplaceLogos"
                 :key="logo.name"
               >
                 <img
                   :src="logo.src"
                   :alt="logo.name"
+                  :width="logo.width"
+                  :height="logo.height"
                   loading="lazy"
                   class="w-auto object-contain"
-                  :class="logo.class ?? logo.mobileClass"
+                  :class="logo.class"
                 >
               </li>
             </ul>
@@ -310,6 +326,8 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
                 <img
                   :src="logo.src"
                   :alt="logo.name"
+                  :width="logo.width"
+                  :height="logo.height"
                   loading="lazy"
                   class="w-auto object-contain"
                   :class="logo.class"
@@ -348,11 +366,10 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
         </nav>
       </div>
 
-      <!-- SEO BOX (desktop) -->
       <section
         v-if="isHomePage"
         aria-labelledby="footer-seo-title"
-        class="mt-10 hidden rounded-xl border border-border-200 px-4 pt-4 pb-8 lg:block"
+        class="mt-10 rounded-xl border border-border-200 px-4 pt-4 pb-8"
       >
         <h2
           id="footer-seo-title"
@@ -361,7 +378,7 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
           {{ seoTitle }}
         </h2>
 
-        <div class="mt-2 grid grid-cols-2 gap-x-16">
+        <div class="mt-3 grid grid-cols-1 gap-y-4 lg:mt-2 lg:grid-cols-2 lg:gap-x-16">
           <div class="space-y-4 text-[12px] leading-relaxed text-text-tertiary">
             <p v-for="paragraph in seoParagraphs" :key="paragraph">
               {{ paragraph }}
@@ -381,40 +398,10 @@ const navHeadingClass = 'text-[16px] font-medium text-text-disable'
         </div>
       </section>
 
-      <div class="mt-10 text-center text-[10px] font-normal text-text-disable lg:mt-16 lg:text-[12px]">
+      <div class="mt-10 text-center text-[10px] font-medium text-text-secondary lg:mt-16 lg:text-[12px] lg:font-normal lg:text-text-disable">
         <p>
           © {{ currentYear }} ETH Cargo. All rights reserved.
         </p>
-      </div>
-
-      <div v-if="isHomePage" class="mt-10 lg:hidden">
-        <button
-          type="button"
-          class="flex min-h-12 w-full items-center justify-between rounded-xl border border-border-200 px-3 text-left text-[16px] text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
-          :aria-expanded="mobileSeoOpen"
-          aria-controls="footer-mobile-seo"
-          @click="mobileSeoOpen = !mobileSeoOpen"
-        >
-          <span>SEO BOX</span>
-          <ChevronDown
-            :size="20"
-            :stroke-width="1.8"
-            aria-hidden="true"
-            class="transition-transform duration-200 motion-reduce:transition-none"
-            :class="mobileSeoOpen ? 'rotate-180' : ''"
-          />
-        </button>
-        <div
-          id="footer-mobile-seo"
-          class="grid transition-[grid-template-rows,opacity] duration-300 motion-reduce:transition-none"
-          :class="mobileSeoOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
-          :aria-hidden="!mobileSeoOpen"
-          :inert="!mobileSeoOpen"
-        >
-          <div class="min-h-0 overflow-hidden">
-            <p class="px-3 pt-3 text-[12px] leading-relaxed text-text-tertiary">{{ seoDescription }}</p>
-          </div>
-        </div>
       </div>
     </UiContainer>
   </footer>

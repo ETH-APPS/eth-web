@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 import { Menu } from 'lucide-vue-next'
-import FeaturesMenu from './header-menus/FeaturesMenu.vue'
-import InformationMenu from './header-menus/InformationMenu.vue'
-import InsightsMenu from './header-menus/InsightsMenu.vue'
-import ServicesMenu from './header-menus/ServicesMenu.vue'
 import logoUrl from '~/assets/images/brand/logo.png'
-import logoWhiteUrl from '~/assets/images/brand/logo-white.png'
+import logoWhiteMobileUrl from '~/assets/images/brand/logo-white-mobile.webp'
+import logoWhiteUrl from '~/assets/images/brand/logo-white.webp'
 import { marketingNavigation, quoteNavigation } from '~/constants/navigation'
 
 const props = withDefaults(defineProps<{
@@ -16,6 +13,16 @@ const props = withDefaults(defineProps<{
 })
 
 type NavigationLabel = typeof marketingNavigation[number]['label']
+
+// Isi mega menu (±64 KB HTML) tidak di-SSR: di mobile tidak pernah tampil, tapi sebelumnya ikut
+// di-parse sebelum hero dan memperlambat LCP. Isinya dirender di client saat browser idle,
+// hanya pada layar desktop (nav ini `hidden` di bawah lg), sebelum pengguna sempat membukanya.
+const FeaturesMenu = defineAsyncComponent(() => import('./header-menus/FeaturesMenu.vue'))
+const InformationMenu = defineAsyncComponent(() => import('./header-menus/InformationMenu.vue'))
+const InsightsMenu = defineAsyncComponent(() => import('./header-menus/InsightsMenu.vue'))
+const ServicesMenu = defineAsyncComponent(() => import('./header-menus/ServicesMenu.vue'))
+// Sama dengan breakpoint `lg` Tailwind (64rem), tempat nav desktop mulai tampil
+const desktopNavigationQuery = '(min-width: 64rem)'
 
 const menuComponents: Partial<Record<NavigationLabel, Component>> = {
   Layanan: ServicesMenu,
@@ -30,8 +37,52 @@ const isLight = computed(() => props.variant === 'light')
 const isScrolled = ref(false)
 const activeMenu = ref<NavigationLabel | null>(null)
 const isMobileMenuOpen = ref(false)
+const shouldRenderMenus = ref(false)
 let closeMenuTimer: ReturnType<typeof setTimeout> | undefined
 let scrollAnimationFrame: number | undefined
+let desktopMediaQuery: MediaQueryList | undefined
+let menuRenderIdleHandle: number | undefined
+let menuRenderTimer: ReturnType<typeof setTimeout> | undefined
+
+function stopWatchingDesktopQuery() {
+  desktopMediaQuery?.removeEventListener('change', handleDesktopQueryChange)
+  desktopMediaQuery = undefined
+}
+
+function cancelScheduledMenuRender() {
+  if (menuRenderIdleHandle !== undefined) {
+    cancelIdleCallback(menuRenderIdleHandle)
+    menuRenderIdleHandle = undefined
+  }
+
+  if (menuRenderTimer !== undefined) {
+    clearTimeout(menuRenderTimer)
+    menuRenderTimer = undefined
+  }
+}
+
+function renderMenus() {
+  cancelScheduledMenuRender()
+  stopWatchingDesktopQuery()
+  shouldRenderMenus.value = true
+}
+
+function scheduleMenuRender() {
+  if (shouldRenderMenus.value || menuRenderIdleHandle !== undefined || menuRenderTimer !== undefined) return
+
+  if ('requestIdleCallback' in window) {
+    menuRenderIdleHandle = requestIdleCallback(renderMenus, { timeout: 2000 })
+  }
+  else {
+    menuRenderTimer = setTimeout(renderMenus, 200)
+  }
+}
+
+function handleDesktopQueryChange(event: MediaQueryListEvent) {
+  if (event.matches) {
+    scheduleMenuRender()
+  }
+}
 
 const isMenuOpen = computed(() => activeMenu.value !== null)
 const useLightStyle = computed(() => (
@@ -64,6 +115,11 @@ function clearCloseMenuTimer() {
 
 function openMenu(label: NavigationLabel) {
   if (!getMenuComponent(label)) return
+
+  // Pengaman bila menu dibuka sebelum render idle berjalan
+  if (!shouldRenderMenus.value) {
+    renderMenus()
+  }
 
   clearCloseMenuTimer()
   activeMenu.value = label
@@ -145,6 +201,15 @@ onMounted(() => {
   updateHeaderStyle()
   window.addEventListener('scroll', handleScroll, { passive: true })
   window.addEventListener('keydown', handleEscape)
+
+  desktopMediaQuery = window.matchMedia(desktopNavigationQuery)
+
+  if (desktopMediaQuery.matches) {
+    scheduleMenuRender()
+  }
+  else {
+    desktopMediaQuery.addEventListener('change', handleDesktopQueryChange)
+  }
 })
 
 onBeforeUnmount(() => {
@@ -152,6 +217,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleEscape)
   document.documentElement.style.overflow = ''
   clearCloseMenuTimer()
+  cancelScheduledMenuRender()
+  stopWatchingDesktopQuery()
 
   if (scrollAnimationFrame !== undefined) {
     cancelAnimationFrame(scrollAnimationFrame)
@@ -176,20 +243,16 @@ onBeforeUnmount(() => {
         class="shrink-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
         :class="useLightStyle ? 'focus-visible:outline-primary-500' : 'focus-visible:outline-white'"
       >
-        <img
-          :src="logoWhiteUrl"
-          width="128"
-          height="40"
-          alt="ETH Cargo"
-          class="h-10 w-32 object-contain object-left lg:hidden"
-        >
-        <img
-          :src="useLightStyle ? logoWhiteUrl : logoUrl"
-          width="160"
-          height="48"
-          alt="ETH Cargo"
-          class="hidden h-12 w-40 object-contain lg:block"
-        >
+        <picture>
+          <source :media="desktopNavigationQuery" :srcset="useLightStyle ? logoWhiteUrl : logoUrl" width="160" height="48">
+          <img
+            :src="logoWhiteMobileUrl"
+            width="128"
+            height="40"
+            alt="ETH Cargo"
+            class="h-10 w-32 object-contain object-left lg:h-12 lg:w-40 lg:object-center"
+          >
+        </picture>
       </NuxtLink>
 
       <nav
@@ -259,7 +322,7 @@ onBeforeUnmount(() => {
                   : 'grid-rows-[0fr] opacity-0'"
               >
                 <div class="min-h-0 overflow-hidden">
-                  <component :is="getMenuComponent(item.label)" />
+                  <component :is="getMenuComponent(item.label)" v-if="shouldRenderMenus" />
                 </div>
               </div>
             </div>

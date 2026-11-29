@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ArrowUpRight, PackageSearch, ReceiptText, Search } from 'lucide-vue-next'
 import { whatsappConsultationUrl } from '~/constants/whatsapp'
-import cargoAirUrl from '~/assets/images/marketing/cargo-air.png'
-import cargoSeaUrl from '~/assets/images/marketing/cargo-sea.png'
-import transferUrl from '~/assets/images/marketing/transfer.png'
+import cargoAirUrl from '~/assets/images/marketing/cargo-air.webp'
+import cargoSeaUrl from '~/assets/images/marketing/cargo-sea.webp'
+import transferUrl from '~/assets/images/marketing/transfer.webp'
 
 const trackingCode = ref('')
 const trackingPin = ref('')
@@ -30,6 +30,7 @@ const services = [
     description: 'Proses pembayaran ke supplier di China cepat, transparan, dan tanpa limit. Menggunakan kurs realtime yang kompetitif lengkap dengan bukti kuitansi resmi untuk pembukuan bisnis.',
     eyebrow: 'Proses Cepat & Legal',
     image: transferUrl,
+    imageAlt: 'Pembayaran transfer RMB berhasil melalui ponsel dan kartu kredit',
     to: '/transfer-rmb'
   }
 ] as const
@@ -46,10 +47,14 @@ const services = [
         id="main-services-title"
         class="text-center text-[24px] font-semibold leading-tight text-primary-500 lg:text-[32px]"
       >
-        Solusi Logistik Import Terpadu
+        Layanan Utama ETH Cargo
       </h2>
 
-      <div class="mx-auto mt-11 max-w-[724px] rounded-[34px] border border-border-200 px-5 pb-5 pt-6 shadow-md md:px-6 lg:pb-4 lg:pt-5">
+      <p class="mx-auto mt-4 max-w-[850px] text-[16px] text-center font-normal leading-[1.5] text-text-secondary lg:text-[20px]">
+        Dukungan pengiriman kargo All-In Door-to-Door dari China ke Indonesia serta transaksi RMB ke supplier dalam satu alur yang terkelola.
+      </p>
+
+      <!-- <div class="mx-auto mt-11 max-w-[724px] rounded-[34px] border border-border-200 px-5 pb-5 pt-6 shadow-md md:px-6 lg:pb-4 lg:pt-5">
         <div class="flex items-center justify-center gap-3 text-primary-500 lg:gap-4">
           <PackageSearch
             aria-hidden="true"
@@ -133,7 +138,7 @@ const services = [
             </span>
           </a>
         </p>
-      </div>
+      </div> -->
 
       <div class="mt-11 grid grid-cols-1 gap-6 md:mx-auto md:max-w-[560px] lg:mx-0 lg:max-w-none lg:grid-cols-3 lg:gap-9">
         <MarketingServiceCard

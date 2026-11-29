@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import poppinsRegular from '@fontsource/poppins/files/poppins-latin-400-normal.woff2?url'
+import poppinsMedium from '@fontsource/poppins/files/poppins-latin-500-normal.woff2?url'
+import poppinsSemibold from '@fontsource/poppins/files/poppins-latin-600-normal.woff2?url'
+import poppinsBold from '@fontsource/poppins/files/poppins-latin-700-normal.woff2?url'
 import logoUrl from '~/assets/images/brand/logo.png'
 import { homeFaqContent } from '~/constants/faq'
 import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
@@ -10,6 +14,47 @@ const siteUrl = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useReque
 definePageMeta({
   layout: 'marketing'
 })
+
+if (import.meta.server) {
+  const mobileHint = useRequestHeader('sec-ch-ua-mobile')
+  const isMobile = mobileHint === '?1'
+    || (mobileHint === undefined && /\b(?:Mobile|Android)\b/i.test(useRequestHeader('user-agent') ?? ''))
+  const vary = useResponseHeader('Vary')
+  vary.value = [vary.value, 'Sec-CH-UA-Mobile', 'User-Agent'].filter(Boolean).join(', ')
+
+  // Serve the same compiled Tailwind stylesheet with the mobile HTML on cold loads.
+  const mobileCss = !import.meta.dev && isMobile
+    ? (await import('~/assets/css/main.css?inline')).default
+    : undefined
+
+  injectHead().hooks?.hook('tags:resolve', (context) => {
+    context.tags = context.tags.filter(({ tag, props }) => {
+      if (tag !== 'link') return true
+
+      if (mobileCss && props.rel === 'stylesheet' && typeof props.href === 'string'
+        && /\/entry\.[\w-]+\.css$/.test(props.href)) return false
+
+      // Mobile lets the module entry and dynamic imports fetch their own dependencies.
+      // This gives CSS and the hero bandwidth before hydration starts.
+      if (isMobile && props.rel === 'modulepreload' && props.as === 'script') return false
+
+      return props.rel !== 'prefetch' || (props.as !== 'script' && props.as !== 'style')
+    })
+  })
+
+  if (mobileCss) {
+    useHead({ style: [{ innerHTML: mobileCss, tagPriority: 71 }] })
+  }
+
+  const fontPreload = { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: 'anonymous' } as const
+
+  useHead({
+    link: [
+      ...[poppinsRegular, poppinsMedium, poppinsSemibold].map(href => ({ ...fontPreload, href })),
+      { ...fontPreload, href: poppinsBold, media: '(min-width: 64rem)' },
+    ],
+  })
+}
 
 if (siteUrl) {
   const homepage = new URL('/', siteUrl).href
@@ -60,14 +105,34 @@ useSeoMeta({
 
 <template>
   <MarketingSectionsHero />
-  <MarketingSectionsMainServices />
-  <MarketingSectionsWhyChooseUs />
-  <MarketingSectionsShippingFlow />
-  <MarketingSectionsHomeRateEstimator />
-  <MarketingSectionsProductSourcing />
-  <MarketingSectionsTestimonials />
-  <MarketingSectionsFaq :content="homeFaqContent" />
-  <div id="quote" class="pb-6 lg:pb-10">
+  <MarketingSectionsHomeLogisticsEstimator />
+  <LazyMarketingSectionsProductSourcing
+    class="max-lg:defer-render [--section-placeholder:1180px]"
+    :hydrate-on-visible="{ rootMargin: '800px' }"
+  />
+  <LazyMarketingSectionsMainServices
+    class="max-lg:defer-render [--section-placeholder:1380px] sm:[--section-placeholder:1280px]"
+    :hydrate-on-visible="{ rootMargin: '320px' }"
+  />
+  <LazyMarketingSectionsWhyChooseUs
+    class="max-lg:defer-render [--section-placeholder:690px] md:[--section-placeholder:1150px]"
+    :hydrate-on-visible="{ rootMargin: '800px' }"
+  />
+  <LazyMarketingSectionsShippingFlow
+    class="max-lg:defer-render [--section-placeholder:450px] md:[--section-placeholder:820px]"
+    :hydrate-on-visible="{ rootMargin: '800px' }"
+  />
+  <!-- <MarketingSectionsHomeRateEstimator /> -->
+  <LazyMarketingSectionsTestimonials
+    class="max-lg:defer-render [--section-placeholder:550px] sm:[--section-placeholder:490px]"
+    :hydrate-on-visible="{ rootMargin: '1600px' }"
+  />
+  <LazyMarketingSectionsFaq
+    class="max-lg:defer-render [--section-placeholder:940px] sm:[--section-placeholder:690px] md:[--section-placeholder:600px]"
+    :content="homeFaqContent"
+    :hydrate-on-interaction="['pointerenter', 'focusin', 'click']"
+  />
+  <div id="quote" class="pb-6 max-lg:defer-render [--section-placeholder:370px] sm:[--section-placeholder:232px] lg:pb-10">
     <UiContainer wide>
       <MarketingCargoCtaBanner
         v-bind="homeBanner"

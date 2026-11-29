@@ -30,7 +30,9 @@ sehat. Tidak menjalankan migrasi tujuh artikel sebagai prasyarat rilis CMS perta
 ## NEXT — setelah push perbaikan egress dan handoff
 
 Perbaikan Compose dan catatan operasional disimpan di branch fitur
-`codex/article-cms-plan`. Push branch ini belum mempromosikan kandidat ke
+`codex/article-cms-plan` pada `c942e67`. Kandidat `dev` menggabungkan perbaikan
+tersebut dan CMS/API dengan web `main` pada `90c7528`; verifikasinya dicatat pada
+bagian sinkronisasi di bawah. Push `dev` belum mempromosikan kandidat ke
 `staging` atau mengubah production. Snapshot release terakhir yang terverifikasi
 tetap CMS/API staging `2b85ebe` dan branch web production `main` pada `90c7528`.
 Target alur berikutnya adalah `dev` → `staging` → `prod`, dengan migrasi dari
@@ -45,23 +47,19 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    Jangan menjalankan workflow kandidat baru sebelum spec root-owned cocok.
    Hindari `git pull`/checkout menyeluruh pada `/opt/eth-web` yang dapat menimpa
    route Caddy hasil pemasangan manual; ekstrak file kandidat yang diperlukan.
-2. **Gabungkan web main terbaru dengan CMS/API pada kandidat pengembangan.**
-   Fetch ulang remote, siapkan `dev` dari kandidat CMS yang sudah menyimpan
-   perbaikan ini, lalu merge `origin/main`. Selesaikan konflik CSS/CTA dengan
-   mempertahankan shared UI serta optimasi web; verifikasi web/CMS/API dan
-   regresi responsive sesuai pedoman sebelum mempromosikan kandidat gabungan.
-3. **Promosikan dan uji ulang staging.** Pastikan helper/Compose root-owned cocok
+2. **Promosikan dan uji ulang kandidat dev di staging.** Penggabungan `main`
+   ke `dev` sudah diselesaikan dan diverifikasi lokal. Pastikan helper/Compose root-owned cocok
    dengan kandidat, lalu promosikan exact SHA teruji ke `staging`. Periksa
    kesehatan, egress setelah recreate, login, dan alur artikel. Workflow yang
    ada hanya mendeploy CMS/API; deployment web marketing staging memerlukan
    jalur tersendiri jika ingin diuji melalui hostname staging.
-4. **Siapkan rilis CMS/API production dan perpindahan nama branch.** Selesaikan
+3. **Siapkan rilis CMS/API production dan perpindahan nama branch.** Selesaikan
    backup/restore, rollback, env/database, serta provisioning production terpisah.
    Sesuaikan trigger workflow, fetch helper, salinan helper VM, dan pengaturan
    GitHub untuk target `prod`; `main` tetap sumber production sampai perpindahan
    tersebut aktif. Rilis kandidat/artifact yang sudah diuji, tanpa menyalin data
    uji staging ke production.
-5. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
+4. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
    migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
 
 Status yang belum dilengkapi: read API untuk artikel uji beserta slug/ID, prefix
@@ -240,8 +238,9 @@ dan production yang belum seluruhnya selesai.
 ## Persiapan sinkronisasi branch sebelum production
 
 Operator meminta target alur tiga branch `dev` → `staging` → `prod`. Pada
-pemeriksaan remote 29 November, branch release existing masih `main` dan
-`staging`; `dev`/`prod` belum tersedia. Workflow web production dan helper aktif
+pemeriksaan awal remote 29 November, branch release existing masih `main` dan
+`staging`; `dev`/`prod` belum tersedia. Kandidat penggabungan sekarang berada
+di `dev`; `prod` dan migrasi pipeline belum dibuat. Workflow web production dan helper aktif
 masih terikat `main`. Pergantian nama branch memerlukan perubahan workflow,
 referensi fetch helper, salinan root-owned VM, dan pengaturan default/protection
 GitHub yang relevan; jangan menganggap rename saja memindahkan deployment.
@@ -260,10 +259,41 @@ Snapshot pemeriksaan sebelum sinkronisasi:
   Perbaikan egress dan catatan operasional dipisahkan dari pekerjaan merge;
   urutan setelah push ada pada bagian NEXT di atas.
 
-Urutan yang direkomendasikan adalah simpan perbaikan staging, integrasikan main
-terbaru ke kandidat pengembangan CMS, selesaikan konflik dan verifikasi web/CMS/
-API, kemudian promosikan kandidat gabungan ke staging untuk uji ulang sebelum
-production. Nama `dev`/`prod` dan jalur deploymentnya dimigrasikan secara
+### Hasil penggabungan kandidat dev — 29 November 2026
+
+Kandidat `dev` menggabungkan branch CMS/perbaikan egress `c942e67` dengan
+`origin/main` pada `90c7528`. Konflik diselesaikan dengan mempertahankan import
+CSS shared `@eth/ui` sekaligus utility `defer-render` dari main. CTA web tetap
+memakai komponen shared, dengan prop `loadImage` diteruskan ke layer agar
+optimasi pemuatan gambar main tetap bekerja; default CMS tetap memuat gambar.
+
+Tiga koreksi tipe web turut diperiksa: meta keywords glosarium dipasang melalui
+`useHead`, tipe query tracking mengikuti `LocationQueryValue`, dan parameter
+tarif kalkulator dianotasi `number`. Nilai default/perhitungan tetap sama.
+
+Verifikasi kandidat lokal:
+
+- Web: `nuxt typecheck`, production build, 4 tes kalkulator, dan 13 tes produk lulus.
+- CMS: type-check dan production build lulus.
+- API: lint, build, dan type-check lulus. Source API serta dependency/lockfile
+  tidak berubah dari kandidat CMS sebelumnya; suite 58 tes API telah lulus pada
+  verifikasi sebelumnya, bukan dijalankan ulang pada penggabungan web ini.
+- Pemeriksaan headless memakai build production kandidat dan snapshot main
+  terpisah. Home, Sourcing, detail Airwaybill, login CMS, dan form create CMS
+  diuji pada 320, 390, 768, 1023, 1024, 1280, serta 1440px. Termasuk baseline
+  main pada 390/1440px dan layar laptop 1280×600, total 44 kasus lulus tanpa
+  overflow, error runtime, atau kegagalan breakpoint navbar 1024px.
+- Dua belas pasangan screenshot pada 390/1440px (bagian atas halaman dan CTA)
+  konsisten dengan main. Perbedaan hanya overlay scrollbar/variasi raster kecil;
+  area konten cocok setelah scrollbar dikecualikan dengan toleransi 2 level kanal.
+  Referensi Figma tidak tersedia; pembanding visual adalah source main existing.
+- API CMS untuk pemeriksaan form memakai fake terisolasi, dan request produk
+  diblokir/diganti respons uji. Tidak ada panggilan Ducking berbayar atau perubahan
+  database/Spaces VM dari pemeriksaan ini.
+
+Runtime staging masih memakai release `2b85ebe`. Sebelum kandidat gabungan
+dipromosikan, permanenkan Compose egress di VM dan pastikan file helper/Compose
+terpasang sama dengan kandidat. Nama `dev`/`prod` dan jalur deploymentnya dimigrasikan secara
 terencana; `main` tetap menjadi sumber production sampai migrasi tersebut aktif.
 
 Workflow staging saat ini hanya mendeploy CMS/API, bukan `apps/web`. Sinkronisasi
@@ -316,6 +346,57 @@ Create banner dan publish artikel uji sudah dilaporkan berhasil setelah pemuliha
 jaringan. Bukti URL gambar, prefix media staging, dan public read API masih perlu
 dicatat. Jika muncul error credential/izin baru, diagnosis dari request ID baru;
 jangan menyimpulkan seluruh kriteria penerimaan lulus dari satu artikel.
+
+### Pemasangan Compose egress persisten oleh operator VM
+
+Source Compose yang diperlukan tersedia pada exact commit
+`c942e67ca878b6217c392d070a03cc738c9ab141` dan tidak berubah dalam penggabungan
+dev. Jalankan tahap berikut satu per giliran; agent tidak mengambil akses SSH VM.
+
+Tahap pertama mengambil file tanpa mengganti HEAD checkout atau Caddy:
+
+```bash
+GIT_SSH_COMMAND='ssh -p 443 -o Hostname=ssh.github.com -o HostKeyAlias=github.com -o ConnectTimeout=15 -i /home/ethapps/.ssh/eth-web-deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes' \
+git -C /opt/eth-web fetch --no-tags git@github.com:ETH-APPS/eth-web.git refs/heads/codex/article-cms-plan &&
+git -C /opt/eth-web show c942e67ca878b6217c392d070a03cc738c9ab141:deploy/cms.compose.yaml > /tmp/cms.compose.egress.yaml &&
+sha256sum /tmp/cms.compose.egress.yaml
+```
+
+Checksum yang diharapkan adalah
+`5bcc27c5f54c54eb0ceeffd2f2d7cc68466ed14faffa3fd4219589a36c99b97e`.
+Setelah hasil cocok, tahap berikut memvalidasi kandidat memakai env staging,
+menyimpan backup spec lama, dan memasang salinan root-owned. Ini belum dilaporkan
+dijalankan pada VM; jangan mencatat egress sudah persisten sebelum hasil tersedia.
+
+```bash
+sudo bash <<'SH'
+set -euo pipefail
+candidate='/tmp/cms.compose.egress.yaml'
+installed='/etc/eth-cms/staging/cms.compose.yaml'
+expected='5bcc27c5f54c54eb0ceeffd2f2d7cc68466ed14faffa3fd4219589a36c99b97e'
+actual="$(sha256sum "$candidate")"
+[[ "${actual%% *}" == "$expected" ]]
+
+env -i PATH='/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' \
+  IMAGE_TAG='2b85ebeb9c8d' \
+  POSTGRES_ENV_FILE='/etc/eth-cms/staging/postgres.env' \
+  API_ENV_FILE='/etc/eth-cms/staging/api.env' \
+  CMS_ENV_FILE='/etc/eth-cms/staging/cms.env' \
+  CMS_NETWORK_ALIAS='cms-staging' \
+  docker compose --project-name eth-cms-staging --env-file /dev/null \
+    --file "$candidate" config --quiet
+
+cp -a --update=none "$installed" "${installed}.before-egress"
+install -o root -g root -m 0644 "$candidate" "$installed"
+cmp --silent "$candidate" "$installed"
+printf 'Compose egress terpasang dan tervalidasi; container tidak di-recreate.\n'
+SH
+```
+
+Tag image di atas hanya untuk parsing/validasi spec, bukan memilih release baru.
+Tidak ada `up`, restart, perubahan database, Caddy, atau tunnel pada tahap ini.
+Setelah salinan spec cocok, kandidat dev dapat dipromosikan ke staging dan
+hasil recreate API/CMS serta koneksi Spaces diperiksa lagi.
 
 ## Handoff setelah login staging berhasil — 29 November 2026
 
