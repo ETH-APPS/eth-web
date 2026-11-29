@@ -31,10 +31,14 @@ domain, dan konfigurasi production tetap menggunakan identitas runtime saat ini.
   Helper menerima exact SHA melalui stdin, build image dari worktree bersih,
   dan menjaga container web production/gateway/tunnel. Bash, sudoers, serta
   validasi Compose lulus secara lokal.
-- [ ] Pasang helper, Compose, sudoers, dan konfigurasi VM khusus staging. Gunakan
-  project dan identitas container terpisah dengan alias gateway `web-staging`.
-  Build dengan label exact SHA dan jalankan healthcheck `/api/health`. Penyalinan
-  file root-owned di VM membutuhkan review dan validasi sebelum memicu workflow.
+- [x] Helper, Compose, dan sudoers terpasang di VM dari commit `7851900`.
+  Worktree source berisi SHA lengkap `7851900f69d3a6d719b063c397d8382a05715828`.
+  Operator mengonfirmasi file cocok byte per byte, `bash -n`, `visudo -cf`,
+  Compose `config --quiet`, dan izin runner lulus. Branch `staging` sudah
+  di-fast-forward ke SHA tersebut dan job web staging dimulai.
+- [ ] Jalankan aplikasi di VM khusus staging dengan project dan identitas
+  container terpisah serta alias gateway `web-staging`.
+  Pastikan build berlabel exact SHA dan healthcheck `/api/health` sehat.
 - [ ] Boot versi web yang masih menggunakan katalog lokal. Gunakan origin
   `https://staging.ethcargoindo.com`. Untuk bagian produk Ducking, gunakan
   fixture atau nonaktifkan panggilan berbayar di staging sampai akses uji siap.
@@ -58,9 +62,8 @@ domain, dan konfigurasi production tetap menggunakan identitas runtime saat ini.
 
 Operator memeriksa source exact SHA, backup jika ada file lama, lalu memvalidasi
 `bash -n`, `visudo -cf`, dan `docker compose config --quiet` terhadap file aktif.
-Workflow baru dipromosikan ke branch `staging` setelah langkah VM ini. Push ke
-`dev` hanya menyimpan kandidat kode. Staging web mengisi
-`NUXT_PUBLIC_SITE_URL=https://staging.ethcargoindo.com` dan tidak memasang
+Workflow sudah dipromosikan ke branch `staging` setelah langkah VM ini. Staging
+web mengisi `NUXT_PUBLIC_SITE_URL=https://staging.ethcargoindo.com` tanpa
 secret Ducking; endpoint produk mengembalikan 503 hingga konfigurasi uji siap.
 Route Caddy dan Cloudflare disiapkan sesudah container web staging healthy.
 
