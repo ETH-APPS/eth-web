@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Promote the exact artifacts currently healthy in CMS staging to CMS production.
-# The prod commit is read from stdin; no free-form arguments or rebuilds are allowed.
+# The main commit is read from stdin; no free-form arguments or rebuilds are allowed.
 
 set -Eeuo pipefail
 
@@ -291,16 +291,16 @@ readonly PRODUCTION_TUNNEL_ID
 wait_healthy "$PRODUCTION_WEB_ID" 1 || fail 'production web is not healthy before production deployment'
 wait_healthy "$PRODUCTION_GATEWAY_ID" 1 || fail 'production gateway is not healthy before production deployment'
 
-log 'fetching origin/prod with the read-only deploy key'
+log 'fetching origin/main with the read-only deploy key'
 git_as_ethapps "$REPO_DIR" fetch --force --no-tags \
   "$REPO_URL" \
-  '+refs/heads/prod:refs/remotes/origin/prod' \
+  '+refs/heads/main:refs/remotes/origin/main' \
   '+refs/heads/staging:refs/remotes/origin/staging'
 
-TARGET_SHA="$(git_as_ethapps "$REPO_DIR" rev-parse --verify 'refs/remotes/origin/prod^{commit}')"
+TARGET_SHA="$(git_as_ethapps "$REPO_DIR" rev-parse --verify 'refs/remotes/origin/main^{commit}')"
 readonly TARGET_SHA
 [[ "$TARGET_SHA" == "$REQUESTED_SHA" ]] \
-  || fail "origin/prod moved: workflow requested ${REQUESTED_SHA}, current head is ${TARGET_SHA}"
+  || fail "origin/main moved: workflow requested ${REQUESTED_SHA}, current head is ${TARGET_SHA}"
 git_as_ethapps "$REPO_DIR" merge-base --is-ancestor "$TARGET_SHA" refs/remotes/origin/staging \
   || fail 'requested production source is not in staging history'
 TARGET_TAG="$(git_as_ethapps "$REPO_DIR" rev-parse --short=12 "$TARGET_SHA")"

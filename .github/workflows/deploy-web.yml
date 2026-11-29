@@ -9,8 +9,9 @@ on:
 permissions: {}
 
 concurrency:
-  group: production-web
+  group: production-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy:

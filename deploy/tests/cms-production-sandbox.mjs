@@ -96,7 +96,7 @@ if(args[0]==='merge-base')process.exit(state.scenario==='not_in_staging_history'
 if(args[0]==='status')process.exit(0);
 if(args[0]==='rev-parse'){
   if(args.includes('--short=12'))console.log(state.tag);
-  else console.log(state.scenario==='moved_revision'&&args.some(arg=>arg.includes('origin/prod'))?'c'.repeat(40):state.sha);
+  else console.log(state.scenario==='moved_revision'&&args.some(arg=>arg.includes('origin/main'))?'c'.repeat(40):state.sha);
   process.exit(0);
 }
 if(args[0]==='worktree'){

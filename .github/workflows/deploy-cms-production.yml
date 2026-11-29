@@ -3,7 +3,7 @@ name: Deploy CMS production to VM
 on:
   push:
     branches:
-      - prod
+      - main
     paths:
       - .github/workflows/deploy-cms-production.yml
       - apps/api/**
@@ -22,13 +22,14 @@ on:
 permissions: {}
 
 concurrency:
-  group: production-cms
+  group: production-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy:
     name: Promote tested CMS artifacts
-    if: github.repository == 'ETH-APPS/eth-web' && github.ref == 'refs/heads/prod'
+    if: github.repository == 'ETH-APPS/eth-web' && github.ref == 'refs/heads/main'
     runs-on:
       - self-hosted
       - Linux
