@@ -61,9 +61,10 @@ Urutan pekerjaan berikutnya:
 4. **Lengkapi penerimaan sesi/kegagalan.** Cookie dan isolasi antar-host,
    penolakan user tanpa `CMS_ACCESS`, serta rollback nyata masih perlu dicatat.
    Cloudflare Access staging tetap ditunda sesuai keputusan operator.
-5. **Cutover pipeline web lalu Fase 6.** CMS/API sudah memakai `prod`; web masih
-   memakai `main`. Migrasi workflow/helper/default/protection dilakukan terpisah.
-   Integrasi artikel web dan migrasi tujuh artikel belum dimulai.
+5. **Siapkan web staging dan transisi branch rilis.** CMS/API sekarang memakai
+   `prod`; web memakai `main`. Usulan penyatuan ke `main` dan jalur web staging
+   dicatat di [rencana web staging](../web-staging-plan.md). Integrasi artikel
+   web dan migrasi tujuh artikel tetap masuk Fase 6.
 
 Detail source/artifact, env, backup/manifest, Caddy/tunnel, command utility,
 troubleshooting, dan batas verifikasi ada di

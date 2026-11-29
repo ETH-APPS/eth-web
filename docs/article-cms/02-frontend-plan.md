@@ -85,7 +85,8 @@ pertahankan desain existing. Kontrak API tetap mengikuti [plan API](01-api-plan.
 
 ## Rilis integrasi web — setelah CMS production
 
-- [ ] Arahkan web staging ke API dan subdomain staging.
+- [ ] Bootstrap website pada subdomain staging sesuai
+  [rencana web staging](../web-staging-plan.md), lalu arahkan ke API staging.
 - [ ] Batasi staging untuk tim internal dan pasang `noindex`.
 - [ ] Pastikan canonical staging tidak diterbitkan sebagai URL production.
 - [ ] Siapkan jalur deploy web dari branch `staging` yang terpisah dari workflow

@@ -110,8 +110,9 @@ staging/apex/www tetap HTTP 200. Provisioning Baariq Ayumi kemudian berhasil:
 `CMS_ACCESS`, profil penulis, `loginApi: OK`, serta `cmsAccess: OK`. Berikutnya
 login browser/sesi, backup sesudah provisioning, serta konten production yang
 disetujui sesuai [runbook CMS/API production](cms-production.md).
-Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
-web production existing `main`; source CMS/API production sudah memakai `prod`.
+Web production memakai `main`; CMS/API production memakai `prod`. Usulan target
+`dev` → `staging` → `main` dan deployment web staging dicatat di
+[rencana web staging](../docs/web-staging-plan.md).
 
 Detail langkah, konflik yang sudah terdeteksi, kebutuhan web staging tersendiri,
 dan prasyarat CMS/API production ada di
@@ -430,7 +431,7 @@ status aktual dicatat di [deployment CMS](../docs/cms/02-deployment-plan.md).
 Workflow CMS production baru menggunakan branch `prod` dan tidak melakukan build
 ulang. Sebelum promosi, artifact exact SHA harus aktif dan healthy di staging,
 serta helper/Compose/env production sudah terpasang di VM. Detail validasi,
-backup, rollback, dan perpindahan web dari main ada di
+backup, rollback, dan status jalur production ada di
 [runbook production](cms-production.md).
 
 ### Healthcheck tanpa pencarian produk

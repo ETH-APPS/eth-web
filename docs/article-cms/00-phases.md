@@ -233,8 +233,9 @@ Checklist operasional terbaru ada di
 - [ ] Buat backup sesudah provisioning, uji restore data terkini ke DB sementara,
    dan tetapkan backup periodik/di luar VM serta retensi. Dump bootstrap belum
    mencakup akun yang dibuat setelahnya.
-- [ ] Setelah penerimaan CMS selesai, cutover pipeline web main → prod dan mulai
-   Fase 6. Migrasi tujuh artikel, SSR web, serta sitemap dilakukan terpisah.
+- [ ] Siapkan jalur web staging dan tinjau rencana penyatuan branch production.
+   Setelah penerimaan CMS, lanjutkan migrasi tujuh artikel, SSR, dan sitemap
+   sesuai [rencana web staging](../web-staging-plan.md) dan Fase 6 CMS.
 
 - [ ] **Fase 5 selesai:** CMS/API staging dan production menjalankan release teruji;
   artikel baru terbaca melalui API; layanan web lama tetap sehat; tersedia

@@ -33,9 +33,8 @@ VM satu langkah per giliran; agent tidak mengambil akses SSH.
 | Backup sebelum migration | `/var/backups/eth-cms/production/` |
 | Manifest release | `/var/lib/eth-cms-deploy/production/manifests/` |
 
-Website marketing tetap dirilis dari `main` dengan helper web existing sampai
-cutover pipeline web ke `prod` disiapkan. Rilis CMS/API melalui `prod` tidak
-mengganti web, gateway, tunnel, atau database staging. Jangan mengambil alih
+Website marketing dirilis dari `main` dengan helper web existing. Rilis CMS/API
+melalui `prod` tidak mengganti web, gateway, tunnel, atau database staging. Jangan mengambil alih
 `api.ethcargoindo.com`, yang masih dipakai layanan sebelumnya.
 
 ## Apa yang dilakukan helper production
@@ -400,9 +399,9 @@ Penerimaan Fase 5 belum lengkap. Lanjutkan satu operasi VM per giliran:
    penanganan error. Rollback helper lulus sandbox; simulasi rollback pada VM
    dengan aplikasi/DB nyata belum tercatat. Cloudflare Access staging tetap
    ditunda sesuai keputusan operator, bukan dianggap sudah aktif.
-5. **Lanjutkan perpindahan pipeline web secara terpisah.** CMS/API sudah memakai
-   `prod`; web masih memakai `main`. Sesuaikan workflow/helper web dan pengaturan
-   default/protection secara terkoordinasi sebelum menutup jalur main.
+5. **Siapkan web staging dan transisi branch secara terpisah.** CMS/API sekarang
+   memakai `prod` dan web memakai `main`. Lihat usulan penyatuan ke `main` di
+   [rencana web staging](../docs/web-staging-plan.md).
 6. **Mulai Fase 6 setelah penerimaan CMS.** Migrasi tujuh artikel lama dan integrasi
    read API ke daftar/detail/pencarian/sitemap web belum dikerjakan. Website
    marketing saat ini tetap memakai katalog lokal.
@@ -429,18 +428,9 @@ Akun admin sekarang sudah diprovisi; backup sesudah provisioning masih perlu dib
 Jalankan uji restore operator pada salinan backup yang relevan sebelum
 menyatakan backup/restore production siap.
 
-## Perpindahan web dari main ke prod
+## Rencana penyatuan branch production
 
-Workflow CMS baru tidak memindahkan workflow web existing. Setelah bootstrap
-CMS/API dan pengujian kandidat lulus, siapkan perubahan terkoordinasi:
-
-1. Ubah trigger/guard workflow web dan referensi fetch helper dari `main` ke `prod`.
-2. Review dan pasang helper web root-owned yang sesuai sebelum mengaktifkan
-   workflow baru. Hentikan sementara push rilis web ke main saat cutover agar
-   pemicu main lama tidak menjalankan helper yang sudah mengambil prod.
-3. Uji web dari artifact/source production yang disepakati, lalu sesuaikan default
-   branch dan branch protection GitHub. Jangan hapus main sebelum cutover selesai.
-
-Target akhir tetap `dev` → `staging` → `prod`; `main` menjadi jalur transisi
-web sampai pekerjaan ini selesai. Migrasi branch tidak memindahkan database,
-secret, domain, ataupun konten staging secara otomatis.
+Jalur operasional CMS/API tetap `prod` sampai cutover selesai dan terverifikasi.
+Usulan memindahkan sumber rilis CMS/API ke `main` serta urutan cutover ada di
+[rencana web staging](../docs/web-staging-plan.md). Identitas runtime production
+tetap sama selama penyatuan branch.

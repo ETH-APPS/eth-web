@@ -26,8 +26,8 @@ dikerjakan. Centang setelah hasil fase diverifikasi dan catat buktinya.
 - [x] Rilis mencakup CMS, API NestJS, dan PostgreSQL di VM. Staging memakai
   `cms-staging.ethcargoindo.com`; production `cms.ethcargoindo.com`.
 - [x] CMS dirilis dahulu melalui `staging` → `prod`. Setelah penerimaan CMS/API
-  production, website publik dihubungkan ke API artikel pada fase terpisah; web
-  existing masih memakai `main` sampai cutover pipeline web selesai.
+  production, website publik dihubungkan ke API artikel pada fase terpisah.
+  Website publik dirilis dari `main`.
 
 ## Kondisi awal
 
@@ -174,8 +174,7 @@ mendapat 401 yang benar, bukan 404 route.
 - [ ] Deploy kandidat ke staging; uji login → upload → create → read API dengan
   database dan prefix Spaces staging. Jangan mengirim data test ke production.
 - [x] Exact SHA/artifact staging `9b1e789` dipromosikan ke `prod`; bootstrap
-  CMS/API production, health, routing, dan HTTPS berhasil. Web existing masih
-  memakai `main` sampai cutover pipeline web tersendiri selesai.
+  CMS/API production, health, routing, dan HTTPS berhasil. Web memakai `main`.
 - [x] Provision akun production Baariq Ayumi, `CMS_ACCESS`, dan AuthorProfile
   secara terpisah; login API dan pembacaan CMS terproteksi berhasil.
 - [ ] Siapkan banner/artikel production yang memang disetujui, lalu uji create
@@ -296,8 +295,9 @@ staging dan production; run Actions keduanya sukses, container healthy,
 health/login HTTPS serta permission/profil dan login API production terverifikasi.
 Rincian artifact, backup/manifest, Caddy/tunnel, dan hasil provisioning ada pada
 checkpoint deployment.
-Target alur branch berikutnya adalah `dev` → `staging` → `prod`,
-dengan migrasi deployment dari `main` yang perlu disiapkan tersendiri.
+Jalur aktif masih memakai `prod` untuk CMS/API dan `main` untuk web.
+Usulan target `dev` → `staging` → `main` dan langkah transisinya ada di
+[rencana web staging](../web-staging-plan.md).
 Lanjutkan dari [NEXT deployment](02-deployment-plan.md#next--setelah-push-perbaikan-egress-dan-handoff).
 Fase 5 tetap belum selesai sampai checklist staging dan rilis CMS/API production terpenuhi; integrasi artikel web
 tetap menunggu Fase 6.
@@ -307,6 +307,8 @@ tetap menunggu Fase 6.
 **Prasyarat:** Penerimaan Fase 5 selesai, API production siap, serta source dan
 pipeline rilis web disepakati; selama transisi web masih memakai `main`.
 
+- [ ] Verifikasi environment web pada branch `staging` sesuai
+  [rencana web staging](../web-staging-plan.md).
 - [ ] Ikuti [plan frontend artikel publik](../article-cms/02-frontend-plan.md).
   Migrasikan tujuh artikel dengan slug/tanggal asli dan HTML yang sesuai.
 - [ ] Alihkan daftar/detail, pencarian/filter, penulis, rekomendasi, serta sitemap
