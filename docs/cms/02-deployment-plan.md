@@ -33,20 +33,22 @@ Perbaikan Compose dan catatan operasional disimpan di branch fitur
 `codex/article-cms-plan` pada `c942e67`. Kandidat `dev` menggabungkan perbaikan
 tersebut dan CMS/API dengan web `main` pada `90c7528`; verifikasinya dicatat pada
 bagian sinkronisasi di bawah. Push `dev` belum mempromosikan kandidat ke
-`staging` atau mengubah production. Snapshot release terakhir yang terverifikasi
-tetap CMS/API staging `2b85ebe` dan branch web production `main` pada `90c7528`.
+`staging` atau mengubah production. Release runtime staging saat ini sudah
+terverifikasi memakai image API/CMS `e16d74ac27cf` dan keduanya healthy;
+PostgreSQL juga healthy. Branch web production tetap `main` pada `90c7528`.
 Operator sudah memasang Compose egress permanen dan kandidat `e16d74a` sudah
-dipush ke `staging`; hasil workflow/recreate kandidat ini masih menunggu bukti.
+dipush ke `staging`; hasil akhir workflow dan koneksi Spaces setelah recreate
+masih perlu dilengkapi.
 Target alur berikutnya adalah `dev` → `staging` → `prod`, dengan migrasi dari
 nama production existing `main` yang masih perlu dikerjakan.
 
 Urutan kelanjutan untuk agent/operator berikutnya:
 
-1. **Periksa hasil deployment kandidat dev di staging.** Compose permanen sudah
+1. **Lengkapi pemeriksaan setelah deployment kandidat dev di staging.** Compose permanen sudah
    dipasang dan kandidat `e16d74ac27cf42ea63d737da5352e70ee8b3fecc` sudah
-   dipromosikan ke `staging`. Tunggu hasil workflow untuk exact SHA tersebut;
-   push saja belum membuktikan container sudah berganti. Periksa
-   kesehatan, egress setelah recreate, login, dan alur artikel. Workflow yang
+   dipromosikan ke `staging`; output Docker operator mengonfirmasi image API/CMS
+   memakai tag kandidat dan healthy. Catat hasil akhir workflow, lalu periksa
+   egress setelah recreate, login, dan alur artikel. Workflow yang
    ada hanya mendeploy CMS/API; deployment web marketing staging memerlukan
    jalur tersendiri jika ingin diuji melalui hostname staging.
 2. **Siapkan rilis CMS/API production dan perpindahan nama branch.** Selesaikan
@@ -229,8 +231,12 @@ dan production yang belum seluruhnya selesai.
   lalu menjalankan validasi, backup, dan pemasangan spec root-owned. Output
   mengonfirmasi `root:root 644 /etc/eth-cms/staging/cms.compose.yaml` serta
   `Compose egress terpasang dan tervalidasi`. Tidak ada recreate pada langkah ini.
-- [ ] Kandidat gabungan `e16d74a` sudah dipush ke `staging`; verifikasi workflow,
-  SHA/image aktif, health, dan DNS/HTTPS Spaces setelah recreate belum tersedia.
+- [x] Output Docker operator mengonfirmasi `eth-cms-api:e16d74ac27cf` dan
+  `eth-cms-web:e16d74ac27cf` aktif serta healthy. PostgreSQL `17-bookworm` juga
+  healthy. Pemeriksaan publik agent dengan User-Agent verifikasi mengonfirmasi
+  health endpoint staging dan apex production merespons HTTP 200/status `ok`.
+- [ ] Catat hasil akhir workflow dan periksa keanggotaan network egress serta
+  DNS/HTTPS Spaces dari container API setelah recreate. Uji ulang operasi CMS.
 - [x] Operator selanjutnya melaporkan artikel uji sudah terbit di staging.
   Detail slug/ID, public read API, lokasi object media, dan hasil uji sesi belum
   dibagikan, sehingga checklist penerimaan rilis lengkap tetap terbuka.
@@ -291,9 +297,10 @@ Verifikasi kandidat lokal:
   diblokir/diganti respons uji. Tidak ada panggilan Ducking berbayar atau perubahan
   database/Spaces VM dari pemeriksaan ini.
 
-Release runtime staging terakhir yang terverifikasi masih `2b85ebe`. Compose
-egress sudah dipasang di VM dan kandidat gabungan `e16d74a` sudah dipush ke
-staging; hasil deployment baru belum dilaporkan. File helper/Compose kandidat
+Release runtime staging sudah terverifikasi memakai image API/CMS
+`e16d74ac27cf`, keduanya healthy; PostgreSQL juga healthy. Compose egress sudah
+dipasang di VM. Koneksi Spaces sesudah recreate dan hasil akhir workflow masih
+perlu dicatat. File helper/Compose kandidat
 tersebut sama dengan sumber perbaikan yang dipasang. Nama `dev`/`prod` dan jalur deploymentnya dimigrasikan secara
 terencana; `main` tetap menjadi sumber production sampai migrasi tersebut aktif.
 
@@ -405,7 +412,8 @@ hasil recreate API/CMS serta koneksi Spaces diperiksa lagi.
 Deployment, migration, healthcheck, HTTPS, header `noindex`, provisioning, dan
 login browser berhasil sesuai bukti di atas. Create banner berhasil dilaporkan
 setelah pemulihan DNS melalui koneksi egress manual. Perbaikan Compose aktif
-sudah dipasang; hasil penerapannya saat recreate kandidat baru masih menunggu. Ini belum
+sudah dipasang dan API/CMS kandidat baru healthy; koneksi Spaces setelah recreate
+masih perlu diverifikasi. Ini belum
 merupakan penerimaan penuh Fase 5 atau hasil audit keamanan.
 Cloudflare Access tetap ditunda sesuai keputusan operator;
 staging dapat dijangkau publik dan operasi CMS memakai autentikasi aplikasi.

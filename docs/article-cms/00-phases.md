@@ -50,7 +50,8 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
   uji, login API/browser, create banner, dan publish artikel uji dilaporkan
   berhasil. Read API/prefix media, refresh/logout, serta penolakan akses masih
   perlu diverifikasi lengkap. Compose egress VM sudah dipasang permanen;
-  deployment kandidat gabungan `e16d74a` masih menunggu hasil workflow.
+  image API/CMS kandidat gabungan `e16d74ac27cf` sudah aktif dan healthy.
+  Hasil akhir workflow serta koneksi Spaces setelah recreate masih perlu dicatat.
   Lihat [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.
   Staging ditargetkan memakai subdomain baru dengan akses tim internal. Operator

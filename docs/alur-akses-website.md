@@ -41,8 +41,9 @@ dalam jaringan Docker.
 
 ## CMS staging: status 29 November 2026
 
-CMS, API, dan PostgreSQL staging sudah dideploy dari commit `2b85ebe` dan lolos
-healthcheck internal. Caddy di VM sudah mempunyai route khusus hostname staging
+Bootstrap staging awal memakai commit `2b85ebe`. API/CMS sekarang terverifikasi
+memakai image `e16d74ac27cf`, healthy, dan PostgreSQL juga healthy.
+Caddy di VM sudah mempunyai route khusus hostname staging
 ke `cms-staging:3000`; permintaan lokal memakai Host staging merespons HTTP 200
 dan header `X-Robots-Tag: noindex, nofollow`. Domain web utama dan `www` tetap sehat.
 
@@ -69,8 +70,9 @@ dibuka siapa pun yang mengetahuinya. Operator melaporkan akun uji, permission CM
 profil penulis, dan login API sudah berhasil disiapkan/diverifikasi, lalu
 mengonfirmasi login browser, create banner, serta publish artikel uji berhasil.
 Banner sempat terhambat DNS Spaces dan pulih setelah API mendapat bridge egress
-manual. Compose permanen di VM sudah dipasang dan divalidasi; hasil deployment
-kandidat gabungan `e16d74a` serta koneksi setelah recreate masih menunggu.
+manual. Compose permanen di VM sudah dipasang dan divalidasi; image kandidat
+gabungan `e16d74a` sudah aktif dan healthy. Hasil akhir workflow dan koneksi
+Spaces setelah recreate masih perlu dicatat.
 Refresh/logout, penolakan akses, prefix media, dan read API masih
 perlu diverifikasi lengkap; detail ada di
 [deployment CMS](cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).

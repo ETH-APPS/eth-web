@@ -61,8 +61,11 @@ diverifikasi lokal. Setelah API dihubungkan manual ke bridge egress di VM,
 operator melaporkan create banner berhasil. Spec Compose root-owned telah
 diperbarui untuk recreate berikutnya; operator sudah mengonfirmasi checksum,
 validasi, backup, dan pemasangan spec permanen sebagai `root:root 644`.
-Kandidat `e16d74a` sudah dipush ke staging, tetapi hasil deployment barunya
-belum tersedia. Detail ada di
+Output Docker operator sudah mengonfirmasi kandidat `e16d74a` aktif dengan image
+API/CMS bertag `e16d74ac27cf` dan keduanya healthy; PostgreSQL juga healthy.
+Hasil akhir workflow dan koneksi Spaces setelah recreate masih perlu dicatat.
+Health endpoint staging dan apex production kembali diperiksa agent dengan
+User-Agent verifikasi, keduanya HTTP 200/status `ok`. Detail ada di
 [insiden DNS Spaces](../docs/cms/02-deployment-plan.md#insiden-upload-banner-dns-spaces--29-november-2026).
 Cloudflare Access ditunda atas keputusan operator karena role akun tidak dapat
 membuka pengaturannya. `noindex` tidak membuat staging privat. CMS/API production
@@ -80,9 +83,9 @@ Push perbaikan egress/dokumentasi dilakukan pada branch fitur
 dengan web main `90c7528`; konflik CSS/CTA selesai, build/type-check terkait,
 17 tes web, serta 44 kasus responsive lulus. Snapshot 390/1440px konsisten
 dengan main; detail dan batas pengujian ada pada deployment CMS.
-Release staging terakhir terverifikasi tetap `2b85ebe`. Compose root-owned
-sudah dipasang dan kandidat `e16d74a` sudah dipromosikan ke staging. Urutan
-berikutnya adalah memeriksa hasil workflow, SHA aktif, dan koneksi Spaces setelah
+Release staging saat ini terverifikasi memakai API/CMS `e16d74ac27cf`, healthy.
+Compose root-owned sudah dipasang. Urutan berikutnya adalah mencatat hasil akhir
+workflow dan memeriksa koneksi Spaces setelah
 recreate sebelum menyiapkan production.
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
 production existing `main`; nama sumber production belum diubah.

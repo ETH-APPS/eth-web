@@ -257,8 +257,9 @@ penerimaan lengkap masih menunggu.
 Kandidat `dev` sudah menggabungkan CMS/perbaikan egress `c942e67` dan web main
 `90c7528`; konflik selesai, build/type-check web/CMS/API, 17 tes web, serta
 44 kasus responsive lulus. Kandidat `e16d74a` sudah dipush ke staging sesudah
-Compose VM terpasang; hasil deployment dan koneksi Spaces setelah recreate
-masih menunggu bukti. Release runtime terakhir terverifikasi tetap `2b85ebe`.
+Compose VM terpasang. Output Docker operator mengonfirmasi image API/CMS
+`e16d74ac27cf` aktif dan healthy; PostgreSQL juga healthy. Hasil akhir workflow
+serta koneksi Spaces setelah recreate masih perlu dilengkapi.
 Target alur branch berikutnya adalah `dev` → `staging` → `prod`,
 dengan migrasi deployment dari `main` yang perlu disiapkan tersendiri.
 Lanjutkan dari [NEXT deployment](02-deployment-plan.md#next--setelah-push-perbaikan-egress-dan-handoff).
