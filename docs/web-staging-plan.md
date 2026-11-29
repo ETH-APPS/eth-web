@@ -36,21 +36,35 @@ domain, dan konfigurasi production tetap menggunakan identitas runtime saat ini.
   Operator mengonfirmasi file cocok byte per byte, `bash -n`, `visudo -cf`,
   Compose `config --quiet`, dan izin runner lulus. Branch `staging` sudah
   di-fast-forward ke SHA tersebut dan job web staging dimulai.
-- [ ] Jalankan aplikasi di VM khusus staging dengan project dan identitas
-  container terpisah serta alias gateway `web-staging`.
-  Pastikan build berlabel exact SHA dan healthcheck `/api/health` sehat.
-- [ ] Boot versi web yang masih menggunakan katalog lokal. Gunakan origin
-  `https://staging.ethcargoindo.com`. Untuk bagian produk Ducking, gunakan
-  fixture atau nonaktifkan panggilan berbayar di staging sampai akses uji siap.
-- [ ] Setelah container sehat, siapkan route Caddy eksplisit ke `web-staging:3000`
-  sebelum catch-all. Pertahankan blok CMS di Caddy aktif, validasi kandidat,
-  dan reload gateway secara terkontrol. Siapkan hostname/CNAME tunnel dan
-  pembatasan akses internal. Pasang `X-Robots-Tag: noindex, nofollow` pada
-  respons staging. Jika hak akses Cloudflare belum tersedia, lanjutkan uji dari
-  gateway lokal sampai proteksi hostname siap.
-- [ ] Verifikasi health, Home, artikel yang ada, SSR, canonical, dan sitemap
-  staging. Periksa ulang health apex/`www` dan kedua CMS. Catat SHA, image,
-  hasil uji, dan cara rollback container/route staging di dokumentasi.
+- [x] Aplikasi berjalan di project `eth-web-staging` dengan container
+  `eth-web-staging-web-1`, image `eth-web-staging:7851900f69d3`, dan alias
+  gateway `web-staging`. Job deployment berhasil; helper memverifikasi label
+  exact SHA dan healthcheck. Operator mengonfirmasi container healthy.
+- [x] Web staging masih memakai katalog artikel lokal. Origin dikonfigurasi
+  sebagai `https://staging.ethcargoindo.com`; halaman utama dan artikel
+  `airwaybill-adalah` merespons HTTP 200. Artikel dirender di HTML server
+  dengan canonical staging. Secret Ducking tidak dipasang di Compose staging,
+  sehingga endpoint produk mengembalikan 503 sebelum memanggil upstream.
+- [x] Route Caddy `staging.ethcargoindo.com` → `web-staging:3000` terpasang
+  sebelum catch-all. Backup berada di
+  `/etc/eth-web/staging/Caddyfile.before-web-staging`. Kandidat dan file aktif
+  lulus `caddy validate`; gateway di-reload dengan `SIGUSR1`. Gateway lokal
+  merespons staging `/api/health` dengan HTTP 200 dan
+  `X-Robots-Tag: noindex, nofollow`. Health website production, CMS staging,
+  dan CMS production tetap HTTP 200 setelah reload.
+- [ ] Tambahkan hostname/CNAME Named Tunnel ke gateway. Operator menyetujui
+  publikasi web staging sementara tanpa Cloudflare Access pada 30 November;
+  header `noindex` sudah aktif tetapi tidak membatasi pengunjung. Aktifkan
+  Access untuk tim internal setelah izin akun tersedia.
+- [x] Uji lokal staging lulus: `/api/health` dan Home HTTP 200; artikel
+  `airwaybill-adalah` HTTP 200 dengan judul di HTML server, canonical ke
+  hostname staging, dan header `noindex, nofollow`. Sitemap HTTP 200 memuat
+  26 URL, semuanya memakai hostname staging termasuk artikel tersebut.
+- [x] Setelah reload, health lokal apex, `www`, CMS staging, dan CMS
+  production tetap HTTP 200. SHA, image, dan prosedur rollback bootstrap
+  dicatat di bawah.
+- [ ] Verifikasi HTTPS publik setelah route tunnel tersedia, termasuk health,
+  halaman utama, artikel, sitemap, dan header `noindex` pada hostname staging.
 
 ### Persiapan VM dan batas bootstrap
 
@@ -65,7 +79,20 @@ Operator memeriksa source exact SHA, backup jika ada file lama, lalu memvalidasi
 Workflow sudah dipromosikan ke branch `staging` setelah langkah VM ini. Staging
 web mengisi `NUXT_PUBLIC_SITE_URL=https://staging.ethcargoindo.com` tanpa
 secret Ducking; endpoint produk mengembalikan 503 hingga konfigurasi uji siap.
-Route Caddy dan Cloudflare disiapkan sesudah container web staging healthy.
+Route Caddy lokal sudah aktif; hostname Cloudflare masih menunggu konfigurasi.
+
+### Rollback bootstrap web staging
+
+Jika perlu membatalkan bootstrap pertama ini, periksa dulu apakah Caddyfile
+aktif masih cocok dengan `/etc/eth-web/staging/Caddyfile.candidate`. Snapshot
+`/etc/eth-web/staging/Caddyfile.before-web-staging` berisi kedua route CMS dan
+catch-all website production. Salin isinya ke
+`/opt/eth-web/deploy/Caddyfile` tanpa mengganti inode, validasi konfigurasi
+dalam `eth-web-gateway-1`, lalu reload dengan `SIGUSR1`. Jika Caddyfile telah
+berubah sejak bootstrap, hapus hanya blok web staging dari file aktif agar
+route yang lebih baru tetap terjaga. Setelah route dipulihkan, hentikan hanya
+service `web` project Compose `eth-web-staging` dengan file
+`/etc/eth-web/staging/web.compose.yaml` dan `IMAGE_TAG=7851900f69d3`.
 
 ## Fase B — Satukan sumber rilis production ke `main`
 
