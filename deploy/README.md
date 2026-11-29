@@ -6,18 +6,18 @@ Untuk penjelasan yang lebih sederhana, baca [alur akses website](../docs/alur-ak
 Terakhir diperbarui: **29 November 2026**.
 
 Implementasi dijelaskan berdasarkan file repository. Status VM berdasarkan output
-pengguna, bukan inspeksi langsung agent ke VM.
+pengguna serta API/log GitHub Actions, bukan akses SSH langsung agent ke VM.
 
 ## 1. Kondisi sekarang
 
 | Hal | Kondisi |
 | --- | --- |
-| Aplikasi aktif | Web production (`apps/web`); CMS dan API staging sudah lolos healthcheck internal |
-| Backend NestJS | Staging aktif bersama PostgreSQL; backend production belum dirilis |
+| Aplikasi aktif | Web production (`apps/web`); CMS/API staging healthy, bootstrap CMS/API production sukses menurut log Actions |
+| Backend NestJS | Staging aktif; migration dan healthcheck production lulus, verifikasi hostname/login production menunggu |
 | VM | Ubuntu 24.04.2 LTS amd64, hostname `eth-apps` |
 | Operator | User `ethapps` |
 | IP lokal | `192.168.10.95`, di belakang router `192.168.10.1` |
-| Repository | Private, `ETH-APPS/eth-web`; `main` untuk web production, `staging` untuk CMS/API staging |
+| Repository | `ETH-APPS/eth-web`; `main` untuk web production, `staging`/`prod` untuk CMS/API |
 | Checkout awal | `/opt/eth-web` |
 | Auto-deploy | GitHub Actions, self-hosted runner di VM |
 | Runner | `eth-apps-production`, label `eth-web-production` |
@@ -92,9 +92,12 @@ dari branch `prod` kini tersedia di repository. Helper memakai ulang artifact
 yang sedang healthy di staging, memvalidasi env terpisah, membuat backup sebelum
 migration, dan menyediakan rollback aplikasi. Helper/Compose/sudoers serta env
 production sudah terpasang dan tervalidasi. Uji dump/restore PostgreSQL sementara
-di VM lulus. Branch `prod` dibuat pada exact SHA staging `9b1e789`; hasil workflow
-bootstrap masih perlu diverifikasi. Berikutnya periksa container, backup, manifest,
-lalu route hostname/provisioning sesuai
+di VM lulus. Branch `prod` dibuat pada exact SHA staging `9b1e789`. Push awal tidak
+membuat run; registrasi workflow di default branch melalui commit CI-only
+`9c53e1a` dan dispatch `prod` kemudian memulai run `46265438329`.
+Run tersebut selesai sukses; log mengonfirmasi backup, migration, API/CMS healthy,
+manifest, dan ID layanan terlindungi tidak berubah. Berikutnya verifikasi origin
+dari gateway, route hostname/provisioning sesuai
 [runbook CMS/API production](cms-production.md).
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
 production existing `main`; nama sumber production belum diubah.

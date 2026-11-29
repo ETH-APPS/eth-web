@@ -2,8 +2,12 @@
 
 Status 29 November 2026: helper/Compose/sudoers serta env production terpasang dan
 tervalidasi di VM; uji dump/restore database sementara di VM lulus. Branch `prod`
-sudah dibuat pada exact SHA staging `9b1e789`; push memicu workflow production.
-Hasil bootstrap, backup, manifest, dan hostname publik belum terverifikasi. Ikuti status terbaru di
+sudah dibuat pada exact SHA staging `9b1e789`. Push awal tidak membuat run;
+setelah registrasi workflow pada default branch, manual dispatch diterima dan
+[run pertama](https://github.com/ETH-APPS/eth-web/actions/runs/46265438329)
+selesai sukses pada 13:04:02 UTC. Log helper mengonfirmasi backup, migration,
+API/CMS healthy, dan manifest; verifikasi origin dari gateway, hostname publik,
+serta provisioning/login production masih menunggu. Ikuti status terbaru di
 [deployment CMS](../docs/cms/02-deployment-plan.md). Operator menjalankan command
 VM satu langkah per giliran; agent tidak mengambil akses SSH.
 
@@ -150,11 +154,38 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   data production. Backup otomatis helper di luar volume database masih berada
   pada VM yang sama. Uji database sementara belum membuktikan restore data riil.
 - [x] Branch `prod` dibuat pada `9b1e7890550c509ab1bc959987220523197f8c5a`, sama
-  dengan `staging`, setelah prasyarat VM terverifikasi. Push memicu workflow
-  production; hasil run masih menunggu output operator. Source aplikasi/dependency
+  dengan `staging`, setelah prasyarat VM terverifikasi. Push awal tidak menghasilkan
+  run; workflow diregistrasi pada default branch, kemudian dispatch `prod` diterima
+  HTTP 204. Run `46265438329` selesai sukses pada 13:04:02 UTC.
+  Source aplikasi/dependency
   kandidat sama dengan `e16d74a` yang sebelumnya diuji login/upload oleh operator.
-- [ ] Periksa log workflow, image ID/tag, healthcheck, backup, dan manifest.
-  Jangan menyatakan layanan publik siap hanya karena helper sukses.
+- [x] API GitHub mengonfirmasi run/job deployment sukses. Log helper mencatat
+  image ID yang sama dengan artifact staging, backup sebelum migration, migration
+  selesai, API/CMS healthy, serta ID staging/web/gateway/tunnel tidak berubah.
+  Backup: `/var/backups/eth-cms/production/20261129T130345Z-3429678-9b1e7890550c.dump`.
+  Manifest: `/var/lib/eth-cms-deploy/production/manifests/20261129T130345Z-3429678-9b1e7890550c509ab1bc959987220523197f8c5a.json`.
+- [ ] Verifikasi origin dari gateway, route Caddy/tunnel, hostname HTTPS, dan
+  akun/login production. Helper sukses belum menjadi bukti layanan publik siap.
+
+## Registrasi workflow dan pemicu pertama
+
+Pada bootstrap pertama, API GitHub mengonfirmasi tidak ada run untuk `prod` dan
+workflow production belum terdaftar. Pemanggilan `workflow_dispatch` melalui
+filename mendapat HTTP 404 karena file belum ada pada default branch `main`.
+
+Commit `9c53e1afc449d81fb27ff11731d9334a9810cd55` menambahkan hanya file
+`.github/workflows/deploy-cms-production.yml` yang identik dengan kandidat ke
+`main`. Pesan `[skip ci]` dipakai agar push registrasi tidak mendeploy ulang web.
+Source aplikasi dan workflow web existing tidak berubah. Setelah registrasi,
+workflow berstatus `active`; dispatch dengan `ref=prod` diterima HTTP 204 dan
+run pertama memakai exact SHA `9b1e789`, runner `eth-apps-production`.
+API juga mengonfirmasi tidak ada run untuk commit registrasi `9c53e1a`, sesuai
+penanda skip; workflow web tidak dijalankan oleh commit tersebut.
+
+Untuk kelanjutan, periksa run yang benar-benar terbentuk sesudah push/promosi;
+keberadaan branch saja tidak membuktikan job sudah berjalan. Jangan menjalankan
+helper manual bersamaan dengan run Actions. Bila perlu dispatch ulang, pastikan
+tidak ada run aktif dan head `prod` masih cocok dengan artifact staging.
 
 ## Caddy, tunnel, dan hostname production
 

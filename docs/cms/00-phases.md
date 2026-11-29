@@ -258,7 +258,9 @@ mendapat 401 yang benar, bukan 404 route.
   terpisah lulus lokal; ini belum menjadi bukti deployment production.
 - [x] Kandidat automation `9b1e789` healthy di staging; file/env production dan
   backup/restore PostgreSQL sementara di VM terverifikasi. Branch `prod` dibuat
-  pada exact SHA staging; push memicu workflow production.
+  pada exact SHA staging. Push awal tidak membuat run; registrasi workflow pada
+  default branch dan dispatch kemudian menghasilkan run `46265438329` sukses.
+  Log mengonfirmasi backup, migration, healthcheck, dan manifest production.
 - [ ] Verifikasi hasil bootstrap dan publikasi hostname production sesuai
   [runbook production](../../deploy/cms-production.md).
 - [ ] Lengkapi uji refresh/logout dan penolakan akses, lalu upload → create → read API.

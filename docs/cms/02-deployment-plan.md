@@ -41,7 +41,8 @@ Operator sudah memasang Compose egress permanen dan kandidat `e16d74a` sudah
 dipush ke `staging`. Operator mengonfirmasi network `internal`/`egress`, DNS
 Spaces, HTTPS unsigned HEAD 403, serta upload banner setelah recreate berhasil.
 Public list/detail artikel merespons 200; metadata cover/banner memakai prefix
-`articles/staging`. Hasil akhir workflow dan pemeriksaan sesi masih perlu dicatat.
+`articles/staging`. Workflow staging `9b1e789` terkonfirmasi sukses melalui API;
+pemeriksaan sesi masih perlu dilengkapi.
 Target alur berikutnya adalah `dev` → `staging` → `prod`, dengan migrasi dari
 nama production existing `main` yang masih perlu dikerjakan.
 
@@ -52,8 +53,9 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    lokal. Kandidat `9b1e7890550c509ab1bc959987220523197f8c5a` sudah dipush ke
    `dev` dan `staging`. Operator mengonfirmasi API/CMS/PostgreSQL healthy,
    image ID API/CMS sesuai container aktif, dan label revision ketiga artifact
-   cocok exact SHA. Hasil akhir workflow serta smoke test kandidat terbaru masih
-   perlu dicatat. Helper/Compose staging tidak diubah, sehingga
+   cocok exact SHA. API GitHub juga mengonfirmasi
+   [workflow staging sukses](https://github.com/ETH-APPS/eth-web/actions/runs/46264052179).
+   Batas smoke test kandidat terbaru dicatat di runbook. Helper/Compose staging tidak diubah, sehingga
    tidak memerlukan pemasangan ulang source helper staging untuk kandidat ini.
 2. **Bootstrap CMS/API production.** Pemeriksaan awal operator menemukan disk
    tersedia 44 GB dan belum ada container/file production. Env production kemudian
@@ -64,9 +66,13 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    menampilkan secret. Health/login/list artikel publik staging `200`; auth/me
    dan banners tanpa sesi `401`, semuanya dengan header `noindex, nofollow`.
    Uji custom dump/restore PostgreSQL sementara di VM lulus. Branch `prod` sudah
-   dibuat pada exact SHA staging `9b1e789` untuk memicu workflow bootstrap.
-   Selanjutnya periksa hasil workflow, container healthy, backup, dan manifest;
-   kemudian route hostname dan provisioning akun production. Ikuti
+   dibuat pada exact SHA staging `9b1e789`, tetapi push awal tidak membuat run.
+   Workflow kemudian didaftarkan di default branch `main` melalui commit CI-only
+   `9c53e1a` dengan `[skip ci]`, lalu dispatch `prod` diterima. Run production
+   `46265438329` selesai sukses pada 13:04:02 UTC. Log helper mengonfirmasi backup,
+   migration, API/CMS healthy, manifest, dan ID layanan terlindungi tidak berubah.
+   Selanjutnya verifikasi origin dari gateway, route hostname dan provisioning
+   akun production. Ikuti
    [runbook production](../../deploy/cms-production.md).
    Tidak ada data/akun uji staging yang disalin. Backup di luar VM/jadwal/retensi
    dan uji sesi lengkap tetap pekerjaan lanjutan sebelum penerimaan penuh.
@@ -74,7 +80,7 @@ Urutan kelanjutan untuk agent/operator berikutnya:
 3. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
    migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
 
-Status yang belum dilengkapi: hasil akhir workflow/smoke test kandidat terbaru, uji refresh/logout
+Status yang belum dilengkapi: origin/hostname/login production, smoke test sesi kandidat terbaru, uji refresh/logout
 dan penolakan akses, serta pemulihan release gagal. Read API, slug/ID, dan metadata
 prefix media artikel uji sudah dicatat pada checkpoint di bawah.
 Cloudflare Access tetap ditunda sesuai keputusan operator. Jalankan langkah VM
