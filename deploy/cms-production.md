@@ -113,16 +113,22 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
 - [x] Pemeriksaan awal operator 29 November: filesystem root 98 GB, terpakai
   50 GB, tersedia 44 GB (54%). Belum ada container project `eth-cms-production`,
   direktori/env/Compose production, helper, atau sudoers production.
-  Kapasitas RAM/CPU dan artifact staging tetap diperiksa sebelum deploy.
+  Pemeriksaan berikutnya: RAM total 15 GiB, available 14 GiB, swap 4 GiB,
+  4 CPU. API/CMS staging `9b1e7890550c` dan PostgreSQL healthy.
 - [x] Operator menjalankan pembuatan env production dengan password database,
   JWT, dan secret sesi acak baru; hanya konfigurasi Spaces dipakai ulang dengan
   prefix `articles/production`. Output mengonfirmasi direktori `root:root 700`
   dan `postgres.env`/`api.env`/`cms.env` masing-masing `root:root 600`.
   Nilai secret tidak ditampilkan. Validasi resolved Compose/env masih menunggu;
   tidak ada akun, sesi, artikel uji, atau volume staging yang disalin.
-- [ ] Pastikan kandidat yang memuat helper/workflow production sudah dirilis ke
-  staging, healthy, dan smoke test yang relevan lulus. Perubahan file production
-  deployment juga memicu workflow staging agar artifact SHA kandidat tersedia.
+- [x] Kandidat `9b1e7890550c509ab1bc959987220523197f8c5a` aktif dan healthy
+  di staging. Image ID API/CMS sama dengan container aktif; ketiga artifact API,
+  migration, dan CMS memiliki label revision exact SHA tersebut. Bukti operator:
+  API `sha256:8fe9f698169f3fccb513620390b89e0d6ed8229369e0edc1158ffed7107bf897`,
+  migration `sha256:f314c5df47df1e6c7b4d0085d00a57a9b39974a80ba458ae31205b3b74a06513`,
+  CMS `sha256:0c4639082f17e3381202aa72e0b8f05e095c144dee0ef125ca387d08733b56fc`.
+- [ ] Lengkapi smoke test yang relevan pada kandidat terbaru sebelum promosi.
+  Healthcheck dan kesamaan artifact belum membuktikan seluruh alur CMS.
 - [ ] Fetch source kandidat tanpa mengubah HEAD checkout `/opt/eth-web`.
   Ekstrak helper, Compose, dan sudoers dari exact SHA tersebut; simpan backup
   salinan lama jika sudah ada. Jangan menimpa Caddy hasil konfigurasi manual.

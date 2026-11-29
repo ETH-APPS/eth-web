@@ -50,13 +50,16 @@ Urutan kelanjutan untuk agent/operator berikutnya:
 1. **Uji kandidat automation production melalui staging.** Helper, sudoers, dan
    workflow CMS/API production sudah disiapkan di repository beserta pengujian
    lokal. Kandidat `9b1e7890550c509ab1bc959987220523197f8c5a` sudah dipush ke
-   `dev` dan `staging`; hasil workflow, image aktif, health, dan smoke test
-   kandidat ini masih perlu dikonfirmasi. Helper/Compose staging tidak diubah, sehingga
+   `dev` dan `staging`. Operator mengonfirmasi API/CMS/PostgreSQL healthy,
+   image ID API/CMS sesuai container aktif, dan label revision ketiga artifact
+   cocok exact SHA. Hasil akhir workflow serta smoke test kandidat terbaru masih
+   perlu dicatat. Helper/Compose staging tidak diubah, sehingga
    tidak memerlukan pemasangan ulang source helper staging untuk kandidat ini.
 2. **Bootstrap CMS/API production.** Pemeriksaan awal operator menemukan disk
    tersedia 44 GB dan belum ada container/file production. Env production kemudian
    dibuat; direktori `root:root 700`, ketiga env `root:root 600` terkonfirmasi.
-   Selanjutnya pemeriksaan resource/artifact, validasi env, pemasangan root-owned,
+   RAM tersedia 14 GiB dari 15 GiB dan 4 CPU; artifact staging terkonfirmasi.
+   Selanjutnya validasi env, pemasangan root-owned,
    dan promosi exact SHA
    staging ke `prod`. Ikuti [runbook production](../../deploy/cms-production.md).
    Jangan membuat branch release/push `prod` sebelum prasyarat VM siap karena
@@ -65,7 +68,7 @@ Urutan kelanjutan untuk agent/operator berikutnya:
 3. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
    migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
 
-Status yang belum dilengkapi: hasil kandidat staging terbaru, uji refresh/logout
+Status yang belum dilengkapi: hasil akhir workflow/smoke test kandidat terbaru, uji refresh/logout
 dan penolakan akses, serta pemulihan release gagal. Read API, slug/ID, dan metadata
 prefix media artikel uji sudah dicatat pada checkpoint di bawah.
 Cloudflare Access tetap ditunda sesuai keputusan operator. Jalankan langkah VM
