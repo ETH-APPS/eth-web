@@ -111,9 +111,11 @@ dan production yang belum seluruhnya selesai.
 - [x] Salinan aktif di VM lulus `bash -n`, `visudo -cf`, dan `docker compose
   config --quiet`. Sesudah pemasangan, web serta gateway production tetap healthy
   dan Named Tunnel tetap running; belum ada container staging yang dijalankan.
-- [ ] Branch release `staging` belum dibuat. Membuat branch tersebut akan memicu
-  workflow dan menjadi langkah pertama yang membangun serta menjalankan service
-  staging di VM.
+- [x] Branch release `staging` dibuat dari commit `4706b80`. Push awal tidak
+  mengirim job ke runner karena commit terakhir hanya mengubah dokumentasi dan
+  tidak cocok dengan filter `paths`; tidak ada container yang dibuat.
+- [ ] Filter workflow sudah diperluas agar perubahan helper/sudoers staging ikut
+  memicu deploy. Perubahan ini belum dipromosikan ke branch `staging`.
 - [ ] Image kandidat belum dibangun di VM; PostgreSQL/migration/API/CMS staging
   belum dijalankan; Caddy, Cloudflare Tunnel, DNS, dan Access staging belum diubah.
 

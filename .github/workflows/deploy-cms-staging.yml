@@ -9,6 +9,8 @@ on:
       - apps/api/**
       - apps/cms/**
       - deploy/cms.compose.yaml
+      - deploy/deploy-cms-staging.sh
+      - deploy/github-runner-cms-staging.sudoers
       - package.json
       - packages/ui/**
       - pnpm-lock.yaml

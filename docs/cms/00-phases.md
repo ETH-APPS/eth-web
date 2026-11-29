@@ -197,8 +197,10 @@ mendapat 401 yang benar, bukan 404 route.
 - [x] Helper, Compose, dan sudoers dari exact commit `17c772d` sudah dipasang
   root-owned di VM. Sintaks Bash, sudoers, Compose, serta kondisi production
   sesudah pemasangan sudah diverifikasi tanpa menjalankan service staging.
-- [ ] Buat branch release `staging`; push pertama akan memicu build, migration,
-  dan startup project `eth-cms-staging`.
+- [x] Branch release `staging` sudah dibuat dari commit `4706b80`. Push awal
+  dilewati filter path GitHub sehingga belum ada job atau container staging.
+- [ ] Promosikan perbaikan filter workflow ke `staging`; push tersebut akan
+  memicu build, migration, dan startup project `eth-cms-staging`.
 - [ ] Build image dari exact commit SHA, jalankan database/migration/API/CMS dengan
   project `eth-cms-staging`, lalu pasang route dan uji hostname staging.
 
