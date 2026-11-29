@@ -277,8 +277,13 @@ slug, dan status pemeriksaan; password maupun token tidak dicetak.
 Utility diuji terhadap API aplikasi dan PostgreSQL sementara: registrasi baru,
 pengulangan akun existing, penolakan password salah, satu grant/profil, dan
 pencabutan sesi verifikasi lulus. Provisioning akun production pada VM masih
-menunggu eksekusi operator; login browser/refresh/logout tetap diverifikasi
-setelahnya. Identitas akun ditentukan operator, bukan disalin dari staging.
+menunggu hasil berhasil. Percobaan operator dengan checksum script cocok
+berhenti pada `Password harus 8-128 karakter`, sebelum `$connect`, register,
+atau pemberian permission. Ulangi dengan prompt tersembunyi yang meminta ulang
+input sampai panjangnya sesuai; nilai password tidak perlu dikirim ke chat.
+Alur prompt terminal → stdin Docker juga diverifikasi pada container lokal
+dengan input fixture. Login browser/refresh/logout tetap diverifikasi setelah
+provisioning berhasil. Identitas akun ditentukan operator, bukan disalin dari staging.
 
 ## Validasi lokal kandidat automation
 

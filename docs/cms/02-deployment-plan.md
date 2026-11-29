@@ -80,7 +80,9 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    production berhasil dibuat. HTTPS health/login production HTTP 200 dengan
    `noindex`; auth/me dan banners tanpa sesi HTTP 401. Health staging/apex/www
    juga HTTP 200. Selanjutnya periksa akun existing dan provisioning/login
-   production. Ikuti
+   production. Percobaan utility di VM sudah lolos checksum, tetapi berhenti
+   pada validasi panjang password sebelum database diakses; provisioning belum
+   terkonfirmasi. Ulangi input tersembunyi 8–128 karakter. Ikuti
    [runbook production](../../deploy/cms-production.md).
    Tidak ada data/akun uji staging yang disalin. Backup di luar VM/jadwal/retensi
    dan uji sesi lengkap tetap pekerjaan lanjutan sebelum penerimaan penuh.
