@@ -110,8 +110,10 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
 
 ## Urutan bootstrap operator
 
-- [ ] Periksa kapasitas disk/VM, container project production, serta keberadaan
-  file production. Jangan menimpa file atau data yang ternyata sudah tersedia.
+- [x] Pemeriksaan awal operator 29 November: filesystem root 98 GB, terpakai
+  50 GB, tersedia 44 GB (54%). Belum ada container project `eth-cms-production`,
+  direktori/env/Compose production, helper, atau sudoers production.
+  Kapasitas RAM/CPU dan artifact staging tetap diperiksa sebelum deploy.
 - [ ] Siapkan env production root-owned dengan secret baru. Provision ini tidak
   menyalin akun, refresh session, artikel uji, atau volume staging.
 - [ ] Pastikan kandidat yang memuat helper/workflow production sudah dirilis ke

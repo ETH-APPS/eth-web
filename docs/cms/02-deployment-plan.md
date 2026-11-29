@@ -49,11 +49,13 @@ Urutan kelanjutan untuk agent/operator berikutnya:
 
 1. **Uji kandidat automation production melalui staging.** Helper, sudoers, dan
    workflow CMS/API production sudah disiapkan di repository beserta pengujian
-   lokal. Promosikan kandidat baru ke staging agar image untuk exact SHA tersedia;
-   periksa health dan smoke test. Helper/Compose staging tidak diubah, sehingga
+   lokal. Kandidat `9b1e7890550c509ab1bc959987220523197f8c5a` sudah dipush ke
+   `dev` dan `staging`; hasil workflow, image aktif, health, dan smoke test
+   kandidat ini masih perlu dikonfirmasi. Helper/Compose staging tidak diubah, sehingga
    tidak memerlukan pemasangan ulang source helper staging untuk kandidat ini.
-2. **Bootstrap CMS/API production.** Mulai dari pemeriksaan kapasitas dan file
-   existing, lalu env/secret baru, pemasangan root-owned, dan promosi exact SHA
+2. **Bootstrap CMS/API production.** Pemeriksaan awal operator menemukan disk
+   tersedia 44 GB dan belum ada container/file production. Selanjutnya env/secret
+   baru, pemeriksaan resource/artifact, pemasangan root-owned, dan promosi exact SHA
    staging ke `prod`. Ikuti [runbook production](../../deploy/cms-production.md).
    Jangan membuat branch release/push `prod` sebelum prasyarat VM siap karena
    workflow akan mulai deploy. Tidak ada data/akun uji staging yang disalin.
@@ -61,8 +63,9 @@ Urutan kelanjutan untuk agent/operator berikutnya:
 3. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
    migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
 
-Status yang belum dilengkapi: read API untuk artikel uji beserta slug/ID, prefix
-media, uji refresh/logout dan penolakan akses, serta pemulihan release gagal.
+Status yang belum dilengkapi: hasil kandidat staging terbaru, uji refresh/logout
+dan penolakan akses, serta pemulihan release gagal. Read API, slug/ID, dan metadata
+prefix media artikel uji sudah dicatat pada checkpoint di bawah.
 Cloudflare Access tetap ditunda sesuai keputusan operator. Jalankan langkah VM
 satu per giliran dan catat buktinya sebelum mencentang checklist berikutnya.
 
