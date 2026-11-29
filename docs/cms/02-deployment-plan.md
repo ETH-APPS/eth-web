@@ -1,6 +1,7 @@
 # Deployment CMS, API, dan database
 
-Rencana, bukan catatan layanan sudah live. Disepakati 27 November 2026.
+Rencana dan catatan operasional. Disepakati 27 November 2026; status diperbarui
+29 November 2026 berdasarkan log Actions, output VM, dan screenshot operator.
 Ikuti [fase CMS](00-phases.md) serta [operasional existing](../../deploy/README.md).
 Rilis CMS dijalankan setelah login/create lokal lulus. Perubahan VM, DNS, secret,
 atau helper root-owned tetap merupakan pekerjaan fase deployment tersendiri.
@@ -10,9 +11,14 @@ atau helper root-owned tetap merupakan pekerjaan fase deployment tersendiri.
 - `apps/web` berjalan melalui Cloudflare Named Tunnel → Caddy → web Nitro.
 - Workflow `deploy-web.yml` dipicu setiap push `main`; helper existing fetch
   `origin/main` terbaru, membangun web, lalu mengganti hanya container web.
-- CMS/API/PostgreSQL serta staging belum termasuk deployment ini. Caddy masih
-  memiliki satu catch-all ke web. `api.ethcargoindo.com` tercatat menuju layanan
-  sebelumnya; jangan mengambil alih hostname itu untuk API baru.
+- CMS/API/PostgreSQL staging sudah berhasil dideploy dari commit `2b85ebe` ke
+  project `eth-cms-staging`; API dan CMS lolos healthcheck. Caddy di VM sudah
+  mempunyai route CMS staging sebelum catch-all web. Route tunnel dan CNAME sudah
+  dibuat; HTTPS publik `/api/health` serta `/login` terverifikasi HTTP 200 dengan
+  `noindex`. Akun uji sudah diprovisi; login API dan login CMS melalui browser
+  dilaporkan berhasil. Refresh/logout, penolakan akses, dan alur artikel masih
+  perlu diuji. CMS/API/database production
+  belum dirilis. `api.ethcargoindo.com` masih milik layanan sebelumnya.
 - Helper/Compose/sudoers/env root-owned di VM tidak otomatis diperbarui oleh push.
   Kondisi VM pada docs existing berasal dari output operator; cek ulang saat
   fase deployment, bukan menganggap snapshot tersebut masih pasti berlaku.
@@ -20,6 +26,48 @@ atau helper root-owned tetap merupakan pekerjaan fase deployment tersendiri.
 Rilis pertama memasang CMS dan backend; web publik tetap memakai katalog lokal.
 Integrasi artikel web dimulai sesudah perubahan ada di `main` dan API production
 sehat. Tidak menjalankan migrasi tujuh artikel sebagai prasyarat rilis CMS pertama.
+
+## NEXT — setelah push perbaikan egress dan handoff
+
+Perbaikan Compose dan catatan operasional disimpan di branch fitur
+`codex/article-cms-plan`. Push branch ini belum mempromosikan kandidat ke
+`staging` atau mengubah production. Snapshot release terakhir yang terverifikasi
+tetap CMS/API staging `2b85ebe` dan branch web production `main` pada `90c7528`.
+Target alur berikutnya adalah `dev` → `staging` → `prod`, dengan migrasi dari
+nama production existing `main` yang masih perlu dikerjakan.
+
+Urutan kelanjutan untuk agent/operator berikutnya:
+
+1. **Permanenkan egress di VM.** Ambil Compose dari exact commit branch fitur,
+   simpan backup `/etc/eth-cms/staging/cms.compose.yaml`, lalu pasang kandidat
+   sebagai `root:root` mode `0644` dan validasi dengan file env staging.
+   Pertahankan network `eth-cms-staging_egress` yang sudah tersambung manual.
+   Jangan menjalankan workflow kandidat baru sebelum spec root-owned cocok.
+   Hindari `git pull`/checkout menyeluruh pada `/opt/eth-web` yang dapat menimpa
+   route Caddy hasil pemasangan manual; ekstrak file kandidat yang diperlukan.
+2. **Gabungkan web main terbaru dengan CMS/API pada kandidat pengembangan.**
+   Fetch ulang remote, siapkan `dev` dari kandidat CMS yang sudah menyimpan
+   perbaikan ini, lalu merge `origin/main`. Selesaikan konflik CSS/CTA dengan
+   mempertahankan shared UI serta optimasi web; verifikasi web/CMS/API dan
+   regresi responsive sesuai pedoman sebelum mempromosikan kandidat gabungan.
+3. **Promosikan dan uji ulang staging.** Pastikan helper/Compose root-owned cocok
+   dengan kandidat, lalu promosikan exact SHA teruji ke `staging`. Periksa
+   kesehatan, egress setelah recreate, login, dan alur artikel. Workflow yang
+   ada hanya mendeploy CMS/API; deployment web marketing staging memerlukan
+   jalur tersendiri jika ingin diuji melalui hostname staging.
+4. **Siapkan rilis CMS/API production dan perpindahan nama branch.** Selesaikan
+   backup/restore, rollback, env/database, serta provisioning production terpisah.
+   Sesuaikan trigger workflow, fetch helper, salinan helper VM, dan pengaturan
+   GitHub untuk target `prod`; `main` tetap sumber production sampai perpindahan
+   tersebut aktif. Rilis kandidat/artifact yang sudah diuji, tanpa menyalin data
+   uji staging ke production.
+5. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
+   migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
+
+Status yang belum dilengkapi: read API untuk artikel uji beserta slug/ID, prefix
+media, uji refresh/logout dan penolakan akses, serta pemulihan release gagal.
+Cloudflare Access tetap ditunda sesuai keputusan operator. Jalankan langkah VM
+satu per giliran dan catat buktinya sebelum mencentang checklist berikutnya.
 
 ## Target layanan dan isolasi environment
 
@@ -40,6 +88,12 @@ sendiri untuk CMS → API → PostgreSQL. CMS juga tersambung ke network gateway
 existing dengan alias unik `cms-staging` atau `cms-production`; nama service yang
 sama tidak boleh menyebabkan DNS ambigu di network bersama. API/database tidak
 dipublikasikan ke internet atau ke network gateway bersama.
+
+Definisi Compose yang diperbaiki menambahkan bridge `egress` khusus API agar
+NestJS dapat melakukan DNS/HTTPS keluar ke Spaces. API tetap berada di network
+internal untuk PostgreSQL dan CMS; PostgreSQL/migration tetap hanya internal.
+Tidak ada port API/database yang dipublikasikan. Salinan VM masih memerlukan
+pemasangan perbaikan ini; lihat insiden banner berikut.
 
 ```text
 cms-staging.ethcargoindo.com → Named Tunnel → Caddy → cms-staging:3000
@@ -76,7 +130,7 @@ apakah `NUXT_API_BASE_URL` di container CMS mengarah ke `http://api:3001` pada
 network internal. HTTP 200 dari `/api/health` hanya mengonfirmasi Nitro hidup,
 jadi verifikasi login dan artikel tetap dilakukan saat smoke test rilis.
 
-## Status persiapan staging — 28–29 November 2026
+## Status staging — 28–29 November 2026
 
 Checklist ini mencatat bukti aktual yang sudah dilaporkan operator. Checklist
 utama di bawah tetap belum dicentang jika satu butir mencakup pekerjaan staging
@@ -129,9 +183,267 @@ dan production yang belum seluruhnya selesai.
   Corepack atau cache package manager milik root. Build image ARM64, migration
   ke PostgreSQL 17 sementara, serta pengulangan dengan hasil `No pending migrations
   to apply` lulus. API lint/build/type-check dan seluruh 58 tes E2E lulus dengan
-  database test sementara. Hasil ini bukan verifikasi deploy VM AMD64.
-- [ ] Promosikan perbaikan image migration yang sudah diuji ke `staging`, lalu
-  verifikasi hasil workflow, migration, API, dan CMS di VM.
+  database test sementara. Pengujian lokal memakai ARM64; bukti deployment VM
+  AMD64 dicatat pada butir berikutnya.
+- [x] Commit `2b85ebeb9c8d650147f2eb10d50cad39ee93c7ce` dipromosikan ke
+  `staging`. Log deploy VM AMD64 menunjukkan ketiga image dengan tag
+  `2b85ebeb9c8d` berhasil dibangun; keempat migration diterapkan ke database
+  `eth_apps_staging`. API dan CMS lolos healthcheck. Helper berakhir dengan
+  `successfully deployed` serta ID web production, gateway, dan tunnel tetap sama.
+- [x] Gateway dapat mengakses `http://cms-staging:3000/api/health` dengan respons
+  `{"status":"ok"}`. Bind mount Caddy dikonfirmasi berasal dari
+  `/opt/eth-web/deploy/Caddyfile`; backup ada di `Caddyfile.before-cms-staging`
+  pada direktori yang sama. Kandidat dan file aktif lulus `caddy validate`, lalu
+  konfigurasi diterapkan melalui `SIGUSR1` tanpa membuat ulang container.
+- [x] Caddy lokal dengan header `Host: cms-staging.ethcargoindo.com` merespons
+  `/api/health` dengan HTTP 200, `X-Robots-Tag: noindex, nofollow`, dan body
+  `{"status":"ok"}`. Healthcheck publik apex dan `www` tetap mengembalikan
+  `{"status":"ok"}` setelah reload.
+- [x] Operator menunda Cloudflare Access pada 29 November karena role akun tidak
+  mengizinkan akses pengaturan Access. Staging sementara memakai login/permission
+  CMS existing dan header `noindex`; ini bukan pembatasan akses jaringan ke tim
+  internal. Pada saat keputusan ini dibuat, login/permission deployment belum
+  diuji; hasil provisioning dan login berikutnya dicatat di bawah.
+- [x] Screenshot operator mengonfirmasi Published application route hostname
+  staging berhasil ditambahkan dan CNAME otomatis dibuat ke
+  `8bb5451e-3ed3-4047-974d-ca88b4027a30.cfargotunnel.com` untuk tunnel `ethcargo`.
+- [x] Pemeriksaan HTTPS publik agent pada 29 November mengonfirmasi `/api/health`
+  HTTP 200 dengan body `{"status":"ok"}` dan `/login` HTTP 200 bertipe HTML.
+  Keduanya mengirim `X-Robots-Tag: noindex, nofollow`. Healthcheck apex dan `www`
+  tetap HTTP 200 dengan status `ok`; `www` berakhir di apex. Ini belum merupakan
+  pengujian login dengan akun atau alur create artikel.
+- [x] Operator melaporkan command provisioning berhasil pada 29 November. Akun
+  uji `admin.staging@ethcargoindo.com`, nama Admin ETH Cargo, dibuat melalui
+  register API dengan password acak, lalu mendapat `CMS_ACCESS` dan profil
+  `admin-eth-cargo-staging`. Command memverifikasi login API beserta permission/
+  profil dan mencabut refresh token sesi pengujiannya. Password hanya ditampilkan
+  pada terminal operator dan tidak dicatat di repository. Pemeriksaan sebelum
+  provisioning menghasilkan 0 user, 0 grant CMS, serta 0 profil penulis.
+- [x] Operator melaporkan berhasil login ke CMS staging melalui browser HTTPS
+  pada 29 November. Ini menambah bukti login UI di luar verifikasi login API
+  pada command provisioning; hasil refresh, logout, dan kasus penolakan akses
+  belum dilaporkan.
+- [ ] Uji persistensi sesi setelah refresh, logout, akses langsung setelah logout,
+  akun tanpa permission, upload, create, serta public read API dengan prefix
+  Spaces staging. Keberhasilan login belum membuktikan keseluruhan alur rilis.
+- [x] Hambatan upload banner ditemukan setelah login: request
+  `54c3da9f-f41c-4f97-adeb-0bfb37c03ad3` pada 29 November pukul 08:12:30 UTC
+  mengembalikan 500 dengan error DNS Spaces. Setelah API dihubungkan manual ke
+  bridge egress, operator melaporkan create banner sudah berhasil. Ini belum
+  membuktikan upload cover/body atau publish artikel lengkap.
+- [ ] Pasang perbaikan egress pada Compose root-owned di VM sebelum deployment
+  berikutnya; koneksi manual belum menjadi konfigurasi Compose persisten.
+- [x] Operator selanjutnya melaporkan artikel uji sudah terbit di staging.
+  Detail slug/ID, public read API, lokasi object media, dan hasil uji sesi belum
+  dibagikan, sehingga checklist penerimaan rilis lengkap tetap terbuka.
+
+## Persiapan sinkronisasi branch sebelum production
+
+Operator meminta target alur tiga branch `dev` → `staging` → `prod`. Pada
+pemeriksaan remote 29 November, branch release existing masih `main` dan
+`staging`; `dev`/`prod` belum tersedia. Workflow web production dan helper aktif
+masih terikat `main`. Pergantian nama branch memerlukan perubahan workflow,
+referensi fetch helper, salinan root-owned VM, dan pengaturan default/protection
+GitHub yang relevan; jangan menganggap rename saja memindahkan deployment.
+
+Snapshot pemeriksaan sebelum sinkronisasi:
+
+- `origin/main`: `90c7528`; `origin/staging` dan branch fitur CMS: `2b85ebe`.
+- Ada 13 commit main yang belum masuk staging, dengan perubahan web dan satu
+  dokumen alur Ducking. Candidate staging harus mencakup perubahan main ini
+  sekaligus perubahan CMS/API yang belum ada di main.
+- Simulasi `git merge-tree` menemukan konflik di
+  `apps/web/app/assets/css/main.css` dan
+  `apps/web/app/components/marketing/IllustratedCtaBanner.vue`. Resolusi perlu
+  mempertahankan shared layer CMS/web serta optimasi web dari main.
+- Belum ada merge, perubahan nama branch, atau deployment akibat pemeriksaan ini.
+  Perbaikan egress dan catatan operasional dipisahkan dari pekerjaan merge;
+  urutan setelah push ada pada bagian NEXT di atas.
+
+Urutan yang direkomendasikan adalah simpan perbaikan staging, integrasikan main
+terbaru ke kandidat pengembangan CMS, selesaikan konflik dan verifikasi web/CMS/
+API, kemudian promosikan kandidat gabungan ke staging untuk uji ulang sebelum
+production. Nama `dev`/`prod` dan jalur deploymentnya dimigrasikan secara
+terencana; `main` tetap menjadi sumber production sampai migrasi tersebut aktif.
+
+Workflow staging saat ini hanya mendeploy CMS/API, bukan `apps/web`. Sinkronisasi
+Git membawa kode web terbaru ke kandidat, tetapi tidak menyiapkan website
+marketing staging. Verifikasi kode gabungan tetap memerlukan build/regresi web;
+jika web harus dibuka pada hostname staging, jalur deployment web staging perlu
+disiapkan tersendiri. Kode rilis diuji bersama, sementara secret/database/prefix
+media tetap terpisah per environment.
+
+## Insiden upload banner: DNS Spaces — 29 November 2026
+
+`GET /api/auth/me` berhasil HTTP 200, tetapi `POST /api/cms/banners` mendapat
+500. Log API untuk request terkait menunjukkan:
+
+```text
+getaddrinfo EAI_AGAIN cargoindo.sgp1.digitaloceanspaces.com
+```
+
+Error ini terjadi saat resolusi DNS endpoint Spaces, sebelum verifikasi hasil
+upload. Endpoint sudah dibaca oleh SDK; keberadaan/nilai credential dan izin
+bucket belum terbukti benar hanya dari log ini. Konfigurasi storage juga dibaca
+saat upload, sehingga keberhasilan healthcheck/login tidak menguji Spaces.
+
+Compose lama menghubungkan API hanya ke network `internal: true`, yang tidak
+menyediakan jalur keluar ke Spaces. Pengujian container lokal mereproduksi
+`EAI_AGAIN` dengan hostname yang sama. Setelah menambahkan bridge outbound,
+DNS berhasil dan unsigned HTTPS HEAD merespons 403. Respons unsigned ini
+membuktikan koneksi DNS/TLS/HTTP, bukan validasi credential atau izin upload.
+
+Perbaikan repository menghubungkan API ke `internal` dan `egress` (bridge biasa).
+PostgreSQL/migration tetap hanya `internal`, CMS tetap `internal` + `gateway`,
+dan tidak ada host port baru. Validasi Compose serta pengujian DNS/HTTPS sebelum
+dan setelah penambahan network lulus secara lokal.
+
+Untuk pemulihan terkontrol, operator dapat membuat network
+`eth-cms-staging_egress` berlabel Compose project `eth-cms-staging` dan network
+`egress`, lalu menghubungkan hanya `eth-cms-staging-api-1` ke sana. Setelah
+langkah ini, operator melaporkan create banner berhasil. Koneksi manual bersifat
+sementara sampai perubahan dicatat di Compose root-owned; recreate dari spec
+lama dapat melepasnya.
+
+Sebelum deployment rutin berikutnya, commit perbaikan, pasang kandidat Compose
+ke `/etc/eth-cms/staging/cms.compose.yaml` dengan backup, owner `root:root`, mode
+`0644`, lalu validasi memakai environment staging. Salinan root-owned harus
+cocok dengan kandidat sebelum workflow dijalankan karena helper membandingkan
+isinya. Jangan mengubah helper atau menjalankan ulang seluruh stack untuk
+perbaikan network API ini.
+
+Create banner dan publish artikel uji sudah dilaporkan berhasil setelah pemulihan
+jaringan. Bukti URL gambar, prefix media staging, dan public read API masih perlu
+dicatat. Jika muncul error credential/izin baru, diagnosis dari request ID baru;
+jangan menyimpulkan seluruh kriteria penerimaan lulus dari satu artikel.
+
+## Handoff setelah login staging berhasil — 29 November 2026
+
+Deployment, migration, healthcheck, HTTPS, header `noindex`, provisioning, dan
+login browser berhasil sesuai bukti di atas. Create banner berhasil dilaporkan
+setelah pemulihan DNS melalui koneksi egress manual. Perbaikan Compose aktif
+masih perlu dipasang agar koneksi bertahan saat container dibuat ulang. Ini belum
+merupakan penerimaan penuh Fase 5 atau hasil audit keamanan.
+Cloudflare Access tetap ditunda sesuai keputusan operator;
+staging dapat dijangkau publik dan operasi CMS memakai autentikasi aplikasi.
+Website production masih memakai katalog lokal dan healthcheck terakhir sehat.
+
+Urutan pekerjaan berikutnya:
+
+1. Permanenkan egress: commit konfigurasi repository, pasang Compose kandidat
+   root-owned di VM dengan backup dan validasi, lalu pastikan source kandidat
+   cocok sebelum deployment berikutnya. Koneksi network manual sudah memulihkan
+   banner, tetapi belum menggantikan pemasangan spec aktif.
+2. Selesaikan uji sesi: refresh setelah login, logout, lalu akses langsung route
+   dashboard tanpa sesi. Verifikasi juga akun tanpa `CMS_ACCESS` ditolak.
+3. Jalankan alur artikel dari browser: siapkan kategori/tag dan banner jika masih
+   kosong, upload cover/gambar isi/banner, lalu publish artikel uji berlabel
+   staging. Pakai konten nonrahasia dan pastikan objek masuk `articles/staging`.
+   Verifikasi daftar/detail melalui API; website marketing belum mengambil API.
+4. Uji kegagalan yang relevan (misalnya slug duplikat dan upload ditolak) serta
+   rollback staging sesuai checklist. Catat hasil dan artifact release; siapkan
+   backup/restore, konfigurasi, dan provisioning production sebelum rilisnya.
+5. Setelah kriteria staging dan prasyarat production lulus, promosikan perubahan
+   teruji ke `main` lalu rilis CMS/API production sebagai pekerjaan terpisah.
+   Integrasi artikel website dan migrasi tujuh artikel tetap Fase 6.
+
+Dokumentasi checkpoint ini tidak menyimpan password akun uji. Perubahan Caddy di
+VM masih berbeda dari file repository; pertahankan route aktif dan backup saat
+menyiapkan perubahan konfigurasi selanjutnya. Tidak ada merge atau deploy
+production yang dilakukan sebagai bagian pembaruan dokumentasi ini.
+
+## Route Caddy, tunnel, DNS, dan Access
+
+### Konfigurasi Caddy yang sudah aktif di VM
+
+Konfigurasi berikut dipasang manual pada 29 November. File sumber repository
+`deploy/Caddyfile` masih berisi catch-all web; push Git tidak memasang route ini
+di VM. Pertahankan penambahan VM saat memperbarui checkout atau konfigurasi.
+
+```caddyfile
+{
+    auto_https off
+    admin off
+}
+
+http://cms-staging.ethcargoindo.com {
+    encode zstd gzip
+    header X-Robots-Tag "noindex, nofollow"
+    reverse_proxy cms-staging:3000
+}
+
+:80 {
+    encode zstd gzip
+    reverse_proxy web:3000
+}
+```
+
+File host `/opt/eth-web/deploy/Caddyfile` di-bind mount ke
+`/etc/caddy/Caddyfile` dalam `eth-web-gateway-1`. Tulis perubahan ke file yang
+sama tanpa mengganti inode mount; cara yang sudah dipakai adalah `cat` kandidat
+ke file aktif melalui shell root, setelah menyimpan backup dan memvalidasi
+kandidat. Jangan mengembalikan catch-all saja saat memasang file repository.
+
+Proses aktif sudah diperiksa sebagai
+`caddy run --config /etc/caddy/Caddyfile --adapter caddyfile`. Dengan `admin off`,
+perintah `caddy reload` melalui admin API tidak digunakan. Setelah validasi
+file aktif, operator menjalankan:
+
+```bash
+sudo docker exec eth-web-gateway-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile &&
+sudo docker kill --signal=USR1 eth-web-gateway-1
+```
+
+`SIGUSR1` meminta reload konfigurasi, bukan menghentikan container. Prosedur ini
+bergantung pada startup memakai `caddy run` dengan file konfigurasi, tanpa
+`--resume` atau perubahan konfigurasi melalui admin API. Periksa ulang startup
+jika mekanisme menjalankan Caddy berubah. Lihat [dokumentasi sinyal Caddy](https://caddyserver.com/docs/command-line#signals).
+
+Backup sebelum perubahan adalah
+`/opt/eth-web/deploy/Caddyfile.before-cms-staging`. Jika route perlu dibatalkan,
+pulihkan isi backup ke file aktif dengan tetap mempertahankan inode, validasi,
+kemudian reload melalui mekanisme yang sama. Jangan memakai `compose down`
+atau recreate gateway/tunnel untuk mengganti route ini.
+
+### Konfigurasi Cloudflare dan pemeriksaan publik
+
+Tiga pengaturan mempunyai fungsi berbeda:
+
+| Pengaturan | Nilai atau peran |
+| --- | --- |
+| Published application route pada tunnel `ethcargo` | Hostname `cms-staging.ethcargoindo.com`, path kosong, service `HTTP`, URL `gateway:80`. |
+| DNS pada zone `ethcargoindo.com` | Dashboard route sudah membuat CNAME `cms-staging` menuju `8bb5451e-3ed3-4047-974d-ca88b4027a30.cfargotunnel.com`. Jangan membuat record duplikat. |
+| Cloudflare Access | Membatasi akses sebelum halaman CMS; sementara ditunda atas keputusan operator. |
+
+Pada dashboard yang ditunjukkan operator, buka tunnel `ethcargo`, lalu
+**Add route → Published application** (atau tab **Routes**). Route menuju Caddy
+`http://gateway:80`; Caddy memilih upstream `cms-staging:3000` berdasarkan Host.
+DNS saja tidak menambahkan aturan ingress tunnel. Jangan mengganti route apex,
+`www`, `revamp-preview`, atau record layanan `api`, `member`, dan `cdn`.
+
+Cloudflare Access ditunda karena izin role, bukan karena DNS dapat menggantikan
+pembatasannya. `noindex` menginstruksikan crawler yang mematuhinya untuk tidak
+mengindeks; header tersebut tidak membuat URL privat. Login CMS tetap diperlukan
+untuk operasi terproteksi; login browser sudah dilaporkan berhasil, sedangkan
+uji sesi lanjutan dan kasus penolakan akses masih tersisa. Jangan memblokir crawl
+melalui `robots.txt` sebagai pengganti `noindex`, karena crawler perlu membaca
+header tersebut. Tidak ada hasil pemeriksaan indeks Google yang sudah dicatat.
+
+Pemeriksaan publik berikut sudah lulus pada 29 November dan dapat diulang
+setelah perubahan route atau release:
+
+```bash
+curl --fail --silent --show-error --include --max-time 20 https://cms-staging.ethcargoindo.com/api/health
+curl --fail --silent --show-error --dump-header - --output /dev/null --max-time 20 https://cms-staging.ethcargoindo.com/login
+```
+
+Health endpoint sudah merespons HTTP 200 dengan body `{"status":"ok"}`. Header
+`X-Robots-Tag: noindex, nofollow` terverifikasi pada kedua respons. Langkah
+berikutnya adalah melengkapi uji sesi (refresh/logout/penolakan akses) dan alur
+artikel melalui HTTPS; login browser sudah dilaporkan berhasil.
+Kegagalan melihat menu Access tidak otomatis
+berarti akun juga kehilangan izin mengatur route tunnel; cocokkan izin tindakan
+yang benar-benar ditolak.
 
 ## Persiapan dan bootstrap VM
 
@@ -166,9 +478,12 @@ dan production yang belum seluruhnya selesai.
 - [ ] Pasang hostname Caddy eksplisit untuk kedua CMS sebelum catch-all web,
   validasi config dan reload terkontrol. Pasang route hostname pada Named Tunnel
   serta DNS sesuai akses operator. Hindari recreate seluruh stack/tunnel.
-- [ ] Batasi staging untuk tim internal melalui Cloudflare Access. CMS staging
-  dan production mengirim `noindex, nofollow`; bukan bagian sitemap marketing.
-  Jangan menganggap noindex sebagai penjagaan akses.
+- [ ] Tindak lanjut: aktifkan pembatasan staging melalui Cloudflare Access setelah
+  izin akun tersedia. Operator menundanya pada 29 November; keputusan ini tidak
+  boleh dicatat sebagai staging sudah terbatas ke tim internal. CMS staging dan
+  production ditargetkan mengirim `noindex, nofollow`; header HTTPS staging
+  sudah terverifikasi pada health endpoint dan login, sementara production belum
+  dirilis.
 - [ ] Bucket `cargoindo` sementara boleh dibagi dengan prefix berbeda. File
   staging yang public tetap dapat diakses lewat URL langsung; gunakan data uji
   nonrahasia. Pemisahan bucket/credential menjadi tindak lanjut.

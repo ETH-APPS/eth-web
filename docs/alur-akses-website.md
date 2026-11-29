@@ -39,6 +39,41 @@ langsung ke internet. Caddy bisa diperiksa dari VM melalui
 Saat ini HTTPS publik ditangani Cloudflare, sedangkan Caddy menerima HTTP di
 dalam jaringan Docker.
 
+## CMS staging: status 29 November 2026
+
+CMS, API, dan PostgreSQL staging sudah dideploy dari commit `2b85ebe` dan lolos
+healthcheck internal. Caddy di VM sudah mempunyai route khusus hostname staging
+ke `cms-staging:3000`; permintaan lokal memakai Host staging merespons HTTP 200
+dan header `X-Robots-Tag: noindex, nofollow`. Domain web utama dan `www` tetap sehat.
+
+Jalur publik yang sudah terverifikasi untuk health endpoint dan halaman login:
+
+```text
+cms-staging.ethcargoindo.com
+  → DNS Cloudflare menuju tunnel ethcargo
+  → Published application route ke http://gateway:80
+  → Caddy memilih cms-staging:3000 berdasarkan hostname
+  → CMS → API staging internal → PostgreSQL staging
+```
+
+DNS dan route tunnel adalah dua pengaturan berbeda. Screenshot operator sudah
+mengonfirmasi route staging tersimpan dan CNAME ke tunnel dibuat otomatis.
+Pemeriksaan HTTPS publik agent pada `/api/health` dan `/login` mendapat HTTP 200
+dengan header `X-Robots-Tag: noindex, nofollow`; health endpoint mengembalikan
+`{"status":"ok"}`. Healthcheck web utama dan `www` tetap berhasil.
+
+Cloudflare Access berfungsi membatasi pengguna sebelum mencapai CMS. Operator
+menundanya karena role akun tidak memiliki izin pengaturan Access. Header
+`noindex` menginstruksikan crawler untuk tidak mengindeks; URL tetap dapat
+dibuka siapa pun yang mengetahuinya. Operator melaporkan akun uji, permission CMS,
+profil penulis, dan login API sudah berhasil disiapkan/diverifikasi, lalu
+mengonfirmasi login browser, create banner, serta publish artikel uji berhasil.
+Banner sempat terhambat DNS Spaces dan pulih setelah API mendapat bridge egress
+manual. Perubahan Compose aktif di VM masih perlu dipasang agar koneksi bertahan
+saat recreate. Refresh/logout, penolakan akses, prefix media, dan read API masih
+perlu diverifikasi lengkap; detail ada di
+[deployment CMS](cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).
+
 ## Alternatif masa depan: akses langsung melalui IP publik
 
 Jalur sekarang tidak membutuhkan port website dibuka pada router atau firewall
@@ -85,7 +120,8 @@ DNS domain utama telah dialihkan ke tunnel tanpa mengubah router atau firewall.
   adalah dua pemeriksaan yang berbeda.
 
 Rincian operasional ada di
-[panduan deployment](../deploy/README.md). Konfigurasi aktif di repository dapat
+[panduan deployment](../deploy/README.md). File sumber konfigurasi repository dapat
 dilihat pada [Compose web/gateway](../compose.yaml),
 [Compose Named Tunnel](../deploy/named-tunnel.compose.yaml), dan
-[Caddyfile](../deploy/Caddyfile).
+[Caddyfile](../deploy/Caddyfile). Route Caddy staging dipasang manual di VM;
+perbedaannya dengan file repository dicatat pada deployment CMS.

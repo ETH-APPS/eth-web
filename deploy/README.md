@@ -3,7 +3,7 @@
 Panduan alur dari kode di laptop sampai website bisa dibuka pengunjung.
 Untuk penjelasan yang lebih sederhana, baca [alur akses website](../docs/alur-akses-website.md).
 
-Terakhir diperbarui: **26 November 2026**.
+Terakhir diperbarui: **29 November 2026**.
 
 Implementasi dijelaskan berdasarkan file repository. Status VM berdasarkan output
 pengguna, bukan inspeksi langsung agent ke VM.
@@ -12,19 +12,79 @@ pengguna, bukan inspeksi langsung agent ke VM.
 
 | Hal | Kondisi |
 | --- | --- |
-| Aplikasi aktif | Frontend Nuxt (`apps/web`), runtime Nitro |
-| Backend NestJS | Ada di monorepo, belum termasuk deployment ini |
+| Aplikasi aktif | Web production (`apps/web`); CMS dan API staging sudah lolos healthcheck internal |
+| Backend NestJS | Staging aktif bersama PostgreSQL; backend production belum dirilis |
 | VM | Ubuntu 24.04.2 LTS amd64, hostname `eth-apps` |
 | Operator | User `ethapps` |
 | IP lokal | `192.168.10.95`, di belakang router `192.168.10.1` |
-| Repository | Private, `ETH-APPS/eth-web`, branch `main` |
+| Repository | Private, `ETH-APPS/eth-web`; `main` untuk web production, `staging` untuk CMS/API staging |
 | Checkout awal | `/opt/eth-web` |
 | Auto-deploy | GitHub Actions, self-hosted runner di VM |
 | Runner | `eth-apps-production`, label `eth-web-production` |
 | User runner | `github-runner`, home `/opt/actions-runner` |
-| Akses publik | `ethcargoindo.com` dan `www` melalui Named Tunnel `ethcargo` |
+| Akses publik | Web apex/`www` dan CMS `cms-staging.ethcargoindo.com` melalui Named Tunnel `ethcargo` |
 | Gateway | Caddy, container `eth-web-gateway-1` |
 | Port host aplikasi | Hanya `127.0.0.1:8080` menuju Caddy |
+
+### Status 29 November: CMS staging online dan login berhasil
+
+Log Actions yang dibagikan operator menunjukkan commit
+`2b85ebeb9c8d650147f2eb10d50cad39ee93c7ce` berhasil dideploy ke project
+`eth-cms-staging`. Image API, migration, dan CMS memakai tag `2b85ebeb9c8d`;
+keempat migration diterapkan ke `eth_apps_staging`. API dan CMS lolos healthcheck,
+serta helper mengonfirmasi ID container web production, gateway, dan Named Tunnel
+tidak berubah selama deployment.
+
+Operator kemudian menambahkan route Caddy khusus `cms-staging.ethcargoindo.com`
+ke `cms-staging:3000`. File aktif adalah bind mount dari
+`/opt/eth-web/deploy/Caddyfile`; backup disimpan di
+`/opt/eth-web/deploy/Caddyfile.before-cms-staging`. Validasi lulus dan reload
+memakai `SIGUSR1` pada proses `caddy run`, dengan admin API tetap mati. Route
+lokal staging merespons HTTP 200 dan `X-Robots-Tag: noindex, nofollow`;
+healthcheck publik apex serta `www` tetap mengembalikan `{"status":"ok"}`.
+
+Screenshot operator mengonfirmasi Published application route staging berhasil
+ditambahkan dan CNAME ke tunnel dibuat otomatis. Pemeriksaan HTTPS publik agent
+mendapat HTTP 200 pada `/api/health` dan `/login` dengan
+`X-Robots-Tag: noindex, nofollow`; healthcheck apex dan `www` tetap berhasil.
+
+Operator melaporkan provisioning akun uji Admin ETH Cargo, `CMS_ACCESS`, profil
+penulis, serta verifikasi login API berhasil. Password tidak dicatat di repository.
+Operator juga mengonfirmasi login CMS melalui browser HTTPS berhasil.
+
+Operator selanjutnya melaporkan artikel uji sudah terbit di staging.
+**Belum terverifikasi lengkap:** refresh/logout dan penolakan akses, slug/ID
+serta read API artikel uji, dan prefix media. Percobaan create banner setelah login mendapat 500 dengan
+`getaddrinfo EAI_AGAIN cargoindo.sgp1.digitaloceanspaces.com`. API dalam Compose
+lama hanya memakai network internal; perbaikan bridge egress khusus API sudah
+diverifikasi lokal. Setelah API dihubungkan manual ke bridge egress di VM,
+operator melaporkan create banner berhasil. Spec Compose root-owned masih perlu
+diperbarui agar koneksi bertahan saat recreate. Detail ada di
+[insiden DNS Spaces](../docs/cms/02-deployment-plan.md#insiden-upload-banner-dns-spaces--29-november-2026).
+Cloudflare Access ditunda atas keputusan operator karena role akun tidak dapat
+membuka pengaturannya. `noindex` tidak membuat staging privat. CMS/API production
+belum dirilis, dan web publik tetap memakai katalog artikel lokal.
+
+Konfigurasi Caddy repository masih berupa catch-all web; route staging di VM
+dipasang manual dan perlu dipertahankan saat update berikutnya. Detail konfigurasi,
+reload, DNS/tunnel, serta checklist tersisa ada di
+[deployment CMS](../docs/cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).
+
+### NEXT — permanenkan network dan sinkronkan kandidat sebelum production
+
+Push perbaikan egress/dokumentasi dilakukan pada branch fitur
+`codex/article-cms-plan`; release staging tetap `2b85ebe` sampai kandidat baru
+dipromosikan dan dideploy. Urutan berikutnya adalah memasang Compose root-owned
+yang cocok di VM, menggabungkan web `main` terbaru ke kandidat CMS pada branch
+pengembangan, memverifikasi gabungannya, lalu mempromosikannya ke `staging`.
+Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
+production existing `main`; nama sumber production belum diubah.
+
+Detail langkah, konflik yang sudah terdeteksi, kebutuhan web staging tersendiri,
+dan prasyarat CMS/API production ada di
+[NEXT deployment CMS](../docs/cms/02-deployment-plan.md#next--setelah-push-perbaikan-egress-dan-handoff).
+Jangan menjalankan deployment staging kandidat baru dengan Compose root-owned
+lama: helper akan menghentikannya pada pemeriksaan kesamaan file.
 
 ### Status 26 November: Named Tunnel menjadi satu-satunya tunnel aktif
 
@@ -171,8 +231,8 @@ Port 3000 tidak dipublikasikan ke host. Mapping `127.0.0.1:8080:80` membuat Cadd
 bisa diperiksa dari VM, tetapi tidak langsung dari internet.
 
 Named Tunnel mempertahankan hostname saat proses `cloudflared` mulai ulang.
-Auto-deploy hanya mengganti `web`; pemeriksaan ID container di helper memastikan
-gateway dan container Named Tunnel tidak dibuat ulang selama deploy. Pemeriksaan
+Auto-deploy frontend hanya mengganti `web`; pemeriksaan ID container di helper
+memastikan gateway dan container Named Tunnel tidak dibuat ulang selama deploy. Pemeriksaan
 itu tidak membuktikan koneksi tunnel ke Cloudflare selalu sehat. Untuk update
 frontend rutin, jangan jalankan `docker compose down` atau recreate seluruh
 stack.
@@ -204,9 +264,10 @@ CI (Continuous Integration) biasanya menjalankan lint, typecheck, test, dan buil
 untuk memeriksa perubahan sebelum dirilis.
 
 **Saat ini belum ada job CI terpisah untuk lint, typecheck, test, atau pemeriksaan
-pull request.** Repository memiliki satu workflow deployment. Instalasi dependency
-dengan lockfile dan build Nuxt dilakukan di dalam proses deployment itu. Build
-sukses dan healthcheck `/api/health` bukan bukti bahwa semua fitur aplikasi benar.
+pull request.** Repository memiliki workflow deployment web production dan CMS
+staging yang terpisah. Instalasi dependency dengan lockfile dan build dilakukan
+di dalam proses deployment terkait. Build sukses dan healthcheck `/api/health`
+bukan bukti bahwa semua fitur aplikasi benar.
 
 ### CD: memasang release ke VM
 
@@ -264,7 +325,7 @@ cukup untuk mengetahui versi aplikasi yang sedang berjalan.
 | [`apps/web/Dockerfile`](../apps/web/Dockerfile) | Build Node 24 + pnpm; runtime hanya membawa `.output` dan berjalan sebagai user `node`. |
 | [`compose.yaml`](../compose.yaml) | Stack web dan gateway untuk bootstrap. Bukan jalur update frontend rutin. |
 | [`deploy/named-tunnel.compose.yaml`](named-tunnel.compose.yaml) | Named Tunnel dalam proyek Compose terpisah; salinan root-owned di `/etc/eth-web/named-tunnel.compose.yaml`. |
-| [`deploy/Caddyfile`](Caddyfile) | Dipasang dari `/opt/eth-web/deploy/Caddyfile` ke `/etc/caddy/Caddyfile` di container. |
+| [`deploy/Caddyfile`](Caddyfile) | Baseline catch-all web; file aktif di `/opt/eth-web/deploy/Caddyfile` di-mount ke `/etc/caddy/Caddyfile` dan sudah ditambah route staging manual. |
 | [`deploy/web.compose.yaml`](web.compose.yaml) | Spec web-only, disalin root-owned ke `/etc/eth-web/web.compose.yaml`. |
 | [`deploy/deploy-web.sh`](deploy-web.sh) | Helper, disalin root-owned ke `/usr/local/sbin/deploy-eth-web`. |
 | [`deploy/github-runner.sudoers`](github-runner.sudoers) | Disalin ke `/etc/sudoers.d/github-runner-deploy-eth-web`. |
@@ -560,8 +621,9 @@ Quick Tunnel dan service lain.
   `node:24-slim`, `caddy:2`, dan `cloudflare/cloudflared:latest`.
 - Tambahkan monitoring dan uji pemulihan/reboot setelah alamat stabil tersedia.
   `restart: unless-stopped` membantu restart, tetapi bukan jaminan uptime.
-- Rancang deployment API, healthcheck, konfigurasi, database/migrasi, dan backup
-  saat backend siap. Backend belum termasuk flow request maupun deployment ini.
+- Selesaikan smoke test sesi browser dan alur artikel CMS/API staging, lalu siapkan
+  deployment API/database production beserta backup/restore. Backend staging
+  sudah aktif internal; integrasi backend ke website publik belum dilakukan.
 
 ## 9. Handoff untuk agent/operator berikutnya
 

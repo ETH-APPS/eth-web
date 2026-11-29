@@ -36,9 +36,13 @@ alur lokal register, provisioning CMS, upload banner/cover/body ke Spaces,
 create artikel Airwaybill, serta read daftar/detail pada 27 November 2026.
 Itu smoke test lokal yang dilaporkan pengguna, bukan pengujian deployment.
 
-Frontend publik masih membaca `articleCatalog.ts`. Deployment existing hanya
+Frontend publik masih membaca `articleCatalog.ts`. Pada awal fase, deployment hanya
 menangani `apps/web`; CMS, API/database di VM, serta staging belum disiapkan
-dalam alur deployment repository tersebut. Akun development tidak otomatis
+dalam alur deployment repository tersebut. Pada 29 November CMS/API/PostgreSQL
+staging sudah lolos healthcheck internal; health endpoint dan halaman login
+hostname publik sudah HTTP 200 dengan `noindex`. Akun uji staging sudah diprovisi
+dan login API serta login browser dilaporkan berhasil. Uji refresh/logout,
+penolakan akses, dan alur artikel masih menunggu. Akun development tidak otomatis
 tersedia di staging/production.
 
 ## Urutan pengerjaan
@@ -175,7 +179,7 @@ mendapat 401 yang benar, bukan 404 route.
 - [ ] **Fase 5 selesai:** CMS production bisa login dan create melalui API
   production; website publik existing tetap sehat. Integrasi web belum diaktifkan.
 
-**Progress persiapan staging, 28 November 2026:**
+**Progress staging, 28–29 November 2026:**
 
 - [x] Audit VM selesai: disk menyisakan 68 GB (28% terpakai), build cache sudah
   dibersihkan, runner GitHub Actions aktif, gateway healthy, Named Tunnel running,
@@ -212,9 +216,49 @@ mendapat 401 yang benar, bukan 404 route.
 - [x] Perbaikan lokal memberi user `node` izin membaca source migration dan
   menjalankan Prisma CLI langsung tanpa Corepack. Build image ARM64, penerapan
   ke PostgreSQL 17 sementara, pengulangan tanpa pending migration, lint/build/
-  type-check API, serta seluruh 58 tes E2E lulus. Deployment VM AMD64 belum diuji.
-- [ ] Promosikan perbaikan image migration, jalankan ulang migration/API/CMS
-  project `eth-cms-staging`, lalu pasang route dan uji hostname staging.
+  type-check API, serta seluruh 58 tes E2E lulus. Bukti deployment VM AMD64
+  dicatat pada butir berikutnya.
+- [x] Commit `2b85ebeb9c8d650147f2eb10d50cad39ee93c7ce` dipromosikan ke
+  `staging` dan berhasil dideploy pada VM AMD64. Keempat migration diterapkan
+  ke `eth_apps_staging`, API/CMS lolos healthcheck, dan helper mengonfirmasi ID
+  web production, gateway, serta Named Tunnel tetap sama.
+- [x] Route Caddy khusus hostname staging sudah dipasang manual setelah backup
+  dan validasi; reload melalui `SIGUSR1`. Gateway dapat mengakses CMS, respons
+  staging lokal HTTP 200 menyertakan `X-Robots-Tag: noindex, nofollow`, dan
+  healthcheck publik apex/`www` tetap berhasil.
+- [x] Operator menunda Cloudflare Access karena role akun tidak dapat membuka
+  pengaturannya. `noindex` tidak membatasi siapa yang dapat membuka hostname;
+  pembatasan Access menjadi tindak lanjut. Saat keputusan ini dibuat,
+  login/permission CMS di VM belum diuji; bukti berikutnya dicatat di bawah.
+- [x] Published application route pada tunnel `ethcargo` sudah ditambahkan dan
+  dashboard mengonfirmasi CNAME otomatis dibuat. Pemeriksaan HTTPS publik
+  `/api/health` serta `/login` mendapat HTTP 200 dengan header `noindex, nofollow`.
+  Healthcheck apex dan `www` tetap berhasil. Login akun/artikel belum diuji.
+- [x] Operator melaporkan provisioning akun Admin ETH Cargo
+  (`admin.staging@ethcargoindo.com`), `CMS_ACCESS`, dan profil penulis berhasil.
+  Command memverifikasi login API serta permission/profil. Pemeriksaan awal
+  menghasilkan 0 user, 0 grant, dan 0 profil; password baru tidak dicatat di Git.
+- [x] Operator melaporkan login CMS melalui browser HTTPS berhasil pada
+  29 November. Persistensi sesi setelah refresh dan logout belum dilaporkan.
+- [x] Setelah hambatan DNS Spaces (`EAI_AGAIN`), operator mengonfirmasi create
+  banner berhasil dengan API terhubung manual ke bridge egress. Perbaikan
+  Compose repository juga sudah lulus validasi dan pengujian DNS/HTTPS lokal.
+- [ ] Pasang perbaikan Compose root-owned di VM agar egress tidak hilang saat
+  recreate dari konfigurasi lama. Koneksi manual baru memulihkan kondisi berjalan.
+- [x] Operator melaporkan artikel uji sudah terbit. Slug/ID, public read API,
+  prefix media, dan uji sesi masih perlu dicatat untuk penerimaan lengkap.
+- [ ] Lengkapi uji refresh/logout dan penolakan akses, lalu upload → create → read API.
+  Detail konfigurasi aktif dan handoff ada di
+  [checkpoint setelah login](02-deployment-plan.md#handoff-setelah-login-staging-berhasil--29-november-2026).
+
+Deploy, login, create banner, dan publish artikel uji staging sudah dilaporkan
+berhasil; persistensi konfigurasi egress dan verifikasi lengkap masih menunggu.
+Sebelum production, integrasikan perubahan web main terbaru ke kandidat CMS dan
+uji gabungannya; target alur branch berikutnya adalah `dev` → `staging` → `prod`,
+dengan migrasi deployment dari `main` yang perlu disiapkan tersendiri.
+Lanjutkan dari [NEXT deployment](02-deployment-plan.md#next--setelah-push-perbaikan-egress-dan-handoff).
+Fase 5 tetap belum selesai sampai checklist staging dan rilis CMS/API production terpenuhi; integrasi artikel web
+tetap menunggu Fase 6.
 
 ### Fase 6 — Website publik mengonsumsi API
 

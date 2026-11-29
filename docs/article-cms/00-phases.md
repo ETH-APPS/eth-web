@@ -43,13 +43,21 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
   `main` tetap branch production. Promosikan perubahan yang sudah diuji dari
   branch fitur ke `staging`, lalu perubahan yang sama ke `main` setelah lulus
   pemeriksaan staging. Catat commit SHA yang diuji dan yang dirilis.
-- Workflow yang ada hanya mendeploy web dari `main`; ia belum mendeploy API atau
-  staging. Jangan menganggap push ke `staging` atau perubahan `apps/api` sudah
-  terpasang di VM.
+- Workflow web mendeploy `main`; workflow CMS staging terpisah mendeploy exact
+  SHA pemicu dari `staging`. Commit `2b85ebe` sudah berhasil menjalankan migration
+  dan healthcheck API/CMS di VM pada 29 November. Health endpoint dan halaman login
+  hostname publik sudah terverifikasi HTTP 200 dengan `noindex`; provisioning akun
+  uji, login API/browser, create banner, dan publish artikel uji dilaporkan
+  berhasil. Read API/prefix media, refresh/logout, serta penolakan akses masih
+  perlu diverifikasi lengkap; perbaikan egress VM juga perlu dipermanenkan.
+  Lihat [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.
-  Staging memakai subdomain baru dan hanya dapat diakses tim internal. Untuk
-  sementara staging dan production boleh memakai bucket DigitalOcean Spaces
-  `cargoindo` yang sama, tetapi key objek harus memakai prefix berbeda dan unik.
+  Staging ditargetkan memakai subdomain baru dengan akses tim internal. Operator
+  menunda Cloudflare Access pada 29 November karena izin role akun; sementara
+  memakai login/permission CMS existing dan header `noindex`, tanpa menganggap
+  hostname privat. Untuk sementara staging dan production boleh memakai bucket
+  DigitalOcean Spaces `cargoindo` yang sama, tetapi key objek harus memakai prefix
+  berbeda dan unik.
   File staging di bucket publik tetap bisa dibuka lewat URL langsung; hanya
   konten uji yang tidak rahasia boleh diunggah. Pisahkan bucket dan kredensial
   staging pada pengembangan berikutnya.
@@ -207,8 +215,14 @@ dipromosikan ke `main` dan production. Checklist operasional terbaru ada di
    healthcheck, backup, dan credential khusus lingkungan. Siapkan deploy
    `staging` yang tidak memanggil helper production dari `main`.
 - [ ] Siapkan CMS staging di `cms-staging.ethcargoindo.com` yang memakai API
-   staging internal. Batasi akses ke tim internal dan beri `noindex`. Media
-   staging memakai prefix sendiri pada bucket sementara.
+   staging internal. Route Caddy lokal dan header `noindex` sudah terverifikasi
+   pada 29 November; route tunnel/DNS sudah dibuat, dan HTTPS publik health
+   endpoint/login merespons HTTP 200 dengan `noindex`. Provisioning akun uji dan
+   login API/browser, create banner, dan publish artikel uji dilaporkan berhasil.
+   Read API/prefix media, uji refresh/logout, penolakan akses, serta pemasangan
+   Compose untuk egress persisten masih menunggu.
+   Access ditunda oleh operator dan menjadi
+   tindak lanjut. Media staging memakai prefix sendiri pada bucket sementara.
 - [ ] Uji login, upload, create, read API, rollback, serta jalur kegagalan. Jangan
    gunakan data atau secret production untuk pengujian. SSR web, tujuh artikel
    lama, dan sitemap diuji pada fase integrasi publik berikutnya.
