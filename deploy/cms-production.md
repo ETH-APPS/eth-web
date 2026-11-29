@@ -114,8 +114,12 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   50 GB, tersedia 44 GB (54%). Belum ada container project `eth-cms-production`,
   direktori/env/Compose production, helper, atau sudoers production.
   Kapasitas RAM/CPU dan artifact staging tetap diperiksa sebelum deploy.
-- [ ] Siapkan env production root-owned dengan secret baru. Provision ini tidak
-  menyalin akun, refresh session, artikel uji, atau volume staging.
+- [x] Operator menjalankan pembuatan env production dengan password database,
+  JWT, dan secret sesi acak baru; hanya konfigurasi Spaces dipakai ulang dengan
+  prefix `articles/production`. Output mengonfirmasi direktori `root:root 700`
+  dan `postgres.env`/`api.env`/`cms.env` masing-masing `root:root 600`.
+  Nilai secret tidak ditampilkan. Validasi resolved Compose/env masih menunggu;
+  tidak ada akun, sesi, artikel uji, atau volume staging yang disalin.
 - [ ] Pastikan kandidat yang memuat helper/workflow production sudah dirilis ke
   staging, healthy, dan smoke test yang relevan lulus. Perubahan file production
   deployment juga memicu workflow staging agar artifact SHA kandidat tersedia.

@@ -54,8 +54,10 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    kandidat ini masih perlu dikonfirmasi. Helper/Compose staging tidak diubah, sehingga
    tidak memerlukan pemasangan ulang source helper staging untuk kandidat ini.
 2. **Bootstrap CMS/API production.** Pemeriksaan awal operator menemukan disk
-   tersedia 44 GB dan belum ada container/file production. Selanjutnya env/secret
-   baru, pemeriksaan resource/artifact, pemasangan root-owned, dan promosi exact SHA
+   tersedia 44 GB dan belum ada container/file production. Env production kemudian
+   dibuat; direktori `root:root 700`, ketiga env `root:root 600` terkonfirmasi.
+   Selanjutnya pemeriksaan resource/artifact, validasi env, pemasangan root-owned,
+   dan promosi exact SHA
    staging ke `prod`. Ikuti [runbook production](../../deploy/cms-production.md).
    Jangan membuat branch release/push `prod` sebelum prasyarat VM siap karena
    workflow akan mulai deploy. Tidak ada data/akun uji staging yang disalin.
