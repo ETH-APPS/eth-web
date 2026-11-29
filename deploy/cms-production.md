@@ -119,8 +119,8 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   JWT, dan secret sesi acak baru; hanya konfigurasi Spaces dipakai ulang dengan
   prefix `articles/production`. Output mengonfirmasi direktori `root:root 700`
   dan `postgres.env`/`api.env`/`cms.env` masing-masing `root:root 600`.
-  Nilai secret tidak ditampilkan. Validasi resolved Compose/env masih menunggu;
-  tidak ada akun, sesi, artikel uji, atau volume staging yang disalin.
+  Nilai secret tidak ditampilkan. Tidak ada akun, sesi, artikel uji, atau volume
+  staging yang disalin. Validasi resolved Compose/env berikutnya sudah lulus.
 - [x] Kandidat `9b1e7890550c509ab1bc959987220523197f8c5a` aktif dan healthy
   di staging. Image ID API/CMS sama dengan container aktif; ketiga artifact API,
   migration, dan CMS memiliki label revision exact SHA tersebut. Bukti operator:
@@ -128,13 +128,18 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   migration `sha256:f314c5df47df1e6c7b4d0085d00a57a9b39974a80ba458ae31205b3b74a06513`,
   CMS `sha256:0c4639082f17e3381202aa72e0b8f05e095c144dee0ef125ca387d08733b56fc`.
 - [ ] Lengkapi smoke test yang relevan pada kandidat terbaru sebelum promosi.
-  Healthcheck dan kesamaan artifact belum membuktikan seluruh alur CMS.
+  Pemeriksaan publik 29 November: health `200/status ok`, login dan list artikel
+  `200`; `/api/auth/me` serta `/api/cms/banners` tanpa sesi masing-masing `401`.
+  Semua response memiliki `X-Robots-Tag: noindex, nofollow`. Pengujian ini belum
+  mencakup refresh/logout, user berizin/tanpa izin, atau upload ulang kandidat ini.
 - [x] Helper, Compose, dan sudoers production terpasang. Pemeriksaan operator
   mengonfirmasi `root:root` dengan mode `755`, `644`, dan `440`; ketiga checksum
   cocok source `9b1e789`. Tidak ada bukti deployment production pada langkah ini.
-- [ ] Catat hasil validasi sintaks Bash/sudoers dan resolved Compose/env production,
-  termasuk kesesuaian database serta pemisahan password/JWT/secret sesi dari
-  staging. Pemeriksaan checksum/mode belum memverifikasi isi env.
+- [x] Validasi sintaks Bash/sudoers dan resolved Compose/env production lulus
+  pada VM. Operator mendapat `parsed OK` serta
+  `Production environment validated without exposing credentials`; database,
+  pemisahan password/JWT/secret sesi, origin, dan prefix diperiksa dengan fungsi
+  validator helper. Bagian deployment helper tidak dijalankan.
 - [ ] Selesaikan pemeriksaan backup/restore serta prosedur rollback. Backup
   otomatis helper berada di luar volume database tetapi masih di VM yang sama;
   salinan di luar VM, jadwal, dan retensi tetap perlu ditetapkan operator.

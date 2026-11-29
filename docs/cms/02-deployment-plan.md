@@ -60,8 +60,10 @@ Urutan kelanjutan untuk agent/operator berikutnya:
    dibuat; direktori `root:root 700`, ketiga env `root:root 600` terkonfirmasi.
    RAM tersedia 14 GiB dari 15 GiB dan 4 CPU; artifact staging terkonfirmasi.
    Helper/Compose/sudoers sudah terpasang; owner/mode dan ketiga checksum exact
-   source `9b1e789` terkonfirmasi. Selanjutnya validasi env, smoke test,
-   kesiapan backup/restore, dan promosi exact SHA
+   source `9b1e789` terkonfirmasi. Validasi env production di VM lulus tanpa
+   menampilkan secret. Health/login/list artikel publik staging `200`; auth/me
+   dan banners tanpa sesi `401`, semuanya dengan header `noindex, nofollow`.
+   Selanjutnya uji backup/restore VM, pencatatan batas smoke test, dan promosi exact SHA
    staging ke `prod`. Ikuti [runbook production](../../deploy/cms-production.md).
    Jangan membuat branch release/push `prod` sebelum prasyarat VM siap karena
    workflow akan mulai deploy. Tidak ada data/akun uji staging yang disalin.
