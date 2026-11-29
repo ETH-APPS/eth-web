@@ -243,8 +243,8 @@ mendapat 401 yang benar, bukan 404 route.
 - [x] Setelah hambatan DNS Spaces (`EAI_AGAIN`), operator mengonfirmasi create
   banner berhasil dengan API terhubung manual ke bridge egress. Perbaikan
   Compose repository juga sudah lulus validasi dan pengujian DNS/HTTPS lokal.
-- [ ] Pasang perbaikan Compose root-owned di VM agar egress tidak hilang saat
-  recreate dari konfigurasi lama. Koneksi manual baru memulihkan kondisi berjalan.
+- [x] Compose egress dari `c942e67` sudah diambil dengan checksum cocok, divalidasi,
+  dibackup, lalu dipasang di VM. Operator mengonfirmasi owner/mode `root:root 644`.
 - [x] Operator melaporkan artikel uji sudah terbit. Slug/ID, public read API,
   prefix media, dan uji sesi masih perlu dicatat untuk penerimaan lengkap.
 - [ ] Lengkapi uji refresh/logout dan penolakan akses, lalu upload → create → read API.
@@ -252,11 +252,13 @@ mendapat 401 yang benar, bukan 404 route.
   [checkpoint setelah login](02-deployment-plan.md#handoff-setelah-login-staging-berhasil--29-november-2026).
 
 Deploy, login, create banner, dan publish artikel uji staging sudah dilaporkan
-berhasil; persistensi konfigurasi egress dan verifikasi lengkap masih menunggu.
+berhasil. Spec egress permanen sudah dipasang; verifikasi setelah recreate dan
+penerimaan lengkap masih menunggu.
 Kandidat `dev` sudah menggabungkan CMS/perbaikan egress `c942e67` dan web main
 `90c7528`; konflik selesai, build/type-check web/CMS/API, 17 tes web, serta
-44 kasus responsive lulus. Runtime staging belum dipromosikan ke kandidat ini;
-permanenkan Compose VM sebelum deployment berikutnya.
+44 kasus responsive lulus. Kandidat `e16d74a` sudah dipush ke staging sesudah
+Compose VM terpasang; hasil deployment dan koneksi Spaces setelah recreate
+masih menunggu bukti. Release runtime terakhir terverifikasi tetap `2b85ebe`.
 Target alur branch berikutnya adalah `dev` → `staging` → `prod`,
 dengan migrasi deployment dari `main` yang perlu disiapkan tersendiri.
 Lanjutkan dari [NEXT deployment](02-deployment-plan.md#next--setelah-push-perbaikan-egress-dan-handoff).

@@ -58,8 +58,11 @@ serta read API artikel uji, dan prefix media. Percobaan create banner setelah lo
 `getaddrinfo EAI_AGAIN cargoindo.sgp1.digitaloceanspaces.com`. API dalam Compose
 lama hanya memakai network internal; perbaikan bridge egress khusus API sudah
 diverifikasi lokal. Setelah API dihubungkan manual ke bridge egress di VM,
-operator melaporkan create banner berhasil. Spec Compose root-owned masih perlu
-diperbarui agar koneksi bertahan saat recreate. Detail ada di
+operator melaporkan create banner berhasil. Spec Compose root-owned telah
+diperbarui untuk recreate berikutnya; operator sudah mengonfirmasi checksum,
+validasi, backup, dan pemasangan spec permanen sebagai `root:root 644`.
+Kandidat `e16d74a` sudah dipush ke staging, tetapi hasil deployment barunya
+belum tersedia. Detail ada di
 [insiden DNS Spaces](../docs/cms/02-deployment-plan.md#insiden-upload-banner-dns-spaces--29-november-2026).
 Cloudflare Access ditunda atas keputusan operator karena role akun tidak dapat
 membuka pengaturannya. `noindex` tidak membuat staging privat. CMS/API production
@@ -70,16 +73,17 @@ dipasang manual dan perlu dipertahankan saat update berikutnya. Detail konfigura
 reload, DNS/tunnel, serta checklist tersisa ada di
 [deployment CMS](../docs/cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).
 
-### NEXT — permanenkan network dan sinkronkan kandidat sebelum production
+### NEXT — verifikasi kandidat staging sebelum production
 
 Push perbaikan egress/dokumentasi dilakukan pada branch fitur
 `codex/article-cms-plan` pada `c942e67`. Kandidat `dev` sudah menggabungkan CMS/API
 dengan web main `90c7528`; konflik CSS/CTA selesai, build/type-check terkait,
 17 tes web, serta 44 kasus responsive lulus. Snapshot 390/1440px konsisten
 dengan main; detail dan batas pengujian ada pada deployment CMS.
-Release staging tetap `2b85ebe` sampai kandidat baru dipromosikan dan dideploy.
-Urutan berikutnya adalah memasang Compose root-owned yang cocok di VM, lalu
-mempromosikan kandidat `dev` ke `staging` dan memeriksa hasil deployment.
+Release staging terakhir terverifikasi tetap `2b85ebe`. Compose root-owned
+sudah dipasang dan kandidat `e16d74a` sudah dipromosikan ke staging. Urutan
+berikutnya adalah memeriksa hasil workflow, SHA aktif, dan koneksi Spaces setelah
+recreate sebelum menyiapkan production.
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
 production existing `main`; nama sumber production belum diubah.
 

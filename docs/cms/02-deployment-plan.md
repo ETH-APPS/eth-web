@@ -35,31 +35,27 @@ tersebut dan CMS/API dengan web `main` pada `90c7528`; verifikasinya dicatat pad
 bagian sinkronisasi di bawah. Push `dev` belum mempromosikan kandidat ke
 `staging` atau mengubah production. Snapshot release terakhir yang terverifikasi
 tetap CMS/API staging `2b85ebe` dan branch web production `main` pada `90c7528`.
+Operator sudah memasang Compose egress permanen dan kandidat `e16d74a` sudah
+dipush ke `staging`; hasil workflow/recreate kandidat ini masih menunggu bukti.
 Target alur berikutnya adalah `dev` → `staging` → `prod`, dengan migrasi dari
 nama production existing `main` yang masih perlu dikerjakan.
 
 Urutan kelanjutan untuk agent/operator berikutnya:
 
-1. **Permanenkan egress di VM.** Ambil Compose dari exact commit branch fitur,
-   simpan backup `/etc/eth-cms/staging/cms.compose.yaml`, lalu pasang kandidat
-   sebagai `root:root` mode `0644` dan validasi dengan file env staging.
-   Pertahankan network `eth-cms-staging_egress` yang sudah tersambung manual.
-   Jangan menjalankan workflow kandidat baru sebelum spec root-owned cocok.
-   Hindari `git pull`/checkout menyeluruh pada `/opt/eth-web` yang dapat menimpa
-   route Caddy hasil pemasangan manual; ekstrak file kandidat yang diperlukan.
-2. **Promosikan dan uji ulang kandidat dev di staging.** Penggabungan `main`
-   ke `dev` sudah diselesaikan dan diverifikasi lokal. Pastikan helper/Compose root-owned cocok
-   dengan kandidat, lalu promosikan exact SHA teruji ke `staging`. Periksa
+1. **Periksa hasil deployment kandidat dev di staging.** Compose permanen sudah
+   dipasang dan kandidat `e16d74ac27cf42ea63d737da5352e70ee8b3fecc` sudah
+   dipromosikan ke `staging`. Tunggu hasil workflow untuk exact SHA tersebut;
+   push saja belum membuktikan container sudah berganti. Periksa
    kesehatan, egress setelah recreate, login, dan alur artikel. Workflow yang
    ada hanya mendeploy CMS/API; deployment web marketing staging memerlukan
    jalur tersendiri jika ingin diuji melalui hostname staging.
-3. **Siapkan rilis CMS/API production dan perpindahan nama branch.** Selesaikan
+2. **Siapkan rilis CMS/API production dan perpindahan nama branch.** Selesaikan
    backup/restore, rollback, env/database, serta provisioning production terpisah.
    Sesuaikan trigger workflow, fetch helper, salinan helper VM, dan pengaturan
    GitHub untuk target `prod`; `main` tetap sumber production sampai perpindahan
    tersebut aktif. Rilis kandidat/artifact yang sudah diuji, tanpa menyalin data
    uji staging ke production.
-4. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
+3. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
    migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
 
 Status yang belum dilengkapi: read API untuk artikel uji beserta slug/ID, prefix
@@ -90,8 +86,8 @@ dipublikasikan ke internet atau ke network gateway bersama.
 Definisi Compose yang diperbaiki menambahkan bridge `egress` khusus API agar
 NestJS dapat melakukan DNS/HTTPS keluar ke Spaces. API tetap berada di network
 internal untuk PostgreSQL dan CMS; PostgreSQL/migration tetap hanya internal.
-Tidak ada port API/database yang dipublikasikan. Salinan VM masih memerlukan
-pemasangan perbaikan ini; lihat insiden banner berikut.
+Tidak ada port API/database yang dipublikasikan. Salinan Compose VM sudah
+dipasang; verifikasi koneksi setelah recreate release baru masih menunggu.
 
 ```text
 cms-staging.ethcargoindo.com → Named Tunnel → Caddy → cms-staging:3000
@@ -229,8 +225,12 @@ dan production yang belum seluruhnya selesai.
   mengembalikan 500 dengan error DNS Spaces. Setelah API dihubungkan manual ke
   bridge egress, operator melaporkan create banner sudah berhasil. Ini belum
   membuktikan upload cover/body atau publish artikel lengkap.
-- [ ] Pasang perbaikan egress pada Compose root-owned di VM sebelum deployment
-  berikutnya; koneksi manual belum menjadi konfigurasi Compose persisten.
+- [x] Operator mengambil Compose exact commit `c942e67`, checksum SHA-256 cocok,
+  lalu menjalankan validasi, backup, dan pemasangan spec root-owned. Output
+  mengonfirmasi `root:root 644 /etc/eth-cms/staging/cms.compose.yaml` serta
+  `Compose egress terpasang dan tervalidasi`. Tidak ada recreate pada langkah ini.
+- [ ] Kandidat gabungan `e16d74a` sudah dipush ke `staging`; verifikasi workflow,
+  SHA/image aktif, health, dan DNS/HTTPS Spaces setelah recreate belum tersedia.
 - [x] Operator selanjutnya melaporkan artikel uji sudah terbit di staging.
   Detail slug/ID, public read API, lokasi object media, dan hasil uji sesi belum
   dibagikan, sehingga checklist penerimaan rilis lengkap tetap terbuka.
@@ -291,9 +291,10 @@ Verifikasi kandidat lokal:
   diblokir/diganti respons uji. Tidak ada panggilan Ducking berbayar atau perubahan
   database/Spaces VM dari pemeriksaan ini.
 
-Runtime staging masih memakai release `2b85ebe`. Sebelum kandidat gabungan
-dipromosikan, permanenkan Compose egress di VM dan pastikan file helper/Compose
-terpasang sama dengan kandidat. Nama `dev`/`prod` dan jalur deploymentnya dimigrasikan secara
+Release runtime staging terakhir yang terverifikasi masih `2b85ebe`. Compose
+egress sudah dipasang di VM dan kandidat gabungan `e16d74a` sudah dipush ke
+staging; hasil deployment baru belum dilaporkan. File helper/Compose kandidat
+tersebut sama dengan sumber perbaikan yang dipasang. Nama `dev`/`prod` dan jalur deploymentnya dimigrasikan secara
 terencana; `main` tetap menjadi sumber production sampai migrasi tersebut aktif.
 
 Workflow staging saat ini hanya mendeploy CMS/API, bukan `apps/web`. Sinkronisasi
@@ -335,11 +336,11 @@ langkah ini, operator melaporkan create banner berhasil. Koneksi manual bersifat
 sementara sampai perubahan dicatat di Compose root-owned; recreate dari spec
 lama dapat melepasnya.
 
-Sebelum deployment rutin berikutnya, commit perbaikan, pasang kandidat Compose
-ke `/etc/eth-cms/staging/cms.compose.yaml` dengan backup, owner `root:root`, mode
-`0644`, lalu validasi memakai environment staging. Salinan root-owned harus
-cocok dengan kandidat sebelum workflow dijalankan karena helper membandingkan
-isinya. Jangan mengubah helper atau menjalankan ulang seluruh stack untuk
+Perbaikan sudah disimpan pada `c942e67` dan operator memasang Compose ke
+`/etc/eth-cms/staging/cms.compose.yaml` dengan backup, owner `root:root`, mode
+`0644`, serta validasi memakai environment staging. Isi helper/Compose kandidat
+gabungan `e16d74a` telah dibandingkan dan sama dengan sumber tersebut sebelum
+push staging. Jangan mengubah helper atau menjalankan ulang seluruh stack untuk
 perbaikan network API ini.
 
 Create banner dan publish artikel uji sudah dilaporkan berhasil setelah pemulihan
@@ -365,8 +366,9 @@ sha256sum /tmp/cms.compose.egress.yaml
 Checksum yang diharapkan adalah
 `5bcc27c5f54c54eb0ceeffd2f2d7cc68466ed14faffa3fd4219589a36c99b97e`.
 Setelah hasil cocok, tahap berikut memvalidasi kandidat memakai env staging,
-menyimpan backup spec lama, dan memasang salinan root-owned. Ini belum dilaporkan
-dijalankan pada VM; jangan mencatat egress sudah persisten sebelum hasil tersedia.
+menyimpan backup spec lama, dan memasang salinan root-owned. Operator sudah
+melaporkan tahap ini berhasil pada 29 November; owner/mode `root:root 644` dan
+pesan sukses dikonfirmasi. Koneksi setelah recreate kandidat baru masih perlu diuji.
 
 ```bash
 sudo bash <<'SH'
@@ -403,7 +405,7 @@ hasil recreate API/CMS serta koneksi Spaces diperiksa lagi.
 Deployment, migration, healthcheck, HTTPS, header `noindex`, provisioning, dan
 login browser berhasil sesuai bukti di atas. Create banner berhasil dilaporkan
 setelah pemulihan DNS melalui koneksi egress manual. Perbaikan Compose aktif
-masih perlu dipasang agar koneksi bertahan saat container dibuat ulang. Ini belum
+sudah dipasang; hasil penerapannya saat recreate kandidat baru masih menunggu. Ini belum
 merupakan penerimaan penuh Fase 5 atau hasil audit keamanan.
 Cloudflare Access tetap ditunda sesuai keputusan operator;
 staging dapat dijangkau publik dan operasi CMS memakai autentikasi aplikasi.
@@ -411,10 +413,9 @@ Website production masih memakai katalog lokal dan healthcheck terakhir sehat.
 
 Urutan pekerjaan berikutnya:
 
-1. Permanenkan egress: commit konfigurasi repository, pasang Compose kandidat
-   root-owned di VM dengan backup dan validasi, lalu pastikan source kandidat
-   cocok sebelum deployment berikutnya. Koneksi network manual sudah memulihkan
-   banner, tetapi belum menggantikan pemasangan spec aktif.
+1. Periksa hasil deployment staging `e16d74a`. Compose egress sudah dipasang
+   root-owned dengan backup dan validasi; pastikan kandidat baru sehat dan
+   koneksi Spaces tetap bekerja setelah recreate API/CMS.
 2. Selesaikan uji sesi: refresh setelah login, logout, lalu akses langsung route
    dashboard tanpa sesi. Verifikasi juga akun tanpa `CMS_ACCESS` ditolak.
 3. Jalankan alur artikel dari browser: siapkan kategori/tag dan banner jika masih

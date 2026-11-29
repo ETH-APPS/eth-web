@@ -69,8 +69,9 @@ dibuka siapa pun yang mengetahuinya. Operator melaporkan akun uji, permission CM
 profil penulis, dan login API sudah berhasil disiapkan/diverifikasi, lalu
 mengonfirmasi login browser, create banner, serta publish artikel uji berhasil.
 Banner sempat terhambat DNS Spaces dan pulih setelah API mendapat bridge egress
-manual. Perubahan Compose aktif di VM masih perlu dipasang agar koneksi bertahan
-saat recreate. Refresh/logout, penolakan akses, prefix media, dan read API masih
+manual. Compose permanen di VM sudah dipasang dan divalidasi; hasil deployment
+kandidat gabungan `e16d74a` serta koneksi setelah recreate masih menunggu.
+Refresh/logout, penolakan akses, prefix media, dan read API masih
 perlu diverifikasi lengkap; detail ada di
 [deployment CMS](cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).
 

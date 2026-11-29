@@ -49,7 +49,8 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
   hostname publik sudah terverifikasi HTTP 200 dengan `noindex`; provisioning akun
   uji, login API/browser, create banner, dan publish artikel uji dilaporkan
   berhasil. Read API/prefix media, refresh/logout, serta penolakan akses masih
-  perlu diverifikasi lengkap; perbaikan egress VM juga perlu dipermanenkan.
+  perlu diverifikasi lengkap. Compose egress VM sudah dipasang permanen;
+  deployment kandidat gabungan `e16d74a` masih menunggu hasil workflow.
   Lihat [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.
   Staging ditargetkan memakai subdomain baru dengan akses tim internal. Operator
@@ -219,8 +220,8 @@ dipromosikan ke `main` dan production. Checklist operasional terbaru ada di
    pada 29 November; route tunnel/DNS sudah dibuat, dan HTTPS publik health
    endpoint/login merespons HTTP 200 dengan `noindex`. Provisioning akun uji dan
    login API/browser, create banner, dan publish artikel uji dilaporkan berhasil.
-   Read API/prefix media, uji refresh/logout, penolakan akses, serta pemasangan
-   Compose untuk egress persisten masih menunggu.
+   Read API/prefix media, uji refresh/logout, penolakan akses, dan koneksi Spaces
+   setelah recreate kandidat gabungan masih menunggu; Compose egress sudah dipasang.
    Access ditunda oleh operator dan menjadi
    tindak lanjut. Media staging memakai prefix sendiri pada bucket sementara.
 - [ ] Uji login, upload, create, read API, rollback, serta jalur kegagalan. Jangan
