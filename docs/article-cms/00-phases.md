@@ -7,10 +7,11 @@ dashboard, urutan eksekusi terbaru ada di [fase CMS](../cms/00-phases.md), denga
 Kontrak backend tetap ada di [plan API](01-api-plan.md); integrasi website publik
 ada di [plan frontend artikel](02-frontend-plan.md).
 
-Keputusan 27 November 2026: rilis CMS login/create lebih dahulu, setelah staging
-lulus promosikan ke `main` dan production. Migrasi serta konsumsi API oleh web
-publik baru dimulai sesudah itu. Nomor fase historis di bawah tidak menggantikan
-urutan pada rencana CMS terbaru.
+Keputusan awal 27 November 2026: rilis CMS login/create lebih dahulu. Alur
+release diperbarui 29 November menjadi `dev` → `staging` → `prod` untuk CMS/API;
+web masih memakai `main` selama transisi. Migrasi serta konsumsi API oleh web
+publik dimulai pada fase sesudah penerimaan CMS. Nomor fase historis di bawah
+tidak menggantikan urutan pada rencana CMS terbaru.
 
 ## Status keseluruhan
 
@@ -36,33 +37,26 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
 
 ## Aturan branch dan rilis
 
-- Kerjakan fitur di branch pengembangan terpisah dari `main`. Branch plan saat ini:
-  `codex/article-cms-plan`; buat branch implementasi dari basis yang sudah
-  ditinjau saat mulai coding. Jangan membawa perubahan lain ke rilis artikel.
-- `staging` menjadi branch yang dideploy ke lingkungan staging di VM yang sama.
-  `main` tetap branch production. Promosikan perubahan yang sudah diuji dari
-  branch fitur ke `staging`, lalu perubahan yang sama ke `main` setelah lulus
-  pemeriksaan staging. Catat commit SHA yang diuji dan yang dirilis.
-- Workflow web mendeploy `main`; workflow CMS staging terpisah mendeploy exact
-  SHA pemicu dari `staging`. Commit `2b85ebe` sudah berhasil menjalankan migration
-  dan healthcheck API/CMS di VM pada 29 November. Health endpoint dan halaman login
-  hostname publik sudah terverifikasi HTTP 200 dengan `noindex`; provisioning akun
-  uji, login API/browser, create banner, dan publish artikel uji dilaporkan
-  berhasil. List/detail API publik merespons 200 dan metadata media memakai
-  prefix `articles/staging`; refresh/logout serta penolakan akses masih perlu diuji. Compose egress VM sudah dipasang permanen;
-  image API/CMS kandidat gabungan `e16d74ac27cf` sudah aktif dan healthy.
-  Koneksi Spaces dan banner setelah recreate sudah dikonfirmasi; hasil akhir
-  workflow masih perlu dicatat. Release staging berikutnya `9b1e789` healthy;
-  helper/env production dan uji backup/restore VM lulus. Branch `prod` dibuat pada
-  SHA tersebut. Setelah registrasi workflow pada default branch dan dispatch,
-  run `46265438329` sukses dengan backup, migration, healthcheck, dan manifest.
-  Operator mengonfirmasi origin production healthy. Route Caddy production sudah
-  dipasang/reload; health lokal production, staging, dan web HTTP 200, kedua CMS
-  berheader `noindex, nofollow`. Route tunnel/CNAME kemudian dikonfirmasi operator;
-  HTTPS health/login production HTTP 200 dengan `noindex`, endpoint auth/banner
-  tanpa sesi HTTP 401. Provisioning/login akun production masih menunggu.
-  Prosedur ada di [runbook production](../../deploy/cms-production.md).
-  Lihat [deployment CMS](../cms/02-deployment-plan.md).
+- Kerjakan perubahan di `dev` atau branch fitur, uji exact candidate di
+  `staging`, lalu promosikan SHA/artifact yang sama ke `prod` untuk CMS/API.
+  Branch `codex/article-cms-plan` menyimpan riwayat pengembangan awal.
+- `main` masih sumber deployment web existing. Workflow/helper web, default
+  branch, dan protection harus dipindahkan secara terkoordinasi sebelum menutup
+  jalur main; pembuatan `prod` tidak otomatis memindahkan pipeline web.
+- Release CMS/API aktif staging dan production adalah exact SHA `9b1e789`.
+  Kedua run Actions sukses, PostgreSQL/API/CMS healthy, serta backup sebelum
+  migration dan manifest production tersedia. Workflow production didaftarkan
+  ke default branch melalui commit CI-only `9c53e1a`, lalu dipicu via dispatch.
+- Kedua hostname CMS terhubung ke Caddy melalui tunnel `ethcargo`. HTTPS
+  health/login HTTP 200 dengan `noindex`; auth/banner tanpa sesi HTTP 401.
+  Health web apex/`www` tetap berhasil. Staging sudah dilaporkan login browser,
+  upload banner, publish artikel, dan list/detail API dengan prefix staging.
+- Provisioning production Baariq Ayumi sudah berhasil: `CMS_ACCESS`, profil
+  penulis, `loginApi: OK`, dan `cmsAccess: OK`. Login browser, refresh/logout,
+  upload/create production, serta backup sesudah provisioning masih menunggu.
+  Rincian source/artifact, bukti dan urutan handoff ada di
+  [runbook production](../../deploy/cms-production.md) dan
+  [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.
   Staging ditargetkan memakai subdomain baru dengan akses tim internal. Operator
   menunda Cloudflare Access pada 29 November karena izin role akun; sementara
@@ -218,32 +212,29 @@ konten baru sama-sama berfungsi.
 
 ## Fase 5 — Staging lalu production
 
-**Hasil:** CMS login/create dan read API teruji di staging, lalu perubahan
-dipromosikan ke `main` dan production. Checklist operasional terbaru ada di
+**Hasil:** CMS login/create dan read API teruji di staging, lalu exact artifact
+dipromosikan ke `prod` untuk CMS/API production; web main adalah jalur transisi.
+Checklist operasional terbaru ada di
 [deployment CMS](../cms/02-deployment-plan.md).
 
-- [ ] Siapkan API dan PostgreSQL staging di VM yang sama tetapi dengan service,
-   volume/database, environment, dan subdomain terpisah. Pasang migrasi schema,
-   healthcheck, backup, dan credential khusus lingkungan. Siapkan deploy
-   `staging` yang tidak memanggil helper production dari `main`.
-- [ ] Siapkan CMS staging di `cms-staging.ethcargoindo.com` yang memakai API
-   staging internal. Route Caddy lokal dan header `noindex` sudah terverifikasi
-   pada 29 November; route tunnel/DNS sudah dibuat, dan HTTPS publik health
-   endpoint/login merespons HTTP 200 dengan `noindex`. Provisioning akun uji dan
-   login API/browser, create banner, dan publish artikel uji dilaporkan berhasil.
-   Read API/prefix media, uji refresh/logout, penolakan akses, dan koneksi Spaces
-   setelah recreate kandidat gabungan masih menunggu; Compose egress sudah dipasang.
-   Access ditunda oleh operator dan menjadi
-   tindak lanjut. Media staging memakai prefix sendiri pada bucket sementara.
-- [ ] Uji login, upload, create, read API, rollback, serta jalur kegagalan. Jangan
-   gunakan data atau secret production untuk pengujian. SSR web, tujuh artikel
-   lama, dan sitemap diuji pada fase integrasi publik berikutnya.
-- [ ] Setelah staging lulus, siapkan deployment API dan PostgreSQL production
-   (belum ada saat ini), backup serta migration schema, dan CMS production di
-   `cms.ethcargoindo.com`. Catat SHA/artifact staging yang dipromosikan melalui
-   `prod` sebagai exact SHA/artifact staging; lakukan smoke test CMS/API.
-   Web masih memakai main sampai migrasi pipeline tersendiri. Cutover web dan migrasi tujuh artikel
-   dilakukan terpisah setelah rilis CMS ini.
+- [x] API/PostgreSQL/CMS staging terpasang dengan project, database, volume,
+   env, dan prefix Spaces terpisah. Migration dan healthcheck berhasil.
+- [x] CMS staging di `cms-staging.ethcargoindo.com` tersedia melalui HTTPS
+   dengan `noindex`. Operator melaporkan login browser, create banner, dan publish
+   artikel; public read API serta metadata media staging terverifikasi.
+- [x] Exact SHA/artifact staging `9b1e789` dipromosikan ke `prod`. CMS/API/DB
+   production healthy, migration dan backup sebelum migration berhasil,
+   manifest tersedia, serta HTTPS `cms.ethcargoindo.com` terverifikasi.
+- [x] Akun production diprovisi sendiri: Baariq Ayumi, `CMS_ACCESS`, AuthorProfile,
+   login API serta pembacaan CMS terproteksi lulus. Data test staging tidak disalin.
+- [ ] Verifikasi login browser, refresh/logout, penolakan user tanpa permission,
+   isolasi antar-host, upload/create/read API production dengan konten disetujui,
+   dan pemulihan release gagal. Access staging tetap tindak lanjut.
+- [ ] Buat backup sesudah provisioning, uji restore data terkini ke DB sementara,
+   dan tetapkan backup periodik/di luar VM serta retensi. Dump bootstrap belum
+   mencakup akun yang dibuat setelahnya.
+- [ ] Setelah penerimaan CMS selesai, cutover pipeline web main → prod dan mulai
+   Fase 6. Migrasi tujuh artikel, SSR web, serta sitemap dilakukan terpisah.
 
 - [ ] **Fase 5 selesai:** CMS/API staging dan production menjalankan release teruji;
   artikel baru terbaca melalui API; layanan web lama tetap sehat; tersedia

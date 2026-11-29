@@ -12,8 +12,8 @@ pengguna serta API/log GitHub Actions, bukan akses SSH langsung agent ke VM.
 
 | Hal | Kondisi |
 | --- | --- |
-| Aplikasi aktif | Web production (`apps/web`); CMS/API staging healthy, bootstrap CMS/API production sukses menurut log Actions |
-| Backend NestJS | Staging aktif; migration, healthcheck dan HTTPS production lulus, provisioning/login akun production menunggu |
+| Aplikasi aktif | Web production (`apps/web`); CMS/API/PostgreSQL staging dan production healthy, kedua hostname CMS HTTPS aktif |
+| Backend NestJS | Migration, healthcheck, HTTPS, serta provisioning/login API akun production lulus; browser/content production menunggu |
 | VM | Ubuntu 24.04.2 LTS amd64, hostname `eth-apps` |
 | Operator | User `ethapps` |
 | IP lokal | `192.168.10.95`, di belakang router `192.168.10.1` |
@@ -53,8 +53,9 @@ penulis, serta verifikasi login API berhasil. Password tidak dicatat di reposito
 Operator juga mengonfirmasi login CMS melalui browser HTTPS berhasil.
 
 Operator selanjutnya melaporkan artikel uji sudah terbit di staging.
-**Belum terverifikasi lengkap:** refresh/logout dan penolakan akses, slug/ID
-serta read API artikel uji, dan prefix media. Percobaan create banner setelah login mendapat 500 dengan
+**Belum terverifikasi lengkap:** refresh/logout dan penolakan akses. Slug/ID,
+read API serta metadata prefix media artikel uji sudah dicatat di deployment CMS.
+Percobaan create banner setelah login sempat mendapat 500 dengan
 `getaddrinfo EAI_AGAIN cargoindo.sgp1.digitaloceanspaces.com`. API dalam Compose
 lama hanya memakai network internal; perbaikan bridge egress khusus API sudah
 diverifikasi lokal. Setelah API dihubungkan manual ke bridge egress di VM,
@@ -64,17 +65,20 @@ validasi, backup, dan pemasangan spec permanen sebagai `root:root 644`.
 Output Docker operator sudah mengonfirmasi kandidat `e16d74a` aktif dengan image
 API/CMS bertag `e16d74ac27cf` dan keduanya healthy; PostgreSQL juga healthy.
 Operator juga mengonfirmasi network `internal`/`egress`, DNS Spaces, unsigned
-HTTPS HEAD 403, dan upload banner setelah recreate berhasil. Hasil akhir workflow
-dan penerimaan sesi/read API lengkap masih perlu dicatat.
+HTTPS HEAD 403, dan upload banner setelah recreate berhasil. Workflow release
+berikutnya `9b1e789` staging/production terkonfirmasi sukses; penerimaan sesi
+lengkap masih perlu dicatat.
 Health endpoint staging dan apex production kembali diperiksa agent dengan
 User-Agent verifikasi, keduanya HTTP 200/status `ok`. Detail ada di
 [insiden DNS Spaces](../docs/cms/02-deployment-plan.md#insiden-upload-banner-dns-spaces--29-november-2026).
 Cloudflare Access ditunda atas keputusan operator karena role akun tidak dapat
 membuka pengaturannya. `noindex` tidak membuat staging privat. CMS/API production
-belum dirilis, dan web publik tetap memakai katalog artikel lokal.
+sekarang healthy, HTTPS aktif, dan akun admin sudah lolos verifikasi API;
+web publik tetap memakai katalog artikel lokal.
 
-Konfigurasi Caddy repository masih berupa catch-all web; route staging di VM
-dipasang manual dan perlu dipertahankan saat update berikutnya. Detail konfigurasi,
+Konfigurasi Caddy repository masih berupa catch-all web; route staging dan
+production di VM dipasang manual dan perlu dipertahankan saat update berikutnya.
+Detail konfigurasi,
 reload, DNS/tunnel, serta checklist tersisa ada di
 [deployment CMS](../docs/cms/02-deployment-plan.md#route-caddy-tunnel-dns-dan-access).
 
@@ -102,10 +106,12 @@ origin production healthy, lalu route Caddy dipasang dan direload. Pada
 memiliki `X-Robots-Tag: noindex, nofollow`. Route production dan CNAME pada
 Cloudflare Tunnel `ethcargo` kemudian berhasil dibuat. HTTPS health/login
 production HTTP 200 dengan `noindex`, auth/banner tanpa sesi HTTP 401; health
-staging/apex/www tetap HTTP 200. Berikutnya provisioning/login production sesuai
-[runbook CMS/API production](cms-production.md).
+staging/apex/www tetap HTTP 200. Provisioning Baariq Ayumi kemudian berhasil:
+`CMS_ACCESS`, profil penulis, `loginApi: OK`, serta `cmsAccess: OK`. Berikutnya
+login browser/sesi, backup sesudah provisioning, serta konten production yang
+disetujui sesuai [runbook CMS/API production](cms-production.md).
 Target branch `dev` → `staging` → `prod` memerlukan migrasi workflow/helper dari
-production existing `main`; nama sumber production belum diubah.
+web production existing `main`; source CMS/API production sudah memakai `prod`.
 
 Detail langkah, konflik yang sudah terdeteksi, kebutuhan web staging tersendiri,
 dan prasyarat CMS/API production ada di
@@ -482,7 +488,7 @@ Salinan `deploy/web.compose.yaml` dan `deploy/deploy-web.sh` untuk fitur ini
 sudah dipasang root-owned menurut output operator 23 November. Untuk perubahan
 helper/spec berikutnya, pemasangan manual tetap diperlukan. Helper mengganti
 container web ketika secret berubah, meskipun image tidak berubah. Setelah
-deploy, ikuti [smoke test produk](../docs/ducking-product-flow.md#pemeriksaan-setelah-deploy);
+deploy, ikuti [smoke test produk](../docs/ducking-product-flow.md#pemeriksaan-setelah-deploy-tanpa-api-produk-berbayar);
 jangan mencetak environment container untuk memeriksa secret.
 
 ### Menyiapkan atau mengganti site URL schema

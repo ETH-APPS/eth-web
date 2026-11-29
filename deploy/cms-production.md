@@ -13,7 +13,9 @@ production, staging, dan web masing-masing HTTP 200. Kedua host CMS mengirim
 `X-Robots-Tag: noindex, nofollow`. Screenshot operator kemudian mengonfirmasi
 route Published application dan CNAME production berhasil dibuat. HTTPS health
 serta halaman login production terverifikasi HTTP 200 dengan `noindex`; endpoint
-auth/banner tanpa sesi HTTP 401. Provisioning/login akun production masih menunggu. Ikuti status terbaru di
+auth/banner tanpa sesi HTTP 401. Provisioning akun Baariq Ayumi sudah berhasil:
+`CMS_ACCESS`, profil penulis, login API, dan akses baca banner terproteksi
+terverifikasi. Login browser, sesi, serta upload/create production belum diuji. Ikuti status terbaru di
 [deployment CMS](../docs/cms/02-deployment-plan.md). Operator menjalankan command
 VM satu langkah per giliran; agent tidak mengambil akses SSH.
 
@@ -90,6 +92,19 @@ mencatat kandidat yang diuji dan hasilnya sebelum promosi.
 | `/etc/eth-cms/production/postgres.env` | `root:root 0600` |
 | `/etc/eth-cms/production/api.env` | `root:root 0600` |
 | `/etc/eth-cms/production/cms.env` | `root:root 0600` |
+
+Checksum source yang sudah dicocokkan operator pada bootstrap/provisioning:
+
+| File | Source | SHA-256 |
+| --- | --- | --- |
+| Helper production | `9b1e789` | `417da7e9e1d12834f690b16bacf57a6f56a1afb5bb7aa551bb029fda01b37678` |
+| Compose bersama | `9b1e789` | `5bcc27c5f54c54eb0ceeffd2f2d7cc68466ed14faffa3fd4219589a36c99b97e` |
+| Sudoers production | `9b1e789` | `bfd94fd69ab576997c02e593fdc26b06484edf3a6d711145be7041a16360bc03` |
+| Utility provisioning | `2e14e64` | `710de6352109d1689b0a08834a6bb6a0f3ecb318255f0c3f48f6aaf77b3ba5dd` |
+
+Tabel ini adalah snapshot source rilis yang telah dipasang/dijalankan. Untuk
+release berikutnya, periksa ulang kesesuaian source dan salinan root-owned;
+hash lama bukan pengganti review file baru.
 
 `postgres.env` memuat `POSTGRES_DB=eth_apps_production`, user production tersendiri
 (misalnya `eth_cms_production`), dan password acak baru. User/password harus
@@ -191,8 +206,11 @@ JWT, database, secret sesi, origin, atau prefix staging tetap terpakai.
   401. Semua response production memiliki `X-Robots-Tag: noindex, nofollow`.
   HTTPS health staging, apex, dan `www` juga HTTP 200/status ok; `www` redirect
   ke apex. Pemeriksaan memakai User-Agent `ETH-staging-verification`.
-- [ ] Periksa akun production existing, provision admin/permission/profile bila
-  diperlukan, lalu uji login, refresh/logout, dan operasi CMS production.
+- [x] Operator menjalankan utility provisioning dengan checksum sesuai. Akun
+  Baariq Ayumi memiliki `CMS_ACCESS`, profil penulis, `loginApi: OK`, dan
+  `cmsAccess: OK`; detail bukti ada pada bagian provisioning di bawah.
+- [ ] Uji login browser, refresh/logout, isolasi sesi, dan upload/create konten
+  production yang memang disetujui. Sukses utility API belum mencakup uji ini.
 
 ## Registrasi workflow dan pemicu pertama
 
@@ -276,14 +294,118 @@ slug, dan status pemeriksaan; password maupun token tidak dicetak.
 
 Utility diuji terhadap API aplikasi dan PostgreSQL sementara: registrasi baru,
 pengulangan akun existing, penolakan password salah, satu grant/profil, dan
-pencabutan sesi verifikasi lulus. Provisioning akun production pada VM masih
-menunggu hasil berhasil. Percobaan operator dengan checksum script cocok
-berhenti pada `Password harus 8-128 karakter`, sebelum `$connect`, register,
-atau pemberian permission. Ulangi dengan prompt tersembunyi yang meminta ulang
-input sampai panjangnya sesuai; nilai password tidak perlu dikirim ke chat.
-Alur prompt terminal → stdin Docker juga diverifikasi pada container lokal
-dengan input fixture. Login browser/refresh/logout tetap diverifikasi setelah
-provisioning berhasil. Identitas akun ditentukan operator, bukan disalin dari staging.
+pencabutan sesi verifikasi lulus. Alur prompt terminal → stdin Docker juga
+terverifikasi pada container lokal dengan input fixture.
+
+### Hasil provisioning pada VM — 29 November 2026
+
+| Pemeriksaan | Bukti operator |
+| --- | --- |
+| Identitas | Baariq Ayumi, email sesuai pilihan operator |
+| Source utility | `2e14e643de594e86bb7d47745fa5d5ac1433d5c1:deploy/provision-cms-production-user.mjs` |
+| SHA-256 utility | `710de6352109d1689b0a08834a6bb6a0f3ecb318255f0c3f48f6aaf77b3ba5dd` — hasil pemeriksaan `OK` |
+| Permission | `CMS_ACCESS` |
+| AuthorProfile slug | `author-a1c9a905-ba09-41ed-a0f6-b20175884ca7` |
+| Autentikasi API | `loginApi: "OK"` |
+| Pembacaan CMS terproteksi | `cmsAccess: "OK"` melalui GET `/cms/banners` |
+| Browser production | Belum dilaporkan login dengan akun ini |
+
+Percobaan awal berhenti pada validasi `Password harus 8-128 karakter`, sebelum
+`$connect`, register, atau pemberian permission. Operator kemudian mengulang
+melalui prompt tersembunyi yang meminta ulang input bila panjangnya belum sesuai.
+Percobaan berikutnya selesai dengan hasil pada tabel. Tidak perlu membuat ulang
+akun ini sebagai prasyarat pengujian browser.
+
+`loginApi: OK` berarti autentikasi email/password melalui API internal berhasil,
+dan `/auth/me` mengembalikan permission CMS serta profil penulis. `cmsAccess: OK`
+berarti pembacaan daftar banner yang membutuhkan permission juga berhasil.
+Utility mencabut refresh session verifikasi sebelum keluar; ini bukan sesi cookie
+browser. Belum ada bukti login BFF Nuxt, refresh halaman, logout UI, upload media,
+atau publikasi artikel production pada checkpoint ini.
+
+Nama/slug dipakai sebagai referensi operasional. Password, access token, refresh
+token, hash password, dan isi file env tidak dicatat dalam dokumentasi. Identitas
+akun dipilih operator; data dan sesi staging tidak disalin ke production.
+
+### Mengulang utility bila diperlukan
+
+Command berikut adalah referensi untuk operator; provisioning akun saat ini sudah
+berhasil. `2e14e64` adalah revisi utility operasional, sedangkan source artifact
+API/CMS yang aktif tetap `9b1e789`. Command tidak membangun ulang atau mendeploy
+aplikasi. Object Git utility sudah tersedia di `/opt/eth-web` dari fetch sebelumnya;
+untuk VM baru, fetch source melalui deploy key read-only SSH 443 dahulu.
+
+```bash
+sudo bash <<'SH'
+set +x
+set -euo pipefail
+umask 077
+
+revision='2e14e643de594e86bb7d47745fa5d5ac1433d5c1'
+script="$(mktemp /tmp/eth-cms-provision.XXXXXX)"
+trap 'rm -f -- "$script"; unset cms_password' EXIT
+
+runuser -u ethapps -- env -i HOME='/home/ethapps' PATH='/usr/bin:/bin' \
+  git -C /opt/eth-web show "$revision:deploy/provision-cms-production-user.mjs" \
+  > "$script"
+printf '%s  %s\n' \
+  '710de6352109d1689b0a08834a6bb6a0f3ecb318255f0c3f48f6aaf77b3ba5dd' \
+  "$script" | sha256sum --check
+
+IFS= read -r -p 'Email production: ' account_email < /dev/tty
+IFS= read -r -p 'Nama depan: ' account_first_name < /dev/tty
+IFS= read -r -p 'Nama belakang: ' account_last_name < /dev/tty
+while true; do
+  IFS= read -r -s -p 'Ketik password 8-128 karakter, lalu Enter: ' cms_password < /dev/tty
+  printf '\n' > /dev/tty
+  if (( ${#cms_password} >= 8 && ${#cms_password} <= 128 )); then
+    break
+  fi
+  printf 'Input belum sesuai. Silakan ketik ulang.\n' > /dev/tty
+done
+
+printf '%s' "$cms_password" | docker exec -i -w /app \
+  eth-cms-production-api-1 node --input-type=module -e "$(cat "$script")" \
+  "$account_email" "$account_first_name" "$account_last_name"
+SH
+```
+
+Untuk email existing, utility memerlukan password akun yang benar, tidak mereset
+password, dan mempertahankan profil yang sudah ada. Jika gagal setelah register
+berhasil, akun bisa sudah tersimpan meskipun grant/profil belum lengkap. Periksa
+output tahap kegagalan dan ulangi dengan email/password yang sama; jangan membuat
+akun pengganti hanya untuk mengatasi error provisioning.
+
+## Handoff setelah provisioning production
+
+Bootstrap aplikasi, routing, HTTPS, dan akses API admin sudah terverifikasi.
+Penerimaan Fase 5 belum lengkap. Lanjutkan satu operasi VM per giliran:
+
+1. **Uji login browser production.** Buka `https://cms.ethcargoindo.com/login`,
+   login dengan akun operator, lalu pastikan dashboard dan `/api/auth/me` berhasil.
+   Refresh halaman, logout, kemudian pastikan route terproteksi meminta login dan
+   `/api/auth/me` tanpa sesi kembali 401. Hasil pengujian browser belum dicatat.
+2. **Ambil backup sesudah provisioning.** Dump yang tercatat pada 13:03:45 UTC
+   dibuat sebelum migration dan sebelum akun ini diprovisi. Dump itu tidak
+   mencakup akun/profile production terbaru. Buat dan validasi backup baru,
+   uji restore ke database sementara, lalu tetapkan salinan di luar VM, jadwal,
+   serta retensi. Jangan mencetak isi dump atau credential saat melaporkan hasil.
+3. **Uji konten production yang disetujui.** Gunakan banner/artikel pertama yang
+   memang akan disimpan, bukan konten dummy karena MVP belum menyediakan delete.
+   Verifikasi upload memakai `articles/production`, URL media dapat dibuka,
+   dan artikel muncul pada read API beserta kategori/tag/banner/penulisnya.
+   Sukses GET banner pada utility tidak membuktikan upload atau create berhasil.
+4. **Lengkapi pengujian sesi dan kegagalan.** Periksa cookie host-only/HttpOnly/
+   Secure, isolasi staging–production, user tanpa `CMS_ACCESS` ditolak, serta
+   penanganan error. Rollback helper lulus sandbox; simulasi rollback pada VM
+   dengan aplikasi/DB nyata belum tercatat. Cloudflare Access staging tetap
+   ditunda sesuai keputusan operator, bukan dianggap sudah aktif.
+5. **Lanjutkan perpindahan pipeline web secara terpisah.** CMS/API sudah memakai
+   `prod`; web masih memakai `main`. Sesuaikan workflow/helper web dan pengaturan
+   default/protection secara terkoordinasi sebelum menutup jalur main.
+6. **Mulai Fase 6 setelah penerimaan CMS.** Migrasi tujuh artikel lama dan integrasi
+   read API ke daftar/detail/pencarian/sitemap web belum dikerjakan. Website
+   marketing saat ini tetap memakai katalog lokal.
 
 ## Validasi lokal kandidat automation
 
@@ -302,7 +424,8 @@ Hasil ini bukan bukti helper sudah dijalankan di VM production.
 
 Custom dump/restore PostgreSQL 17 juga diuji pada container/database sementara
 terpisah dengan sentinel yang berhasil dipulihkan. Itu memverifikasi format
-backup dan command restore, bukan hasil restore data production yang belum ada.
+backup dan command restore, bukan hasil restore data production saat ini.
+Akun admin sekarang sudah diprovisi; backup sesudah provisioning masih perlu dibuat.
 Jalankan uji restore operator pada salinan backup yang relevan sebelum
 menyatakan backup/restore production siap.
 

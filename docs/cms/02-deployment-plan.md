@@ -11,96 +11,113 @@ atau helper root-owned tetap merupakan pekerjaan fase deployment tersendiri.
 - `apps/web` berjalan melalui Cloudflare Named Tunnel → Caddy → web Nitro.
 - Workflow `deploy-web.yml` dipicu setiap push `main`; helper existing fetch
   `origin/main` terbaru, membangun web, lalu mengganti hanya container web.
-- CMS/API/PostgreSQL staging sudah berhasil dideploy dari commit `2b85ebe` ke
-  project `eth-cms-staging`; release gabungan `e16d74a` kemudian terverifikasi
-  healthy dengan image API/CMS bertag `e16d74ac27cf`. Caddy di VM sudah
-  mempunyai route CMS staging sebelum catch-all web. Route tunnel dan CNAME sudah
-  dibuat; HTTPS publik `/api/health` serta `/login` terverifikasi HTTP 200 dengan
-  `noindex`. Akun uji sudah diprovisi; login API dan login CMS melalui browser
-  dilaporkan berhasil. Refresh/logout, penolakan akses, dan alur artikel masih
-  perlu diuji. CMS/API/database production
-  belum dirilis. `api.ethcargoindo.com` masih milik layanan sebelumnya.
+- Staging dan production CMS/API sekarang menjalankan exact release
+  `9b1e7890550c509ab1bc959987220523197f8c5a` dengan image API/CMS bertag
+  `9b1e7890550c`; PostgreSQL masing-masing project healthy. Helper production
+  memakai ulang artifact yang aktif di staging, tanpa build ulang.
+- Kedua hostname CMS memiliki route Caddy/tunnel dan HTTPS health/login
+  HTTP 200 dengan `noindex, nofollow`. Tanpa sesi, auth/me dan banner CMS
+  mengembalikan 401. Health web apex/`www` tetap berhasil.
+- Akun staging sudah diuji login browser, create banner, dan publish artikel.
+  Akun production Baariq Ayumi sudah diprovisi dengan `CMS_ACCESS` dan profil
+  penulis; login API dan pembacaan CMS terproteksi lulus. Login browser serta
+  upload/create production belum dilaporkan. `api.ethcargoindo.com` tetap milik
+  layanan sebelumnya.
 - Helper/Compose/sudoers/env root-owned di VM tidak otomatis diperbarui oleh push.
   Kondisi VM pada docs existing berasal dari output operator; cek ulang saat
   fase deployment, bukan menganggap snapshot tersebut masih pasti berlaku.
 
 Rilis pertama memasang CMS dan backend; web publik tetap memakai katalog lokal.
-Integrasi artikel web dimulai sesudah perubahan ada di `main` dan API production
-sehat. Tidak menjalankan migrasi tujuh artikel sebagai prasyarat rilis CMS pertama.
+Integrasi artikel web menjadi Fase 6 setelah penerimaan CMS/API production;
+source rilis web disesuaikan dengan perpindahan pipeline yang disepakati. Tidak menjalankan migrasi tujuh artikel sebagai prasyarat rilis CMS pertama.
 
 ## NEXT — setelah push perbaikan egress dan handoff
 
-Perbaikan Compose dan catatan operasional disimpan di branch fitur
-`codex/article-cms-plan` pada `c942e67`. Kandidat `dev` menggabungkan perbaikan
-tersebut dan CMS/API dengan web `main` pada `90c7528`; verifikasinya dicatat pada
-bagian sinkronisasi di bawah. Push `dev` belum mempromosikan kandidat ke
-`staging` atau mengubah production. Release runtime staging saat ini sudah
-terverifikasi memakai image API/CMS `e16d74ac27cf` dan keduanya healthy;
-PostgreSQL juga healthy. Branch web production tetap `main` pada `90c7528`.
-Operator sudah memasang Compose egress permanen dan kandidat `e16d74a` sudah
-dipush ke `staging`. Operator mengonfirmasi network `internal`/`egress`, DNS
-Spaces, HTTPS unsigned HEAD 403, serta upload banner setelah recreate berhasil.
-Public list/detail artikel merespons 200; metadata cover/banner memakai prefix
-`articles/staging`. Workflow staging `9b1e789` terkonfirmasi sukses melalui API;
-pemeriksaan sesi masih perlu dilengkapi.
-Target alur berikutnya adalah `dev` → `staging` → `prod`, dengan migrasi dari
-nama production existing `main` yang masih perlu dikerjakan.
+**Checkpoint terbaru: provisioning CMS production berhasil pada 29 November 2026.**
+Perbaikan egress, sinkronisasi web main, staging, bootstrap production, route
+Caddy/tunnel, HTTPS, serta akses API akun admin sudah tercapai. Fase 5 belum
+selesai karena uji browser/sesi dan konten production belum lengkap.
 
-Urutan kelanjutan untuk agent/operator berikutnya:
+| Bagian | Snapshot terverifikasi |
+| --- | --- |
+| Release staging dan prod | `9b1e7890550c509ab1bc959987220523197f8c5a` |
+| Workflow staging | [Run 46264052179 — success](https://github.com/ETH-APPS/eth-web/actions/runs/46264052179) |
+| Workflow production | [Run 46265438329 — success](https://github.com/ETH-APPS/eth-web/actions/runs/46265438329), selesai 13:04:02 UTC |
+| Source web existing | `main`; baseline aplikasi `90c7528`, tambahan registrasi workflow saja pada `9c53e1a` dengan `[skip ci]` |
+| Utility provisioning | `2e14e643de594e86bb7d47745fa5d5ac1433d5c1`, terpisah dari SHA artifact aplikasi |
+| Account production | Baariq Ayumi, `CMS_ACCESS`, profil penulis, `loginApi: OK`, `cmsAccess: OK` |
 
-1. **Uji kandidat automation production melalui staging.** Helper, sudoers, dan
-   workflow CMS/API production sudah disiapkan di repository beserta pengujian
-   lokal. Kandidat `9b1e7890550c509ab1bc959987220523197f8c5a` sudah dipush ke
-   `dev` dan `staging`. Operator mengonfirmasi API/CMS/PostgreSQL healthy,
-   image ID API/CMS sesuai container aktif, dan label revision ketiga artifact
-   cocok exact SHA. API GitHub juga mengonfirmasi
-   [workflow staging sukses](https://github.com/ETH-APPS/eth-web/actions/runs/46264052179).
-   Batas smoke test kandidat terbaru dicatat di runbook. Helper/Compose staging tidak diubah, sehingga
-   tidak memerlukan pemasangan ulang source helper staging untuk kandidat ini.
-2. **Bootstrap CMS/API production.** Pemeriksaan awal operator menemukan disk
-   tersedia 44 GB dan belum ada container/file production. Env production kemudian
-   dibuat; direktori `root:root 700`, ketiga env `root:root 600` terkonfirmasi.
-   RAM tersedia 14 GiB dari 15 GiB dan 4 CPU; artifact staging terkonfirmasi.
-   Helper/Compose/sudoers sudah terpasang; owner/mode dan ketiga checksum exact
-   source `9b1e789` terkonfirmasi. Validasi env production di VM lulus tanpa
-   menampilkan secret. Health/login/list artikel publik staging `200`; auth/me
-   dan banners tanpa sesi `401`, semuanya dengan header `noindex, nofollow`.
-   Uji custom dump/restore PostgreSQL sementara di VM lulus. Branch `prod` sudah
-   dibuat pada exact SHA staging `9b1e789`, tetapi push awal tidak membuat run.
-   Workflow kemudian didaftarkan di default branch `main` melalui commit CI-only
-   `9c53e1a` dengan `[skip ci]`, lalu dispatch `prod` diterima. Run production
-   `46265438329` selesai sukses pada 13:04:02 UTC. Log helper mengonfirmasi backup,
-   migration, API/CMS healthy, manifest, dan ID layanan terlindungi tidak berubah.
-   Operator kemudian mengonfirmasi API/CMS/PostgreSQL production healthy dan
-   origin dari gateway `status: ok`. Route Caddy production sudah dipasang,
-   divalidasi, dan direload melalui `SIGUSR1` pada 13:18:46 UTC. Health lokal
-   production, staging, serta web semuanya HTTP 200/status ok; kedua CMS memiliki
-   header `noindex, nofollow`. Snapshot sebelum production tersimpan. Screenshot
-   operator berikutnya mengonfirmasi Published application route dan CNAME
-   production berhasil dibuat. HTTPS health/login production HTTP 200 dengan
-   `noindex`; auth/me dan banners tanpa sesi HTTP 401. Health staging/apex/www
-   juga HTTP 200. Selanjutnya periksa akun existing dan provisioning/login
-   production. Percobaan utility di VM sudah lolos checksum, tetapi berhenti
-   pada validasi panjang password sebelum database diakses; provisioning belum
-   terkonfirmasi. Ulangi input tersembunyi 8–128 karakter. Ikuti
-   [runbook production](../../deploy/cms-production.md).
-   Tidak ada data/akun uji staging yang disalin. Backup di luar VM/jadwal/retensi
-   dan uji sesi lengkap tetap pekerjaan lanjutan sebelum penerimaan penuh.
-   Web masih memakai `main` sampai cutover workflow/helper web terpisah selesai.
-3. **Integrasi web artikel menyusul.** CMS/API production dirilis terlebih dahulu;
-   migrasi tujuh artikel dan konsumsi API oleh website marketing tetap Fase 6.
+Urutan pekerjaan berikutnya:
 
-Status yang belum dilengkapi: provisioning/login production, smoke test sesi kandidat terbaru, uji refresh/logout
-dan penolakan akses, serta pemulihan release gagal. Read API, slug/ID, dan metadata
-prefix media artikel uji sudah dicatat pada checkpoint di bawah.
-Cloudflare Access tetap ditunda sesuai keputusan operator. Jalankan langkah VM
-satu per giliran dan catat buktinya sebelum mencentang checklist berikutnya.
+1. **Uji browser production.** Login di `https://cms.ethcargoindo.com/login`,
+   refresh halaman, logout, lalu pastikan akses terproteksi meminta login lagi.
+   Login API utility belum membuktikan sesi cookie BFF Nuxt.
+2. **Backup setelah provisioning.** Dump bootstrap yang tercatat dibuat sebelum
+   migration dan sebelum akun production ada. Buat backup terbaru dan uji restore
+   ke database sementara; tetapkan salinan di luar VM, jadwal, serta retensi.
+3. **Uji konten production yang disetujui.** Verifikasi upload dengan prefix
+   `articles/production`, create, serta read API lengkap. Jangan membuat artikel
+   dummy yang tidak ingin disimpan karena MVP belum menyediakan delete.
+4. **Lengkapi penerimaan sesi/kegagalan.** Cookie dan isolasi antar-host,
+   penolakan user tanpa `CMS_ACCESS`, serta rollback nyata masih perlu dicatat.
+   Cloudflare Access staging tetap ditunda sesuai keputusan operator.
+5. **Cutover pipeline web lalu Fase 6.** CMS/API sudah memakai `prod`; web masih
+   memakai `main`. Migrasi workflow/helper/default/protection dilakukan terpisah.
+   Integrasi artikel web dan migrasi tujuh artikel belum dimulai.
+
+Detail source/artifact, env, backup/manifest, Caddy/tunnel, command utility,
+troubleshooting, dan batas verifikasi ada di
+[runbook production](../../deploy/cms-production.md). Operator tetap menjalankan
+satu operasi VM per giliran; agent tidak mengambil akses SSH.
+
+## Checkpoint production setelah provisioning — 29 November 2026
+
+Bootstrap telah memverifikasi file root-owned dan env terpisah, backup sebelum
+migration, penerapan migration, serta API/CMS healthy. Image ID produksi sama
+persis dengan staging. Log helper mengonfirmasi web/gateway/tunnel dan aplikasi
+staging tidak diganti oleh deploy CMS production. Detail backup/manifest serta
+ketiga image ID tersimpan di [runbook](../../deploy/cms-production.md).
+
+Caddy aktif di `/opt/eth-web/deploy/Caddyfile` mempunyai route staging dan
+production sebelum catch-all web. Operator menulis kandidat dengan mempertahankan
+inode bind mount, memvalidasi file aktif, lalu reload `SIGUSR1` pada 13:18:46 UTC.
+Snapshot sebelum penambahan production tersimpan di
+`/etc/eth-cms/production/Caddyfile.before-production`. Screenshot berikutnya
+mengonfirmasi Published application route `cms.ethcargoindo.com` dan CNAME ke
+`8bb5451e-3ed3-4047-974d-ca88b4027a30.cfargotunnel.com` berhasil dibuat.
+
+| Pemeriksaan HTTPS | Hasil |
+| --- | --- |
+| Production `/api/health` | 200, `status: ok`, `noindex, nofollow` |
+| Production `/login` | 200 HTML, `noindex, nofollow` |
+| Production `/api/auth/me` tanpa sesi | 401, `noindex, nofollow` |
+| Production `/api/cms/banners` tanpa sesi | 401, `noindex, nofollow` |
+| Health staging | 200/status ok, `noindex, nofollow` |
+| Health apex dan `www` | 200/status ok; `www` redirect ke apex |
+
+Percobaan provisioning pertama lolos checksum tetapi berhenti pada guard panjang
+password sebelum database diakses. Operator mengulang input tersembunyi 8–128
+karakter; utility kemudian selesai dengan hasil berikut:
+
+| Field output utility | Nilai terverifikasi |
+| --- | --- |
+| `name` | Baariq Ayumi |
+| `permissions` | `CMS_ACCESS` |
+| `authorSlug` | `author-a1c9a905-ba09-41ed-a0f6-b20175884ca7` |
+| `loginApi` | `OK` |
+| `cmsAccess` | `OK` |
+
+Utility memeriksa akun existing, menggunakan register/login API, meng-upsert grant
+CMS dan profil secara transaksional, lalu memeriksa `/auth/me` dan membaca
+`/cms/banners`. Sesi verifikasi dicabut saat utility selesai. Tidak ada akun/sesi
+staging yang disalin. Password, token, hash password, dan nilai env tidak ditulis
+ke docs. Pengujian ini tidak membuat banner/artikel dan bukan login browser.
 
 ## Target layanan dan isolasi environment
 
 | Bagian | Staging | Production |
 | --- | --- | --- |
-| Branch release CMS/API | `staging` | `prod` (target bootstrap); web existing masih `main` |
+| Branch release CMS/API | `staging` | `prod`; web existing masih `main` |
 | CMS hostname | `cms-staging.ethcargoindo.com` | `cms.ethcargoindo.com` |
 | Compose project | `eth-cms-staging` | `eth-cms-production` |
 | Service aplikasi | `cms`, `api` | `cms`, `api` |
@@ -271,14 +288,15 @@ dan production yang belum seluruhnya selesai.
   `eth-cms-staging_egress` setelah recreate. Pemeriksaan menghasilkan
   `DNS Spaces OK` dan unsigned HTTPS HEAD 403; ini membuktikan DNS/TLS/HTTP.
   Operator kemudian mengonfirmasi create/upload banner berhasil pada release baru.
-- [ ] Catat hasil akhir workflow serta lengkapi pengujian refresh/logout dan
-  penolakan akses untuk penerimaan rilis lengkap.
+- [x] Workflow release `9b1e789` staging dan production terkonfirmasi sukses.
+- [ ] Lengkapi pengujian refresh/logout dan penolakan akses untuk penerimaan rilis lengkap.
 - [x] Kandidat automation production tersedia di repository: workflow dari
   `prod`, helper promosi artifact staging tanpa rebuild, sudoers terbatas, serta
   runbook bootstrap. Sintaks Bash/YAML/sudoers dan 19 skenario sandbox lulus;
   custom dump/restore PostgreSQL 17 juga lulus pada database sementara terpisah.
-- [ ] Rilis kandidat automation ke staging, pasang konfigurasi/helper production
-  di VM, lalu bootstrap/publikasi CMS/API production. Belum dijalankan pada VM.
+- [x] Kandidat automation `9b1e789` dirilis ke staging dan prod; helper/env
+  production terpasang, bootstrap serta HTTPS health/login berhasil. Akun admin
+  production sudah lolos login API dan akses CMS; uji browser/content masih tersisa.
 - [x] Operator melaporkan artikel uji sudah terbit di staging. Pemeriksaan publik
   29 November mengonfirmasi list dan detail artikel merespons HTTP 200, ID
   `f00ba2a2-a83d-4389-894d-e3b091163249`, slug
@@ -349,9 +367,11 @@ Verifikasi kandidat lokal:
 Release runtime staging sudah terverifikasi memakai image API/CMS
 `e16d74ac27cf`, keduanya healthy; PostgreSQL juga healthy. Compose egress sudah
 dipasang di VM. Koneksi Spaces serta upload banner sesudah recreate sudah
-dikonfirmasi operator; hasil akhir workflow masih perlu dicatat. File helper/Compose kandidat
+dikonfirmasi operator. Workflow release berikutnya `9b1e789` staging dan prod
+sukses; detail ada pada checkpoint terbaru. File helper/Compose kandidat
 tersebut sama dengan sumber perbaikan yang dipasang. Nama `dev`/`prod` dan jalur deploymentnya dimigrasikan secara
-terencana; `main` tetap menjadi sumber production sampai migrasi tersebut aktif.
+terencana; `main` tetap sumber web production sampai migrasi pipeline web aktif,
+sedangkan CMS/API production kini memakai `prod`.
 
 Workflow staging saat ini hanya mendeploy CMS/API, bukan `apps/web`. Sinkronisasi
 Git membawa kode web terbaru ke kandidat, tetapi tidak menyiapkan website
@@ -459,6 +479,11 @@ hasil recreate API/CMS serta koneksi Spaces diperiksa lagi.
 
 ## Handoff setelah login staging berhasil — 29 November 2026
 
+Bagian ini merekam checkpoint historis sebelum bootstrap production. Source
+release dan urutan pekerjaan terbaru mengikuti bagian NEXT serta
+[runbook production](../../deploy/cms-production.md); jangan mengulang bootstrap
+berdasarkan daftar historis di bawah.
+
 Deployment, migration, healthcheck, HTTPS, header `noindex`, provisioning, dan
 login browser berhasil sesuai bukti di atas. Create banner berhasil dilaporkan
 setelah pemulihan DNS melalui koneksi egress manual. Perbaikan Compose aktif
@@ -483,14 +508,15 @@ Urutan pekerjaan berikutnya:
 4. Uji kegagalan yang relevan (misalnya slug duplikat dan upload ditolak) serta
    rollback staging sesuai checklist. Catat hasil dan artifact release; siapkan
    backup/restore, konfigurasi, dan provisioning production sebelum rilisnya.
-5. Setelah kriteria staging dan prasyarat production lulus, promosikan perubahan
-   teruji ke `main` lalu rilis CMS/API production sebagai pekerjaan terpisah.
+5. Pada rencana awal, promosi production diarahkan ke main. Target kemudian
+   diperbarui menjadi `prod` untuk CMS/API dan bootstrap sudah berhasil;
+   `main` masih sumber web selama transisi pipeline.
    Integrasi artikel website dan migrasi tujuh artikel tetap Fase 6.
 
 Dokumentasi checkpoint ini tidak menyimpan password akun uji. Perubahan Caddy di
 VM masih berbeda dari file repository; pertahankan route aktif dan backup saat
-menyiapkan perubahan konfigurasi selanjutnya. Tidak ada merge atau deploy
-production yang dilakukan sebagai bagian pembaruan dokumentasi ini.
+menyiapkan perubahan konfigurasi selanjutnya. Pada checkpoint historis ini belum
+ada deploy production; keberhasilan rilis berikutnya dicatat pada bagian NEXT.
 
 ## Route Caddy, tunnel, DNS, dan Access
 
@@ -614,123 +640,113 @@ yang benar-benar ditolak.
 
 ## Persiapan dan bootstrap VM
 
-- [ ] Periksa kapasitas VM/disk, service existing, akses runner, DNS, dan tunnel.
-  Pastikan penambahan CMS/API/database muat tanpa menghentikan website aktif.
-- [ ] Buat Dockerfile CMS dan API dengan build monorepo dari root, dependency
-  sesuai lockfile, runtime non-root, dan image berlabel source SHA. Build CMS
-  memasukkan dependency `@eth/ui`; API menyertakan Prisma Client dan kebutuhan
-  runtime driver/image validator. Jangan memasukkan `.env` dalam image.
-- [ ] Tambahkan liveness CMS `GET /api/health` yang tidak membutuhkan login,
-  database, atau request berbayar; API menyediakan readiness `GET /health`
-  dengan pemeriksaan database dan respons aman tanpa rincian koneksi.
-- [ ] Tambahkan Compose/environment-specific runtime, healthcheck, restart policy,
-  batas log, network, serta volume database persisten. Pin release PostgreSQL
-  yang kompatibel dengan development saat bootstrap; jangan memakai `latest`.
-- [ ] Provision secret melalui file root-owned di `/etc/eth-cms/staging/` dan
-  `/etc/eth-cms/production/`, mode 0600. File aplikasi terpisah dari file database.
-  Dokumentasikan nama env, bukan nilai rahasianya.
-- [ ] CMS memerlukan `NUXT_API_BASE_URL`, `NUXT_CMS_ORIGIN`, dan secret sesi sesuai
-  versi Nuxt Auth Utils yang dipin. API memerlukan `DATABASE_URL`,
-  `JWT_ACCESS_SECRET`, konfigurasi logging, serta seluruh `SPACES_*` existing.
-  Gunakan user/database dan secret JWT yang berbeda untuk setiap environment.
-- [ ] Jalankan migration yang sudah di-commit dengan `prisma migrate deploy`
-  sebagai job sekali jalan dari release API. Tidak memakai `migrate dev`,
-  `db push`, atau reset database pada deployment.
-- [ ] Bootstrap staging dahulu. Buat akun melalui register existing agar password
-  di-hash, lalu provision `CMS_ACCESS` dan AuthorProfile secara administratif.
-  Izin CMS tidak memerlukan perubahan role menjadi `STAFF` yang juga memberi
-  akses operasional kargo. Siapkan kategori/tag/banner melalui CMS/API sesuai
-  kebutuhan. Production mempunyai provisioning tersendiri, tidak menerima
-  salinan sesi atau akun dummy lokal.
-- [x] Hostname Caddy eksplisit untuk kedua CMS sudah terpasang sebelum catch-all
-  web, tervalidasi, dan reload terkontrol. Health lokal tiga host HTTP 200;
-  header `noindex` ada pada kedua CMS.
-- [x] Route hostname production pada Named Tunnel dan CNAME sudah dikonfirmasi
-  operator. HTTPS health/login production HTTP 200 dengan `noindex`; auth/banner
-  tanpa sesi HTTP 401. Health staging/apex/www tetap HTTP 200/status ok.
-- [ ] Tindak lanjut: aktifkan pembatasan staging melalui Cloudflare Access setelah
-  izin akun tersedia. Operator menundanya pada 29 November; keputusan ini tidak
-  boleh dicatat sebagai staging sudah terbatas ke tim internal. CMS staging dan
-  production ditargetkan mengirim `noindex, nofollow`; header HTTPS staging
-  sudah terverifikasi pada health endpoint dan login. Production healthy dengan
-  header HTTPS publik juga terverifikasi pada health endpoint dan halaman login.
-- [ ] Bucket `cargoindo` sementara boleh dibagi dengan prefix berbeda. File
-  staging yang public tetap dapat diakses lewat URL langsung; gunakan data uji
-  nonrahasia. Pemisahan bucket/credential menjadi tindak lanjut.
+Status berikut merujuk bukti 29 November, bukan perintah untuk mengulang bootstrap.
+
+- [x] Kapasitas dan service existing diperiksa; sebelum bootstrap production,
+  tersedia 44 GB disk, 14 GiB RAM available dari 15 GiB, dan 4 CPU. Runner,
+  gateway, serta tunnel berjalan. Angka kapasitas ini adalah snapshot saat itu.
+- [x] Dockerfile CMS/API memakai build monorepo dan frozen lockfile, runtime
+  non-root, serta label source SHA. CMS memasukkan `@eth/ui`; API menyertakan
+  Prisma Client, driver, dan validator media. `.env` dikecualikan dari build context.
+- [x] Liveness CMS `/api/health` dan readiness API `/health` tersedia. Health
+  diperiksa tanpa login atau pencarian produk Ducking berbayar.
+- [x] Compose per environment menyediakan healthcheck, restart policy, batas log,
+  network internal, egress API, serta volume persisten. PostgreSQL memakai
+  `17-bookworm`; API/database tidak dipublikasikan pada host.
+- [x] File env root-owned terpisah tersedia pada `/etc/eth-cms/staging/` dan
+  `/etc/eth-cms/production/`, mode 0600. Nama env terdokumentasi; nilainya tidak
+  dicatat. Validator production membuktikan database/user/password konsisten,
+  secret JWT/sesi berbeda dari staging, origin/prefix sesuai, dan Spaces terisi.
+- [x] Migration committed dijalankan melalui image migration sekali jalan dengan
+  `prisma migrate deploy`. Tidak memakai `migrate dev`, `db push`, atau reset DB.
+- [x] Akun staging dan production diprovisi tersendiri melalui register/login API,
+  grant `CMS_ACCESS`, serta AuthorProfile. Utility CMS tidak memberi role `STAFF`;
+  permission kargo bukan prasyarat akses CMS. Akun/sesi staging tidak disalin.
+- [x] Hostname Caddy eksplisit untuk kedua CMS terpasang sebelum catch-all web,
+  tervalidasi, dan direload. Snapshot sebelum production mempertahankan staging.
+- [x] Route Named Tunnel dan CNAME kedua CMS tersedia. HTTPS health/login kedua
+  CMS HTTP 200 dengan `noindex`; endpoint terproteksi tanpa sesi HTTP 401.
+- [x] Prefix env Spaces terpisah: staging `articles/staging`, production
+  `articles/production`. Upload production ke prefix tersebut masih perlu diuji.
+- [ ] Aktifkan Cloudflare Access staging setelah izin akun tersedia, sesuai
+  keputusan operator yang menundanya. `noindex` bukan pembatasan akses.
+- [ ] Tindak lanjut pemisahan bucket/credential Spaces. Saat ini bucket `cargoindo`
+  dibagi dengan prefix terpisah; media staging yang public dapat dibuka melalui URL.
 
 ## CI dan CD per aplikasi
 
-Tetap satu repo. Target rilis terpisah; perubahan CMS tidak otomatis harus
-mengganti container web publik.
+CMS/API berjalan dari `staging` dan `prod`; web masih memakai `main` selama transisi.
 
-- [ ] Tambahkan CI pull request untuk install frozen lockfile, lint/type-check,
-  build aplikasi yang terpengaruh, dan tes relevan. Jalankan kode PR pada runner
-  terisolasi; jangan mengeksekusi PR tak tepercaya pada runner VM production.
-- [ ] Tentukan input perubahan secara eksplisit: `apps/cms/**` memengaruhi CMS;
-  `apps/api/**` memengaruhi API; `packages/ui/**` memengaruhi CMS dan web;
-  lockfile/workspace/tooling bersama memerlukan pemeriksaan semua consumer.
-  Perubahan deployment menjalankan validasi script/Compose terkait.
-- [ ] Sesuaikan trigger workflow web existing agar perubahan CMS/API saja tidak
-  memicu deploy web. Perubahan shared UI tetap membangun dan memverifikasi web.
-  Jangan sekadar membuat workflow CMS sambil membiarkan tiap push men-deploy web.
-- [ ] Siapkan job deploy CMS/API staging dari branch `staging`, serta production
-  dari `main` setelah pemeriksaan staging. Pakai concurrency/lock khusus setiap
-  environment dan cegah deploy bersamaan yang menyentuh gateway yang sama.
-- [ ] Tambahkan helper root-owned terpisah untuk deploy CMS/API dengan target
-  environment yang tetap dan input release tervalidasi. Jangan membuat helper
-  sudo yang menerima path, Compose, environment, atau shell command bebas.
-- [ ] Build/test kandidat dari SHA tertentu; catat manifest source SHA, image
-  digest, migration, dan hasil uji staging. Helper baru tidak boleh diam-diam
-  mengganti kandidat dengan HEAD branch terbaru saat fetch.
-- [ ] Setelah kandidat staging lulus, merge/promosikan perubahan yang sama ke
-  `main`. Production memakai artifact yang sudah diuji; pastikan sumbernya ada
-  dalam riwayat `main`. Jika resolusi merge mengubah kode aplikasi/dependency,
-  uji kandidat baru di staging dahulu. Catat SHA merge dan SHA sumber artifact.
-- [ ] Healthcheck dan bootstrap database membedakan instalasi pertama dari update
-  rutin. Helper web existing memerlukan web sehat dan bukan alat bootstrap CMS.
-- [ ] Pasang perubahan helper/Compose/sudoers di VM setelah operator meninjau
-  diff, memvalidasi sintaks, dan menyimpan backup. Push Git saja belum cukup.
-- [ ] Setelah deploy rutin, periksa bahwa hanya target CMS/API yang diganti;
-  web, gateway, tunnel, dan volume database tetap seperti yang dimaksud.
+- [ ] Tambahkan CI pull request untuk frozen install, lint/type-check, build, dan
+  tes aplikasi yang terpengaruh pada runner terisolasi. Workflow deployment bukan
+  pengganti seluruh pemeriksaan PR; jangan menjalankan PR tak tepercaya di VM production.
+- [x] Filter path CMS/API mencakup app, shared UI, lockfile/workspace/tooling dan
+  file deployment terkait. Source aplikasi pada artifact ditautkan ke exact SHA.
+- [ ] Sesuaikan filter dan sumber workflow/helper web ketika cutover ke `prod`.
+  Workflow web existing masih memicu deploy untuk push main; registrasi workflow
+  production di main memakai `[skip ci]`, bukan perubahan umum filter web.
+- [x] Job deploy staging serta production memiliki concurrency dan lock per
+  environment. Helper production juga mengambil lock staging/web sebelum promosi.
+- [x] Helper root-owned memiliki target environment tetap, tanpa argumen bebas,
+  dan menerima satu exact SHA lewat stdin. Sudoers hanya mengizinkan helper itu.
+- [x] Staging membangun kandidat `9b1e789`; production memakai ulang ketiga image
+  dari SHA yang sama. Image ID API/CMS cocok container staging; revision label
+  ketiga artifact cocok. Manifest production menyimpan SHA, image ID, dan backup.
+- [x] Promosi `staging` → `prod` mempertahankan SHA artifact tanpa merge/rebuild
+  baru. Perubahan source/dependency saat merge release berikutnya harus diuji
+  sebagai kandidat baru di staging dahulu. Jangan mendorong commit docs-only ke
+  prod lalu menganggap image tag SHA baru sudah tersedia.
+- [x] Helper/Compose/sudoers dipasang dan divalidasi operator secara terpisah dari
+  push Git. Helper membandingkan source release dengan salinan VM sebelum deploy.
+- [x] Bootstrap database dibedakan dari upgrade; deploy pertama production sukses.
+  Log helper membuktikan web, gateway, tunnel, aplikasi staging, dan PostgreSQL
+  production tidak diganti di luar target application swap.
 
 ## Backup, kegagalan, dan rollback
 
-- [ ] Siapkan backup PostgreSQL production di luar volume aktif, sebelum migration
-  dan secara berkala; dokumentasikan jadwal/retensi dan uji restore ke database
-  terpisah sebelum menyatakan production siap.
-- [ ] Simpan image/config release sebelumnya serta status migration. Terapkan
-  migration yang kompatibel dengan rollback aplikasi; migration gagal menghentikan
-  deploy sebelum aplikasi baru aktif. Jangan memakai schema rollback destruktif
-  sebagai mekanisme otomatis.
-- [ ] Jika readiness/smoke test gagal setelah swap, pulihkan image CMS/API yang
-  kompatibel dan periksa ulang layanan. Jangan menghapus artikel baru, volume DB,
-  atau file Spaces. Pemulihan data menjadi tindakan terpisah yang ditinjau.
-- [ ] Uji simulasi release gagal dan rollback di staging, termasuk login dan
-  pembacaan artikel setelah pulih. Retain artifact yang diperlukan untuk rollback.
+- [x] Dump custom production sebelum migration dibuat di luar volume database,
+  tidak kosong, dan archive diperiksa dengan `pg_restore --list`. Path tercatat
+  pada runbook dan manifest. Dump bootstrap ini mendahului akun production.
+- [x] Uji PostgreSQL 17 sementara pada VM berhasil membuat dump, restore ke DB uji
+  lain, dan membaca sentinel kembali. Fixture lokal dan 19 skenario helper juga lulus.
+- [ ] Buat backup setelah provisioning akun production dan uji restore backup
+  terbaru ke database sementara. Belum ada bukti backup yang memuat akun/profil ini.
+- [ ] Tetapkan backup periodik, salinan di luar VM, jadwal, serta retensi.
+  Backup di VM yang sama belum melindungi dari hilangnya VM/storage.
+- [x] Helper menghentikan deploy sebelum swap bila backup/migration gagal. Rollback
+  aplikasi dan cleanup bootstrap lulus sandbox; database/backup dipertahankan.
+  Tidak ada schema rollback destruktif atau penghapusan konten/volume otomatis.
+- [ ] Uji rollback pada VM dengan aplikasi/DB nyata dan verifikasi login/read API
+  sesudah pulih. Retain artifact sebelumnya; release pertama belum mempunyai
+  image production pendahulu untuk dipulihkan.
+- [ ] Pastikan migration release berikutnya kompatibel dengan rollback aplikasi.
+  Restore data adalah operasi tersendiri; mengembalikan image tidak membatalkan migration.
 
 ## Checklist penerimaan rilis
 
-- [ ] Staging: akun valid dapat login; akun tanpa `CMS_ACCESS` ditolak; refresh dan
-  logout benar; sesi tidak berlaku di hostname production.
-- [ ] Upload cover/body/banner masuk prefix staging dan URL gambar dapat dibuka;
-  create satu artikel lengkap lalu periksa daftar/detail API beserta relasinya.
-- [ ] Periksa proxy multipart, batas ukuran, error yang aman, CSRF Origin,
-  host-only/HttpOnly/Secure cookie, dan tidak ada token pada respons sesi/log.
-- [ ] Jalankan pemeriksaan CMS/API dan regresi web shared UI; catat SHA, digest,
-  hasil tes, operator, serta environment. Jangan menganggap healthcheck sebagai
-  bukti semua fitur berjalan.
-- [ ] Setelah staging lulus dan perubahan ada di `main`, pasang release production
-  dan provision akun asli. Verifikasi login serta create menggunakan artikel
-  pertama yang memang disetujui untuk tersimpan; tidak ada delete CMS pada MVP.
-- [ ] Periksa database/prefix production, HTTPS kedua hostname, log tanpa secret,
-  restart layanan, backup/restore, dan prosedur rollback. Record uji staging tidak
-  dipindahkan otomatis ke production.
-- [ ] Periksa web publik melalui healthcheck/aset statis agar tidak memanggil API
-  produk Ducking berbayar tanpa izin. Website tetap memakai katalog lokal.
-- [ ] Catat rilis CMS/API selesai; buka pekerjaan Fase 6 untuk konsumsi artikel
-  di website publik. SSR web nanti memerlukan akses server ke API production;
-  rencanakan network alias privat khusus saat fase itu dimulai, bukan mengganti
-  `api.ethcargoindo.com` yang masih digunakan layanan sebelumnya.
+- [x] Staging/production healthy; HTTPS health/login dan header `noindex` kedua
+  hostname terverifikasi, endpoint auth/banner tanpa sesi ditolak 401.
+- [x] Akun production Baariq Ayumi memiliki `CMS_ACCESS`, profil penulis,
+  `loginApi: OK`, dan `cmsAccess: OK`. Utility mengakhiri sesi API verifikasi.
+- [x] Operator melaporkan login browser staging, create banner, dan publish artikel
+  uji; public list/detail serta metadata cover/banner `articles/staging` terverifikasi.
+- [ ] Uji login browser production, refresh halaman, logout, serta akses sesudah
+  logout. Verifikasi user tanpa permission dan isolasi sesi staging–production.
+- [ ] Uji upload cover/body/banner dan create/read API production menggunakan
+  konten yang disetujui; periksa relasi kategori/tag/banner/penulis dan URL media.
+  Tidak ada delete CMS pada MVP.
+- [ ] Lengkapi pemeriksaan multipart/limit, CSRF Origin, cookie host-only/HttpOnly/
+  Secure, error yang aman, serta tidak adanya token pada respons sesi/log pada VM.
+- [x] Kandidat gabungan egress/CMS dan optimasi web main sudah melalui build/
+  type-check terkait, 17 tes web, 44 kasus responsive, serta baseline 390/1440 px.
+  Source aplikasi/dependency `9b1e789` sama dengan kandidat gabungan `e16d74a`.
+- [x] Health web publik apex/`www` berhasil tanpa request produk Ducking berbayar.
+  Website tetap memakai katalog artikel lokal.
+- [ ] Selesaikan backup setelah provisioning, backup periodik/di luar VM, dan
+  latihan restore/rollback sesuai bagian operasional di atas.
+- [ ] Catat penerimaan penuh Fase 5 setelah uji browser/content selesai. Integrasi
+  web dan migrasi tujuh artikel adalah Fase 6; rencanakan akses server web ke API
+  privat tanpa mengambil alih `api.ethcargoindo.com` milik layanan sebelumnya.
 
 Sumber keputusan: [deployment existing](../../deploy/README.md),
 [frontend CMS](01-frontend-plan.md), dan
