@@ -76,7 +76,7 @@ apakah `NUXT_API_BASE_URL` di container CMS mengarah ke `http://api:3001` pada
 network internal. HTTP 200 dari `/api/health` hanya mengonfirmasi Nitro hidup,
 jadi verifikasi login dan artikel tetap dilakukan saat smoke test rilis.
 
-## Status persiapan staging — 28 November 2026
+## Status persiapan staging — 28–29 November 2026
 
 Checklist ini mencatat bukti aktual yang sudah dilaporkan operator. Checklist
 utama di bawah tetap belum dicentang jika satu butir mencakup pekerjaan staging
@@ -105,9 +105,15 @@ dan production yang belum seluruhnya selesai.
   tanpa container API/CMS existing sudah ditangani.
 - [x] Perubahan UI CMS pada commit `e21b9b8` sudah diverifikasi ulang dengan
   type-check dan production build yang lulus.
-- [ ] Branch release `staging` belum dibuat. Salinan helper, Compose, dan sudoers
-  belum dipasang root-owned di VM; jangan menjalankan workflow sebelum bootstrap
-  manual dan validasi operator selesai.
+- [x] Commit kandidat `17c772d4ad77d77f315f454f05af3dc0e9845d8c`
+  berhasil di-fetch ke VM. Helper, Compose, dan sudoers dari exact commit tersebut
+  sudah dipasang root-owned dengan mode `0755`, `0644`, dan `0440`.
+- [x] Salinan aktif di VM lulus `bash -n`, `visudo -cf`, dan `docker compose
+  config --quiet`. Sesudah pemasangan, web serta gateway production tetap healthy
+  dan Named Tunnel tetap running; belum ada container staging yang dijalankan.
+- [ ] Branch release `staging` belum dibuat. Membuat branch tersebut akan memicu
+  workflow dan menjadi langkah pertama yang membangun serta menjalankan service
+  staging di VM.
 - [ ] Image kandidat belum dibangun di VM; PostgreSQL/migration/API/CMS staging
   belum dijalankan; Caddy, Cloudflare Tunnel, DNS, dan Access staging belum diubah.
 

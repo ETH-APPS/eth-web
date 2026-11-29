@@ -194,8 +194,11 @@ mendapat 401 yang benar, bukan 404 route.
   repository. Helper menolak SHA yang berbeda dari head `origin/staging` dan
   memeriksa container production tidak berubah. Sintaks Bash, workflow YAML,
   sudoers, Compose, serta build/type-check CMS terbaru sudah divalidasi lokal.
-- [ ] Buat branch release `staging`, lalu pasang dan validasi salinan helper,
-  Compose, serta sudoers root-owned di VM sebelum menjalankan workflow.
+- [x] Helper, Compose, dan sudoers dari exact commit `17c772d` sudah dipasang
+  root-owned di VM. Sintaks Bash, sudoers, Compose, serta kondisi production
+  sesudah pemasangan sudah diverifikasi tanpa menjalankan service staging.
+- [ ] Buat branch release `staging`; push pertama akan memicu build, migration,
+  dan startup project `eth-cms-staging`.
 - [ ] Build image dari exact commit SHA, jalankan database/migration/API/CMS dengan
   project `eth-cms-staging`, lalu pasang route dan uji hostname staging.
 
