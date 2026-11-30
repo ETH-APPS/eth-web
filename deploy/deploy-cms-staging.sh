@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# eth-release-launcher: v1
 
 # Deploy one exact commit from origin/staging into the isolated CMS staging
 # Compose project. The requested commit is read from stdin so sudo can keep this
@@ -17,7 +18,7 @@ unset BASH_ENV CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME DOCKER_CONTEXT DOCKER_HO
 readonly REPO_DIR='/opt/eth-web'
 readonly REPO_URL='git@github.com:ETH-APPS/eth-web.git'
 readonly RELEASE_ROOT='/var/lib/eth-cms-deploy/staging/releases'
-readonly HELPER_PATH='/usr/local/sbin/deploy-eth-cms-staging'
+readonly HELPER_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly COMPOSE_FILE_PATH='/etc/eth-cms/staging/cms.compose.yaml'
 readonly POSTGRES_ENV_PATH='/etc/eth-cms/staging/postgres.env'
 readonly API_ENV_PATH='/etc/eth-cms/staging/api.env'

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# eth-release-launcher: v1
 
 # Deploy an exact staging commit into an isolated web-only Compose project.
 set -Eeuo pipefail
@@ -10,7 +11,7 @@ unset BASH_ENV CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME DOCKER_CONTEXT DOCKER_HO
 readonly REPO_DIR='/opt/eth-web'
 readonly REPO_URL='git@github.com:ETH-APPS/eth-web.git'
 readonly RELEASE_ROOT='/var/lib/eth-web-staging-deploy/releases'
-readonly HELPER_PATH='/usr/local/sbin/deploy-eth-web-staging'
+readonly HELPER_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly COMPOSE_PATH='/etc/eth-web/staging/web.compose.yaml'
 readonly PROJECT_NAME='eth-web-staging'
 readonly STAGING_SERVICE='staging-web'

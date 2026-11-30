@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# eth-release-launcher: v1
 
 # Promote the exact artifacts currently healthy in CMS staging to CMS production.
 # The main commit is read from stdin. Its full source tree must match the running
@@ -17,7 +18,7 @@ unset BASH_ENV CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME DOCKER_CONTEXT DOCKER_HO
 readonly REPO_DIR='/opt/eth-web'
 readonly REPO_URL='git@github.com:ETH-APPS/eth-web.git'
 readonly RELEASE_ROOT='/var/lib/eth-cms-deploy/production/releases'
-readonly HELPER_PATH='/usr/local/sbin/deploy-eth-cms-production'
+readonly HELPER_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly COMPOSE_FILE_PATH='/etc/eth-cms/production/cms.compose.yaml'
 readonly POSTGRES_ENV_PATH='/etc/eth-cms/production/postgres.env'
 readonly API_ENV_PATH='/etc/eth-cms/production/api.env'

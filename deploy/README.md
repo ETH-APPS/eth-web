@@ -6,6 +6,12 @@ utama status layanan dan alur rilis. Peta dokumentasi ada di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md), dan detail CMS production
 di [cms-production.md](cms-production.md).
 
+**Alur rilis baru sudah diimplementasikan; bootstrap VM belum dijalankan.**
+Gunakan [alur rilis terpadu dan migrasi launcher](release-flow.md) untuk rilis
+berikutnya. Setelah pemasangan launcher satu kali, helper dan Compose diambil
+otomatis dari exact SHA rilis sebelum deployment. Pemasangan helper manual per
+rilis pada catatan pemulihan di bawah adalah prosedur legacy.
+
 ## Checkpoint integrasi artikel — 30 November 2026
 
 Output operator mengonfirmasi web production `4c78e83903cc`, web staging
@@ -33,11 +39,9 @@ melalui gateway staging merespons **200**. Backup:
 Command pemulihan production sudah disiapkan, tetapi output pelaksanaannya
 belum diberikan; pemulihan artikel production belum dinyatakan terverifikasi.
 Pertahankan secret Ducking dan origin production. Jangan memakai `compose down`.
-Promosikan patch melalui PR setelah file VM terpasang; helper staging membandingkan
-Compose dengan source, sehingga re-run SHA lama ditolak ketika file baru aktif.
-Perubahan Compose web tidak memicu build CMS staging melalui filter path saat ini;
-bila seluruh tree kandidat berbeda saat promosi CMS berikutnya, dispatch CMS
-staging pada head baru terlebih dahulu sebelum promosi production.
+Pemulihan ini memakai alur legacy dengan pemasangan Compose manual. Alur terpadu
+baru di bawah menggantikannya: setiap kandidat staging memiliki artifact CMS,
+dan Compose disinkronkan oleh launcher sebelum helper melakukan self-check.
 
 ## Pemeriksaan helper sebelum promosi berikutnya
 
@@ -51,29 +55,28 @@ setelah swap gagal, helper menjalankan rollback aplikasi existing.
 Helper production membandingkan hash konfigurasi Compose sebelum melewati deploy
 image yang sama, termasuk perubahan environment/network. Drift runtime juga
 memaksa recreate. Jalur "already deployed" tetap memeriksa endpoint artikel.
-Kedua helper harus dipasang root-owned di VM agar pemeriksaan baru aktif.
+Payload helper dijalankan dari bundle root-owned yang mengikuti SHA rilis.
 
 Urutan rilis kandidat dari `dev`:
 
-1. Backup dan pasang `deploy/deploy-web-staging.sh` ke
-   `/usr/local/sbin/deploy-eth-web-staging` dan `deploy/deploy-web.sh` ke
-   `/usr/local/sbin/deploy-eth-web`, masing-masing `root:root 0755`, dari exact
-   SHA kandidat yang sudah ditinjau. Gunakan lock deployment dan validasi
-   `bash -n`/checksum. Git push tidak memperbarui salinan root-owned tersebut.
-2. Cocokkan Compose root-owned staging/production dengan `web-staging.compose.yaml`
-   dan `web.compose.yaml` pada kandidat (`root:root 0644`). Compose staging sudah
-   terpasang dari `b035bca`; konfirmasi hasil pemulihan production sebelum rilis.
-3. Pengguna review dan merge PR `dev` → `staging`. Tunggu workflow CMS dan web
-   staging sukses; periksa login/editor CMS, scroll/fullscreen toolbar, tautan
-   artikel, serta smoke test artikel. Helper/Compose staging harus cocok source
-   merge tersebut. Jalankan CMS staging dahulu bila contract API ikut berubah.
-4. Setelah staging diterima, pengguna review dan merge PR `staging` → `main`.
-   Tunggu kedua workflow production dan verifikasi HTTPS publik, bukan hanya
-   health. Promosi source tidak menyalin akun, permission, atau konten database.
+1. **Sekali saat migrasi:** jalankan installer launcher dari exact SHA yang
+   ditinjau sesuai [runbook bootstrap](release-flow.md#bootstrap-satu-kali-oleh-operator).
+   Installer mem-backup dan memasang launcher pada empat entry point sudo existing,
+   tanpa menjalankan deployment aplikasi.
+2. Pengguna review dan merge PR `dev` → `staging`. Workflow **Release staging to
+   VM** membangun CMS/API, kemudian web, pada SHA yang sama. Launcher otomatis
+   memvalidasi dan menyinkronkan payload/Compose dari SHA tersebut.
+3. Setelah workflow dan penerimaan staging lulus, pengguna review dan merge PR
+   `staging` → `main`. Workflow **Release production to VM** mempromosikan
+   artifact CMS/API teruji, kemudian merilis web pada SHA pemicu production.
+4. Verifikasi HTTPS publik, login/editor CMS, scroll/fullscreen toolbar, dan
+   artikel. Promosi source tidak menyalin akun atau konten database.
 
-Pengujian helper: `bash deploy/tests/test-web-staging.sh` dan
-`bash deploy/tests/test-web-production.sh`. Keduanya menggunakan sandbox Linux
-tanpa network atau Docker socket host; tidak menjalankan operasi VM.
+Workflow per environment berbagi antrean VM dan tidak lagi menggunakan filter
+path yang dapat melewatkan artifact CMS untuk source tree terbaru. Tidak ada
+job web terpisah yang berjalan mendahului CMS. Pengujian launcher dan helper ada
+di [runbook verifikasi](release-flow.md#verifikasi-lokal), menggunakan sandbox
+Linux tanpa network atau Docker socket host.
 
 ## Baseline layanan sebelum integrasi artikel
 
@@ -111,13 +114,11 @@ Branch `prod` dan branch tugas lama bukan jalur kerja atau rilis aktif.
 
 | Workflow | Pemicu | Helper VM |
 | --- | --- | --- |
-| [Web staging](../.github/workflows/deploy-web-staging.yml) | Push `staging` sesuai filter path, atau manual | `/usr/local/sbin/deploy-eth-web-staging` |
-| [CMS staging](../.github/workflows/deploy-cms-staging.yml) | Push `staging` sesuai filter path, atau manual | `/usr/local/sbin/deploy-eth-cms-staging` |
-| [Web production](../.github/workflows/deploy-web.yml) | Setiap push `main`, atau manual | `/usr/local/sbin/deploy-eth-web` |
-| [CMS production](../.github/workflows/deploy-cms-production.yml) | Push `main` sesuai filter path, atau manual | `/usr/local/sbin/deploy-eth-cms-production` |
+| [Release staging](../.github/workflows/deploy-web-staging.yml) | Setiap push `staging`, atau manual | Launcher CMS staging, lalu launcher web staging. |
+| [Release production](../.github/workflows/deploy-web.yml) | Setiap push `main`, atau manual | Launcher CMS production, lalu launcher web production. |
 
-Merge PR memperbarui branch tujuan dan dapat memicu workflow tersebut. Workflow
-web dan CMS production berbagi antrean `production-release`. Promosi CMS/API
+Merge PR memperbarui branch tujuan dan memicu workflow tersebut. Kedua workflow
+berbagi antrean `eth-vm-release`. Promosi CMS/API
 memerlukan artifact exact SHA yang telah diuji dan masih aktif di staging.
 
 Helper CMS/API di repository memetakan commit `main` ke exact SHA image API yang
@@ -162,19 +163,21 @@ termasuk yang stopped. Rollback image memakai service baru pada Compose baru.
 
 | Sumber repository | Lokasi atau fungsi VM |
 | --- | --- |
-| `deploy/deploy-web.sh`, `deploy/web.compose.yaml` | Helper production `/usr/local/sbin/deploy-eth-web`, Compose `/etc/eth-web/web.compose.yaml`. |
-| `deploy/deploy-web-staging.sh` | `/usr/local/sbin/deploy-eth-web-staging`, `root:root 0755`. |
+| `deploy/release-launcher.sh` | Empat entry point sudo existing; launcher stabil `root:root 0755`. |
+| `deploy/deploy-web.sh`, `deploy/web.compose.yaml` | Payload production di bundle exact SHA; Compose `/etc/eth-web/web.compose.yaml`. |
+| `deploy/deploy-web-staging.sh` | Payload staging di `/var/lib/eth-release/web-staging/<sha>/helper.sh`, `root:root 0755`. |
 | `deploy/web-staging.compose.yaml` | `/etc/eth-web/staging/web.compose.yaml`, `root:root 0644`. |
 | `deploy/github-runner-web-staging.sudoers` | `/etc/sudoers.d/github-runner-deploy-eth-web-staging`, `root:root 0440`. |
-| `deploy/deploy-cms-*.sh`, `deploy/cms.compose.yaml` | Helper CMS/API dan Compose per environment; detail ada di runbook CMS. |
+| `deploy/deploy-cms-*.sh`, `deploy/cms.compose.yaml` | Payload CMS/API di bundle exact SHA dan Compose per environment. |
 | `deploy/Caddyfile` | Baseline repository; bukan salinan lengkap konfigurasi gateway aktif. |
 | `deploy/named-tunnel.compose.yaml` | Cloudflare Named Tunnel project `eth-web-named-tunnel`. |
 | `deploy/tests/` | Pengujian helper deployment dan backup. |
 
-Helper/Compose root-owned tidak otomatis diperbarui oleh Git push. Jika file
-operasional berubah, siapkan source exact SHA, backup salinan staging/production
-yang terkait, pasang file yang sesuai, lalu validasi sebelum promosi branch.
-Helper staging dan CMS membandingkan file terpasang dengan source exact SHA.
+Sesudah bootstrap, launcher mengambil payload helper dan Compose dari exact SHA
+pemicu, memvalidasinya, menyimpan bundle root-owned, lalu menyinkronkan Compose
+sebelum deployment. Self-check source tetap aktif pada payload. Launcher sendiri,
+env/secret, Caddy/tunnel, dan sudoers merupakan maintenance infrastruktur yang
+terpisah dari allowlist sinkronisasi rutin.
 
 Caddyfile aktif berada di `/opt/eth-web/deploy/Caddyfile` dan dipasang melalui
 bind mount. Checkout VM memiliki modifikasi route aktif serta file backup Caddy;

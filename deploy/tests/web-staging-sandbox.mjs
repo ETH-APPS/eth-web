@@ -8,7 +8,9 @@ const scenario = process.env.SCENARIO
 const sha = 'a'.repeat(40)
 const tag = sha.slice(0, 12)
 const oldTag = 'b'.repeat(12)
-const helperPath = '/usr/local/sbin/deploy-eth-web-staging'
+const helperPath = scenario === 'managed_payload'
+  ? `/var/lib/eth-release/web-staging/${sha}/helper.sh`
+  : '/usr/local/sbin/deploy-eth-web-staging'
 const composePath = '/etc/eth-web/staging/web.compose.yaml'
 const containers = {
   production: { project: 'eth-web', service: 'web', running: true, healthy: true },
@@ -33,6 +35,7 @@ fs.writeFileSync('/test/state.json', JSON.stringify(initial))
 let helper = fs.readFileSync('/work/deploy/deploy-web-staging.sh', 'utf8')
 helper = helper.replace("export PATH='/usr/local/sbin:", "export PATH='/test/bin:/usr/local/sbin:")
   .replace("PATH='/usr/bin:/bin'", "PATH='/test/bin:/usr/local/bin:/usr/bin:/bin'")
+fs.mkdirSync(helperPath.slice(0, helperPath.lastIndexOf('/')), { recursive: true })
 fs.writeFileSync(helperPath, helper, { mode: 0o755 })
 fs.mkdirSync('/etc/eth-web/staging', { recursive: true })
 fs.copyFileSync('/work/deploy/web-staging.compose.yaml', composePath)
@@ -145,7 +148,7 @@ const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
 for (const id of ['production', 'gateway', 'tunnel', 'cms', 'api', 'postgres', 'legacy']) {
   assert.deepEqual(final.containers[id], initial.containers[id], `${id} changed`)
 }
-if (['bootstrap', 'upgrade'].includes(scenario)) {
+if (['bootstrap', 'upgrade', 'managed_payload'].includes(scenario)) {
   assert.equal(result.status, 0, output)
   assert.equal(final.containers.current.image, `eth-web-staging:${tag}`)
   assert(!final.containers.current.aliases.includes('web'))

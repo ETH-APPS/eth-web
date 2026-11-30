@@ -1,4 +1,4 @@
-name: Deploy web to VM
+name: Release production to VM
 
 on:
   push:
@@ -9,22 +9,25 @@ on:
 permissions: {}
 
 concurrency:
-  group: production-release
+  group: eth-vm-release
   cancel-in-progress: false
   queue: max
 
 jobs:
   deploy:
-    name: Deploy web
+    name: Promote CMS/API then release web
     if: github.repository == 'ETH-APPS/eth-web' && github.ref == 'refs/heads/main'
     runs-on:
       - self-hosted
       - Linux
       - X64
       - eth-web-production
-    timeout-minutes: 30
+    timeout-minutes: 90
 
     steps:
-      - name: Deploy current origin/main
+      - name: Promote tested CMS/API artifacts for the triggering revision
         shell: bash
-        run: sudo -n /usr/local/sbin/deploy-eth-web
+        run: printf '%s\n' "$GITHUB_SHA" | sudo -n /usr/local/sbin/deploy-eth-cms-production
+      - name: Release web for the same production revision
+        shell: bash
+        run: printf '%s\n' "$GITHUB_SHA" | sudo -n /usr/local/sbin/deploy-eth-web

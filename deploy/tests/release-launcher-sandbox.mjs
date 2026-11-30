@@ -1,0 +1,161 @@
+// Real root launcher/installer in disposable Linux; only Git and Docker are
+// substituted. No network, host socket, production files, or secrets are used.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { spawnSync } from 'node:child_process'
+
+const scenario = process.env.SCENARIO
+const sha = 'a'.repeat(40)
+const nextSha = 'b'.repeat(40)
+const secret = 'sandbox-private-runtime-secret'
+const bootstrap = scenario.startsWith('bootstrap_')
+const production = scenario.includes('production')
+const cms = scenario.includes('cms')
+const scope = production ? 'production' : 'staging'
+const branch = production ? 'main' : 'staging'
+const entry = cms ? `deploy-eth-cms-${scope}` : production ? 'deploy-eth-web' : 'deploy-eth-web-staging'
+const sourceHelper = cms ? `deploy-cms-${scope}.sh` : production ? 'deploy-web.sh' : 'deploy-web-staging.sh'
+const sourceCompose = cms ? 'cms.compose.yaml' : production ? 'web.compose.yaml' : 'web-staging.compose.yaml'
+const destination = cms ? `/etc/eth-cms/${scope}/cms.compose.yaml` : production ? '/etc/eth-web/web.compose.yaml' : '/etc/eth-web/staging/web.compose.yaml'
+const entries = ['deploy-eth-cms-staging', 'deploy-eth-web-staging', 'deploy-eth-cms-production', 'deploy-eth-web']
+const oldHelper = '#!/bin/bash\necho previous-helper\n'
+const state = { scenario, sha, branch, sourceHelper, sourceCompose, head: sha, calls: [], installCount: 0 }
+fs.mkdirSync('/test/bin', { recursive: true })
+fs.writeFileSync('/test/state.json', JSON.stringify(state))
+assert.equal(spawnSync('/usr/sbin/useradd', ['--create-home', '--user-group', 'ethapps']).status, 0)
+fs.mkdirSync('/opt/eth-web/.git', { recursive: true })
+fs.mkdirSync('/home/ethapps/.ssh', { recursive: true })
+for (const name of ['known_hosts', 'eth-web-deploy']) fs.writeFileSync('/home/ethapps/.ssh/' + name, 'fake')
+const initialConfigs = {}
+for (const environment of ['staging', 'production']) {
+  fs.mkdirSync(`/etc/eth-cms/${environment}`, { recursive: true })
+  for (const name of ['postgres', 'api', 'cms']) fs.writeFileSync(`/etc/eth-cms/${environment}/${name}.env`, '# fake\n', { mode: 0o600 })
+  initialConfigs[`/etc/eth-cms/${environment}/cms.compose.yaml`] = `# previous ${environment} CMS\n`
+}
+fs.mkdirSync('/etc/eth-web/staging', { recursive: true })
+initialConfigs['/etc/eth-web/web.compose.yaml'] = '# previous production web\n'
+initialConfigs['/etc/eth-web/staging/web.compose.yaml'] = '# previous staging web\n'
+for (const [file, content] of Object.entries(initialConfigs)) fs.writeFileSync(file, content, { mode: 0o644 })
+fs.writeFileSync('/etc/eth-web/site-url', 'https://ethcargoindo.com\n', { mode: 0o644 })
+fs.writeFileSync('/etc/eth-web/ducking-signing-secret', secret + '\n', { mode: 0o600 })
+
+let launcher = fs.readFileSync('/work/deploy/release-launcher.sh', 'utf8')
+launcher = launcher.replace("export PATH='/usr/local/sbin:", "export PATH='/test/bin:/usr/local/sbin:")
+  .replace('PATH=/usr/bin:/bin', 'PATH=/test/bin:/usr/local/bin:/usr/bin:/bin')
+fs.writeFileSync('/test/launcher.sh', launcher)
+for (const name of entries) fs.writeFileSync('/usr/local/sbin/' + name, bootstrap ? oldHelper : launcher, { mode: 0o755 })
+fs.writeFileSync('/test/bin/runuser', '#!/bin/sh\nshift 3\nexec "$@"\n', { mode: 0o755 })
+fs.writeFileSync('/test/bin/git', `#!/usr/local/bin/node
+const fs = require('node:fs');
+const state = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'));
+const args = process.argv.slice(4);
+if (args[0] === 'fetch') {
+ if (!args.at(-1).includes('refs/heads/' + state.branch + ':')) throw new Error('Wrong branch fetch');
+ process.exit(0);
+}
+if (args[0] === 'rev-parse') {
+ if (args.at(-1) !== 'refs/remotes/origin/' + state.branch + '^{commit}') throw new Error('Wrong branch resolution');
+ console.log(state.scenario === 'moved_head' ? 'c'.repeat(40) : state.head); process.exit(0);
+}
+if (args[0] === 'show') {
+ const ref = args[1];
+ if (state.scenario.startsWith('bootstrap_')) {
+  if (ref !== state.sha + ':deploy/release-launcher.sh') throw new Error('Unexpected bootstrap source');
+  process.stdout.write(fs.readFileSync('/test/launcher.sh', 'utf8')); process.exit(0);
+ }
+ if (!ref.startsWith(state.head + ':deploy/')) throw new Error('Wrong source SHA');
+ if (state.scenario === 'missing_source') process.exit(1);
+ const name = ref.split('/').at(-1);
+ if (name === state.sourceHelper) {
+  if (state.scenario === 'invalid_helper') { console.log('# eth-release-launcher: v1\\nif broken'); process.exit(0); }
+  if (state.scenario === 'old_protocol') { console.log('#!/bin/bash\\nexit 0'); process.exit(0); }
+  console.log('#!/bin/bash\\n# eth-release-launcher: v1\\nset -euo pipefail\\nIFS= read -r sha\\n[[ "$sha" == "' + state.head + '" ]]\\n[[ "$(stat -c %U:%G \\"$0\\")" == root:root ]]\\nif flock -n /run/lock/eth-release-deploy.lock true; then echo "global lock was lost"; exit 1; fi\\nflock -n /run/lock/eth-web-deploy.lock true\\necho "' + state.head + '" >> /test/payload-calls\\n' + (state.scenario === 'payload_failure' ? 'exit 17' : 'exit 0'));
+  process.exit(0);
+ }
+ if (name === state.sourceCompose) { console.log('# candidate ' + state.head + '\\nservices: {}'); process.exit(0); }
+}
+throw new Error('Unexpected Git boundary: ' + args);
+`, { mode: 0o755 })
+fs.writeFileSync('/test/bin/docker', `#!/usr/local/bin/node
+const fs = require('node:fs');
+const file = '/test/state.json';
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+const args = process.argv.slice(2);
+if (args[0] !== 'compose' || args.at(-2) !== 'config' || args.at(-1) !== '--quiet') throw new Error('Unexpected Docker boundary: ' + args);
+if (args[args.indexOf('--project-name') + 1] !== '${cms ? `eth-cms-${scope}` : production ? 'eth-web' : 'eth-web-staging'}') throw new Error('Wrong Compose project');
+if (process.env.IMAGE_TAG !== state.head) throw new Error('Wrong Compose SHA');
+if ('${scope}' === 'production' && '${cms}' === 'false' && process.env.NUXT_DUCKING_SIGNING_SECRET !== '${secret}') throw new Error('Missing runtime configuration');
+state.calls.push('validate-compose'); fs.writeFileSync(file, JSON.stringify(state));
+process.exit(state.scenario === 'invalid_compose' ? 1 : 0);
+`, { mode: 0o755 })
+
+let installer = fs.readFileSync('/work/deploy/install-release-launcher.sh', 'utf8')
+installer = installer.replace("export PATH='/usr/local/sbin:", "export PATH='/test/bin:/usr/local/sbin:")
+  .replace('PATH=/usr/bin:/bin', 'PATH=/test/bin:/usr/local/bin:/usr/bin:/bin')
+fs.writeFileSync('/test/installer.sh', installer)
+if (scenario === 'bootstrap_install_failure') {
+  fs.writeFileSync('/test/bin/install', `#!/usr/local/bin/node
+const fs = require('node:fs'); const {spawnSync} = require('node:child_process');
+const file='/test/state.json'; const state=JSON.parse(fs.readFileSync(file,'utf8'));
+const args=process.argv.slice(2);
+if(args.at(-1).startsWith('/usr/local/sbin/.eth-release-install.')) {
+ state.installCount++; fs.writeFileSync(file,JSON.stringify(state)); if(state.installCount===3)process.exit(1);
+}
+const result=spawnSync('/usr/bin/install',args,{stdio:'inherit'}); process.exit(result.status??1);
+`, { mode: 0o755 })
+}
+if (scenario === 'unsafe_compose') {
+  fs.unlinkSync(destination); fs.symlinkSync('/test/other-file', destination)
+}
+if (scenario === 'bootstrap_unsafe_entry') fs.chmodSync('/usr/local/sbin/deploy-eth-web', 0o777)
+if (scenario === 'tampered_bundle' || scenario === 'unsafe_bundle') {
+  const root = `/var/lib/eth-release/web-staging`
+  fs.mkdirSync(root, { recursive: true })
+  if (scenario === 'unsafe_bundle') fs.symlinkSync('/test', `${root}/${sha}`)
+  else {
+    fs.mkdirSync(`${root}/${sha}`)
+    fs.writeFileSync(`${root}/${sha}/helper.sh`, '# tampered\n', { mode: 0o755 })
+    fs.writeFileSync(`${root}/${sha}/compose.yaml`, '# tampered\n', { mode: 0o644 })
+  }
+}
+const invoke = () => {
+  const lock = scenario === 'lock_busy' || scenario === 'bootstrap_lock_busy'
+  const script = bootstrap ? '/test/installer.sh' : '/usr/local/sbin/' + entry
+  return spawnSync(lock ? '/usr/bin/flock' : '/bin/bash',
+    [...(lock ? ['--exclusive', '/run/lock/eth-release-deploy.lock', '/bin/bash'] : []), script,
+      ...(bootstrap ? [sha] : scenario === 'arguments' ? ['unexpected'] : [])],
+    { input: scenario === 'invalid_sha' ? 'main\n' : scenario === 'extra_input' ? sha + '\nextra\n' : (JSON.parse(fs.readFileSync('/test/state.json', 'utf8')).head + '\n'), encoding: 'utf8', timeout: 30_000 })
+}
+const outputs = []
+let result = invoke()
+outputs.push(result.stdout + result.stderr)
+if (scenario === 'second_release' || scenario === 'rerun') {
+  assert.equal(result.status, 0, outputs.join('\n'))
+  const current = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
+  if (scenario === 'second_release') current.head = nextSha
+  fs.writeFileSync('/test/state.json', JSON.stringify(current))
+  result = invoke(); outputs.push(result.stdout + result.stderr)
+}
+const output = outputs.join('\n')
+assert(!output.includes(secret), 'runtime secret leaked to output')
+const success = ['staging_web', 'production_web', 'staging_cms', 'production_cms', 'second_release', 'rerun', 'bootstrap_success'].includes(scenario)
+assert.equal(result.status === 0, success, output)
+if (bootstrap) {
+  for (const name of entries) assert.equal(fs.readFileSync('/usr/local/sbin/' + name, 'utf8'), success ? launcher : oldHelper)
+  assert(!fs.existsSync('/test/payload-calls'), 'bootstrap deployed an application')
+  for (const [file, content] of Object.entries(initialConfigs)) assert.equal(fs.readFileSync(file, 'utf8'), content)
+} else {
+  for (const name of entries) assert.equal(fs.readFileSync('/usr/local/sbin/' + name, 'utf8'), launcher, 'launcher was overwritten')
+  for (const [file, content] of Object.entries(initialConfigs)) {
+    if (file === destination && (success || scenario === 'payload_failure')) {
+      assert(fs.readFileSync(file, 'utf8').includes(scenario === 'second_release' ? nextSha : sha))
+      assert.equal(fs.statSync(file).mode & 0o777, 0o644)
+    } else if (scenario !== 'unsafe_compose' || file !== destination) assert.equal(fs.readFileSync(file, 'utf8'), content)
+  }
+  const calls = fs.existsSync('/test/payload-calls') ? fs.readFileSync('/test/payload-calls', 'utf8').trim().split('\n') : []
+  assert.equal(calls.length, scenario === 'second_release' || scenario === 'rerun' ? 2 : success || scenario === 'payload_failure' ? 1 : 0, output)
+  const marker = `/var/lib/eth-release/${cms ? 'cms' : 'web'}-${scope}/last-successful-sha`
+  assert.equal(fs.existsSync(marker), success)
+  if (success) assert.equal(fs.readFileSync(marker, 'utf8').trim(), scenario === 'second_release' ? nextSha : sha)
+}
+console.log('PASS launcher ' + scenario)
