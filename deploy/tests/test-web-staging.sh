@@ -6,7 +6,7 @@ for scenario in bootstrap upgrade legacy_running legacy_stopped moved_revision \
   wrong_helper wrong_compose build_failure bootstrap_failure rollback \
   unsafe_alias missing_route missing_article_network article_homepage_failure \
   article_page_failure missing_api_url wrong_api_network cross_environment_network \
-  article_rollback article_redirect network_inspect_failure; do
+  article_rollback article_redirect network_inspect_failure managed_payload; do
   docker run --rm --network none \
     --mount "type=bind,src=${REPO_ROOT},dst=/work,readonly" \
     --env "SCENARIO=${scenario}" \

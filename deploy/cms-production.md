@@ -9,6 +9,12 @@ HTTP 200, dan manifest/backup release tercatat. Backup terpisah
 browser, sesi, serta upload/create/read konten production masih perlu dicatat.
 Lihat [ringkasan deployment](README.md) sebelum menjalankan prosedur VM.
 
+**Rilis berikutnya:** ikuti [alur rilis terpadu](release-flow.md). Sesudah
+bootstrap launcher, payload helper/Compose disinkronkan otomatis dari exact SHA
+rilis dan CMS dijalankan sebelum web. Pemasangan helper langsung ke entry point
+pada bagian riwayat di bawah adalah prosedur legacy, bukan prosedur setelah
+bootstrap launcher.
+
 ## Aktivasi perbaikan promosi merge PR
 
 **Aktivasi terverifikasi operator, 30 November 2026:** helper baru memiliki
@@ -116,7 +122,7 @@ melalui `prod` tidak mengganti web, gateway, tunnel, atau database staging. Jang
 
 [`deploy-cms-production.sh`](deploy-cms-production.sh) menerima satu exact commit
 SHA melalui stdin dan menolak argumen. Workflow
-[`deploy-cms-production.yml`](../.github/workflows/deploy-cms-production.yml)
+[`Release production to VM`](../.github/workflows/deploy-web.yml)
 hanya menerima branch `prod`; runner hanya diberi akses sudo ke helper root-owned.
 
 1. Memeriksa mode/owner helper, Compose, dan env production serta konfigurasi

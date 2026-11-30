@@ -5,6 +5,10 @@
 Status seluruh layanan dan SHA runtime ada di
 [ringkasan deployment](../deploy/README.md).
 
+Alur rilis berikutnya memakai [launcher dan workflow terpadu](../deploy/release-flow.md).
+Bootstrap launcher sekali diperlukan di VM; setelah itu payload helper dan
+Compose otomatis mengikuti exact SHA rilis.
+
 **Checkpoint integrasi artikel:** image web staging `6dac0ca92e51` tetap dipakai
 saat pemulihan 502 akibat URL API dan koneksi network yang belum dipasang.
 Compose dari `b035bca` sudah dipasang operator, menetapkan `NUXT_API_BASE_URL=http://api:3001` dan
@@ -27,8 +31,8 @@ sendiri ke kedua branch rilis tersebut.
 | Branch | Fungsi | Deployment |
 | --- | --- | --- |
 | `dev` | Pengembangan sehari-hari | Tidak ada deploy otomatis. |
-| `staging` | Pengujian kandidat rilis yang disetujui | Web dan CMS/API staging sesuai filter workflow. |
-| `main` | Sumber rilis production | Web pada setiap push; CMS/API sesuai filter workflow. |
+| `staging` | Pengujian kandidat rilis yang disetujui | Satu workflow: CMS/API dahulu, kemudian web, setiap push. |
+| `main` | Sumber rilis production | Satu workflow: promosi CMS/API dahulu, kemudian web, setiap push. |
 
 Bandingkan isi file untuk memastikan branch memakai kode yang sama. Merge PR
 bisa menghasilkan SHA berbeda tanpa perbedaan source tree. Environment tetap
@@ -44,7 +48,8 @@ memetakan source ke artifact yang sedang healthy di staging. SHA artifact wajib
 ada di riwayat kedua branch dan seluruh source tree harus identik dengan `main`.
 Image/tag tetap milik SHA staging; manifest mencatat SHA production dan artifact
 secara terpisah. Bila source berbeda, deploy dan uji kandidat yang cocok di
-staging dahulu, termasuk dispatch staging bila filter path melewati perubahannya.
+staging dahulu. Workflow terpadu membangun kandidat CMS setiap push, termasuk
+perubahan yang hanya menyentuh web/dokumentasi.
 Aktivasi helper promosi CMS production sudah diverifikasi operator; push tidak
 memasang pembaruan helper berikutnya secara otomatis.
 Ikuti [runbook aktivasi](../deploy/cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
@@ -76,14 +81,16 @@ resource production tidak diubah dalam pemulihan ini.
 
 | File | Lokasi VM | Owner/mode |
 | --- | --- | --- |
-| `deploy/deploy-web-staging.sh` | `/usr/local/sbin/deploy-eth-web-staging` | `root:root 0755` |
+| `deploy/release-launcher.sh` | `/usr/local/sbin/deploy-eth-web-staging` | `root:root 0755` |
+| `deploy/deploy-web-staging.sh` | `/var/lib/eth-release/web-staging/<sha>/helper.sh` | `root:root 0755` |
 | `deploy/web-staging.compose.yaml` | `/etc/eth-web/staging/web.compose.yaml` | `root:root 0644` |
 | `deploy/github-runner-web-staging.sudoers` | `/etc/sudoers.d/github-runner-deploy-eth-web-staging` | `root:root 0440` |
 
-Helper menerima exact SHA melalui stdin, memeriksa head `staging`, membuat
-worktree bersih, dan membandingkan helper/Compose terpasang dengan source.
-Perubahan kedua file itu harus dipasang dan divalidasi di VM sebelum PR yang
-memakainya digabungkan ke `staging`. Push tidak mengganti salinan root-owned.
+Launcher menerima exact SHA melalui stdin, memeriksa head `staging`, mengambil
+payload dan Compose dari SHA itu, lalu memvalidasi/sinkronisasi sebelum eksekusi.
+Helper payload membuat worktree bersih dan membandingkan dirinya/Compose dengan
+source exact SHA. Sesudah bootstrap, perubahan rutin kedua file tersebut ikut
+rilis tanpa pemasangan manual; launcher stabil tetap menjadi file infrastruktur.
 
 Deploy memakai service `staging-web` di seluruh jalur, termasuk rollback dan
 cleanup bootstrap gagal. Container legacy running maupun stopped ditolak.
@@ -94,7 +101,7 @@ menghidupkan kembali service `web` atau memasang Compose lama.
 Helper di repository kini memeriksa URL/network API runtime dan menolak koneksi
 ke API production. Sebelum dianggap sukses, `/api/article-homepage` dan `/artikel`
 harus merespons HTTP 200 melalui gateway dengan Host staging. Pemeriksaan ini
-baru aktif setelah helper root-owned terbaru dipasang di VM. Kegagalan setelah
+baru aktif setelah launcher di-bootstrap dan rilis compatible dijalankan. Kegagalan setelah
 swap memicu rollback/cleanup existing, meskipun container berstatus healthy.
 
 ## Verifikasi pemulihan

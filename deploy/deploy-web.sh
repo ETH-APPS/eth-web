@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# eth-release-launcher: v1
 
 # ==============================================================================
 # deploy-web
@@ -60,6 +61,10 @@ fail() {
 # --- Basic sanity checks ------------------------------------------------------
 [[ "$EUID" -eq 0 ]] || fail 'this helper must run as root'
 [[ $# -eq 0 ]] || fail 'this helper does not accept arguments'
+IFS= read -r REQUESTED_SHA || fail 'expected commit SHA on stdin'
+[[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid commit SHA'
+if IFS= read -r _; then fail 'expected exactly one input line'; fi
+readonly REQUESTED_SHA
 [[ -d "$REPO_DIR/.git" ]] || fail "repository not found at ${REPO_DIR}"
 [[ -f "$COMPOSE_FILE" && ! -L "$COMPOSE_FILE" ]] || fail "fixed Compose file is missing or unsafe: ${COMPOSE_FILE}"
 
@@ -261,6 +266,7 @@ git_as_ethapps "$REPO_DIR" fetch --force --no-tags \
 TARGET_SHA="$(git_as_ethapps "$REPO_DIR" rev-parse --verify 'refs/remotes/origin/main^{commit}')"
 readonly TARGET_SHA
 [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'origin/main did not resolve to a 40-character commit SHA'
+[[ "$TARGET_SHA" == "$REQUESTED_SHA" ]] || fail 'origin/main moved; dispatch the current release revision'
 TARGET_TAG="$(git_as_ethapps "$REPO_DIR" rev-parse --short=12 "$TARGET_SHA")"
 readonly TARGET_TAG
 [[ "$TARGET_TAG" =~ ^[0-9a-f]{12,40}$ ]] || fail 'Git did not produce a safe unique image tag'

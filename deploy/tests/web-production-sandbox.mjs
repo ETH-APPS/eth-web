@@ -44,7 +44,7 @@ const fs = require('node:fs');
 const state = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'));
 const args = process.argv.slice(4);
 if (args[0] === 'fetch' || args[0] === 'status') process.exit(0);
-if (args[0] === 'rev-parse') { console.log(args.includes('--short=12') ? state.tag : state.sha); process.exit(0); }
+if (args[0] === 'rev-parse') { console.log(args.includes('--short=12') ? state.tag : state.scenario === 'moved_revision' ? 'c'.repeat(40) : state.sha); process.exit(0); }
 if (args[0] === 'worktree') {
   const dir = args.at(-2);
   fs.mkdirSync(dir + '/deploy', { recursive: true });
@@ -119,7 +119,7 @@ const fail = state.containers.web.image.endsWith(state.tag) && ((path === '/api/
 process.exit(fail ? 22 : 0);
 `, { mode: 0o755 })
 
-const result = spawnSync('/bin/bash', [helperPath], { encoding: 'utf8', timeout: 30_000 })
+const result = spawnSync('/bin/bash', [helperPath], { input: sha + '\n', encoding: 'utf8', timeout: 30_000 })
 const output = result.stdout + result.stderr
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
 assert(!output.includes(secret), 'secret leaked to output')
@@ -135,7 +135,7 @@ if (success) {
   assert.deepEqual(final.mutations, scenario === 'already_deployed' ? [] : ['up-' + tag])
 } else {
   assert.notEqual(result.status, 0, output)
-  if (['same_articles_fail', 'missing_article_network'].includes(scenario)) {
+  if (['same_articles_fail', 'missing_article_network', 'moved_revision'].includes(scenario)) {
     assert.deepEqual(final.mutations, [])
     assert.deepEqual(final.containers.web, initial.containers.web)
   } else {
