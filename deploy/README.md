@@ -1,7 +1,7 @@
 # Deployment ETH Cargo
 
-**Status per 30 November 2026 (WIB).** Ringkasan ini berdasarkan output VM dan
-GitHub Actions yang dikirim operator; cek kondisi live lagi sebelum tindakan VM.
+**Status per 30 November 2026 (WIB).** Ringkasan ini berdasarkan output VM dari
+operator, pemeriksaan HTTPS, dan status GitHub Actions; cek live sebelum tindakan VM.
 Peta semua dokumentasi ada di [docs/README.md](../docs/README.md). Detail CMS
 production ada di [runbook](cms-production.md); checklist web staging ada di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md).
@@ -10,19 +10,22 @@ production ada di [runbook](cms-production.md); checklist web staging ada di
 
 | Layanan | Sumber rilis | Kondisi terakhir yang dilaporkan |
 | --- | --- | --- |
-| Web production: `ethcargoindo.com`, `www` | `main` | Image `eth-web-web:642a60067b1f`, healthy; health, artikel, dan sitemap HTTP 200. Canonical artikel production kembali benar setelah mitigasi di bawah. |
-| CMS/API production: `cms.ethcargoindo.com` | `main` | API/CMS image `642a60067b1f`, PostgreSQL healthy; health dan login HTTP 200. Akun penulis dengan `CMS_ACCESS` sudah diprovisi. |
-| CMS/API staging: `cms-staging.ethcargoindo.com` | `staging` | API/CMS image `642a60067b1f`, PostgreSQL healthy; health HTTP 200. |
-| Web staging: `staging.ethcargoindo.com` | `staging` | Container image `642a60067b1f` pernah healthy, tetapi **diputus dari network gateway** untuk melindungi production. Anggap hostname staging belum siap sampai alias diperbaiki dan diuji. |
+| Web production: `ethcargoindo.com`, `www` | `main` | Image `eth-web-web:642a60067b1f`, healthy; health `status=ok`, artikel SSR dan sitemap benar. Canonical production tetap memakai `https://ethcargoindo.com`. |
+| CMS/API production: `cms.ethcargoindo.com` | `main` | API/CMS image `642a60067b1f`, PostgreSQL healthy; health CMS dan readiness API/database lulus. Akun penulis dengan `CMS_ACCESS` sudah diprovisi pada rilis sebelumnya. |
+| CMS/API staging: `cms-staging.ethcargoindo.com` | `staging` | API/CMS image `642a60067b1f`, PostgreSQL healthy; health CMS dan readiness API/database lulus. Tidak dirilis ulang untuk perbaikan alias web. |
+| Web staging: `staging.ethcargoindo.com` | `staging` | **Pulih.** Image `eth-web-staging:cf98975b8b30`, healthy; service `staging-web`, alias gateway `web-staging`, tanpa alias `web`. HTTPS, SSR artikel, sitemap, canonical staging, dan `noindex` lulus. |
 
-Exact SHA rilis yang dilaporkan pada `main` dan `staging`:
-`642a60067b1f02569a1f9f784e81b202acea4f07`. Branch `dev` dipakai untuk
-pengembangan; `prod` adalah branch rilis lama dan **bukan** sumber deployment
-production sekarang. Commit dokumentasi di `dev` tidak otomatis memperbarui VM.
+Exact SHA web production serta CMS/API kedua environment tetap
+`642a60067b1f02569a1f9f784e81b202acea4f07`. Web staging sekarang berjalan dari
+`cf98975b8b3082be2caf6a175d624b6dedf7794d`. Perbaikan dan catatan verifikasi
+disinkronkan ke `dev` dan `staging`; commit dokumentasi sesudah SHA rilis tidak
+memicu deploy. Branch `main` tidak dipush atau dirilis ulang untuk perbaikan ini.
+Branch `dev` dipakai untuk pengembangan; `prod` adalah branch rilis lama dan
+**bukan** sumber deployment production sekarang.
 
-### Pemulihan alias web staging — menunggu eksekusi VM
+### Pemulihan alias web staging — selesai
 
-Compose web staging memakai nama service `web` dan alias eksplisit `web-staging`.
+Compose web staging lama memakai service `web` dan alias eksplisit `web-staging`.
 Docker juga memberi alias service `web` pada network `eth-web_default`. Web
 production memiliki alias `web` pada network yang sama, sementara Caddy
 production memakai `reverse_proxy web:3000`. Setelah keduanya berjalan,
@@ -32,7 +35,7 @@ Operator memutus `eth-web-staging-web-1` dari network tersebut; canonical
 production kemudian kembali ke `https://ethcargoindo.com/artikel/airwaybill-adalah`.
 
 **Jangan sambungkan kembali container staging lama** atau deploy ulang Compose
-staging yang masih memakai service `web`. Kandidat perbaikan pada branch
+staging yang masih memakai service `web`. Perbaikan pada branch
 `fix/web-staging-alias` memakai service `staging-web`, sehingga nama container
 standarnya `eth-web-staging-staging-web-1`. Alias eksplisit `web-staging` tetap
 dipakai route Caddy; konfigurasi gateway tidak perlu diubah. Helper menolak
@@ -42,9 +45,60 @@ Semua jalur deploy, cleanup bootstrap gagal, dan rollback memakai service baru.
 
 Draft dua file di `/private/tmp/eth-web-main-cutover` sudah direview dan dibiarkan
 utuh. Draft itu belum mencakup guard container stopped dan pemeriksaan alias
-runtime. Kandidat dibuat dari `dev` setelah remote diperiksa: `origin/main` dan
-`origin/staging` masih `642a600…`; `dev` hanya menambahkan dokumentasi `8135773`.
-**Belum ada bukti pemulihan VM untuk kandidat ini.**
+runtime. Kandidat dibuat dari `dev` setelah remote diperiksa: saat persiapan,
+`origin/main` dan `origin/staging` masih `642a600…`; `dev` hanya menambahkan
+dokumentasi `8135773`.
+
+#### Bukti pemulihan 30 November 2026
+
+- [x] Worktree VM `/home/ethapps/eth-web-staging-alias-candidate` bersih pada
+  exact SHA `cf98975b8b3082be2caf6a175d624b6dedf7794d`. Checkout `/opt/eth-web`
+  pada `main` yang tertinggal, perubahan Caddyfile aktif, dan file backup Caddy
+  tidak di-checkout/reset atau ditimpa.
+- [x] Backup helper/Compose staging dibuat di
+  `/var/backups/eth-web-staging-before-alias-fix-cf98975-<UTC>.tar`. Pasangan
+  file baru cocok byte per byte dengan kandidat, `root:root` mode `0755`/`0644`,
+  bukan symlink, `bash -n` dan Compose `config --quiet` lulus, service hanya
+  `staging-web`.
+- [x] Container lama `9bdee3035e6b` diperiksa ulang: project `eth-web-staging`,
+  service `web`, nol koneksi network. Hanya container itu dihapus di bawah lock
+  staging. Tidak ada reconnect, `compose down`, atau penghapusan network/volume.
+- [x] `staging` di-fast-forward ke SHA rilis setelah pemasangan file VM dan
+  cleanup. [Workflow web staging](https://github.com/ETH-APPS/eth-web/actions/runs/46351350470)
+  untuk exact SHA tersebut berstatus `completed/success` menurut GitHub API.
+  Filter path CMS staging tidak terpicu; `main` tetap `642a600…`.
+- [x] Container baru `51aa8cd73bd96784a29250f1dbccb954d25c7a01dfaa1d07ca37afa16c913d16`,
+  nama `eth-web-staging-staging-web-1`, healthy; image
+  `eth-web-staging:cf98975b8b30` memiliki revision exact SHA rilis. Pada
+  `eth-web_default`, alias persis `eth-web-staging-staging-web-1`, `staging-web`,
+  `web-staging`; **tidak ada `web`**. Container legacy tidak tersisa.
+
+Verifikasi HTTPS publik memakai `curl`, memeriksa isi respons selain HTTP 200:
+
+| Pemeriksaan | Hasil setelah pemulihan |
+| --- | --- |
+| Staging `/api/health`, `/`, `/artikel/airwaybill-adalah`, `/sitemap.xml` | Semua 200 dan membawa `X-Robots-Tag: noindex, nofollow`; health JSON `status=ok`. |
+| SSR artikel staging dan production | Judul “Apa Itu Airway Bill? Berikut Pengertian, Jenis, dan Fungsinya dalam Logistik” ada di HTML server. |
+| Canonical Home dan artikel staging | `https://staging.ethcargoindo.com/` dan `https://staging.ethcargoindo.com/artikel/airwaybill-adalah`. |
+| Canonical Home dan artikel production | `https://ethcargoindo.com/` dan `https://ethcargoindo.com/artikel/airwaybill-adalah`. |
+| Sitemap staging dan production | Masing-masing 26 URL, semua memakai origin environment sendiri, termasuk artikel `airwaybill-adalah`. |
+| Web production `/api/health`, `/`, artikel, sitemap | Semua 200; health JSON `status=ok`; tidak ada header `noindex`. |
+| `www` `/api/health` | Redirect ke apex, hasil akhir 200 dengan `status=ok`. |
+| CMS staging dan production `/api/health` | Keduanya 200, `status=ok`, header `noindex, nofollow`. |
+| API staging dan production `http://127.0.0.1:3001/health` dari container masing-masing | Keduanya 200 dengan `data.status=ok`; readiness menjalankan `SELECT 1` ke database. |
+
+Inspect sesudah deploy membuktikan ID container berikut sama dengan baseline;
+semua healthy kecuali tunnel yang running dan memang tidak memiliki healthcheck:
+
+| Container | ID (12 karakter awal), sebelum = sesudah |
+| --- | --- |
+| Web production | `9a650721be89` |
+| Gateway | `48533a3c1ac3` |
+| Named tunnel | `cefe35bd7bc6` |
+| CMS / API / PostgreSQL production | `c295888fd9a8` / `1aa035f1893f` / `e3f9f3a48985` |
+| CMS / API / PostgreSQL staging | `27650983207b` / `c19b8d5b3220` / `1d89385f4570` |
+
+#### Urutan pemasangan yang dipakai
 
 Urutan pemasangan wajib, dengan satu command VM per giliran dan pemeriksaan
 output sebelum langkah berikutnya:
@@ -86,14 +140,14 @@ legacy running/stopped, head bergeser, helper/Compose tidak cocok, build gagal,
 bootstrap gagal, rollback, alias `web`, dan alias route hilang). Uji Compose
 nyata pada network lokal terisolasi menghasilkan container healthy dengan alias
 nama container, `staging-web`, dan `web-staging`, tanpa `web`. Uji lokal ini
-belum membuktikan state alias atau kesehatan VM.
+terpisah dari bukti alias dan kesehatan VM yang dicatat di atas.
 
 ## Jalur request dan rilis
 
 ```text
 Browser → Cloudflare Named Tunnel → Caddy (`eth-web-gateway-1`)
   ├─ ethcargoindo.com / www       → web production
-  ├─ staging.ethcargoindo.com     → web staging (sementara terisolasi)
+  ├─ staging.ethcargoindo.com     → web staging (`web-staging:3000`)
   ├─ cms.ethcargoindo.com        → CMS production → API + PostgreSQL production
   └─ cms-staging.ethcargoindo.com → CMS staging → API + PostgreSQL staging
 ```
@@ -105,7 +159,7 @@ dengan prefix `articles/staging` dan `articles/production`.
 
 | Workflow | Trigger branch | Helper VM | Catatan |
 | --- | --- | --- | --- |
-| [Web staging](../.github/workflows/deploy-web-staging.yml) | `staging` (path filter atau manual) | `/usr/local/sbin/deploy-eth-web-staging` | Tahan sampai tabrakan alias diperbaiki. |
+| [Web staging](../.github/workflows/deploy-web-staging.yml) | `staging` (path filter atau manual) | `/usr/local/sbin/deploy-eth-web-staging` | Aktif; service `staging-web`, alias route `web-staging`. |
 | [CMS staging](../.github/workflows/deploy-cms-staging.yml) | `staging` (path filter atau manual) | `/usr/local/sbin/deploy-eth-cms-staging` | Menyiapkan artifact API/CMS kandidat. |
 | [Web production](../.github/workflows/deploy-web.yml) | `main` (setiap push atau manual) | `/usr/local/sbin/deploy-eth-web` | Berbagi antrean `production-release` dengan CMS. |
 | [CMS production](../.github/workflows/deploy-cms-production.yml) | `main` (path filter atau manual) | `/usr/local/sbin/deploy-eth-cms-production` | Mempromosikan artifact staging, backup sebelum migration. |
@@ -121,7 +175,7 @@ di VM; helper memeriksa kecocokan source saat deploy.
 | Repository | Dipakai untuk |
 | --- | --- |
 | `deploy/deploy-web.sh`, `deploy/web.compose.yaml` | Rilis website production. |
-| `deploy/deploy-web-staging.sh`, `deploy/web-staging.compose.yaml` | Rilis website staging; saat ini perlu perbaikan alias. |
+| `deploy/deploy-web-staging.sh`, `deploy/web-staging.compose.yaml` | Rilis website staging dengan service `staging-web` dan pemeriksaan alias gateway. |
 | `deploy/deploy-cms-staging.sh`, `deploy/deploy-cms-production.sh`, `deploy/cms.compose.yaml` | Rilis CMS/API/PostgreSQL per environment. |
 | `deploy/Caddyfile` | Baseline route web dalam repo; **bukan** salinan lengkap Caddyfile aktif di VM. |
 | `deploy/named-tunnel.compose.yaml` | Cloudflare Named Tunnel. |
@@ -164,8 +218,8 @@ giliran dan validasi hasilnya sebelum langkah berikutnya.
 
 ## Prioritas perbaikan
 
-1. **P0 — Pulihkan web staging tanpa alias `web` bersama**, lalu buktikan
-   canonical production/staging benar dan health semua host berhasil. Lihat
+1. **P0 selesai — Web staging pulih tanpa alias `web` bersama**; canonical
+   production/staging benar dan health terkait lulus. Bukti ada pada
    [checklist staging](../docs/web-staging-plan.md).
 2. **P1 — Satukan sumber konfigurasi Caddy** agar route aktif CMS/web staging
    tercatat di repo dan prosedur rilis tidak menimpa perubahan VM.

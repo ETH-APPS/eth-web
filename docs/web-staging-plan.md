@@ -6,17 +6,21 @@ di [deployment CMS](cms/02-deployment-plan.md) dan [runbook CMS production](../d
 
 **Status 30 November 2026:** penyatuan sumber rilis production ke `main` dan
 rilis exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07` sudah berhasil.
-Namun web staging saat ini diputus dari network gateway karena alias Docker
-`web` bertabrakan dengan production dan sempat membuat canonical production
-menunjuk staging. Detail dan urutan perbaikan ada di
-[ringkasan deployment](../deploy/README.md). Checkbox Fase A di bawah mencatat
-bootstrap yang *pernah* lulus; bukan bukti staging masih dapat diakses saat ini.
+Web staging telah dipulihkan pada exact SHA
+`cf98975b8b3082be2caf6a175d624b6dedf7794d` setelah insiden alias Docker `web`
+yang sempat membuat canonical production menunjuk staging. Service kini
+`staging-web`, alias route tetap `web-staging`, tanpa alias `web` pada
+`eth-web_default`. Canonical kedua domain, sitemap, `noindex` staging, dan health
+web/CMS/API/database lulus. `main` dan runtime production tidak diubah.
+Detail bukti ada di [ringkasan deployment](../deploy/README.md).
+Fase A menyimpan riwayat bootstrap; checklist pemulihan di Fase B adalah status
+terbaru.
 
 ## Kondisi sekarang dan target
 
 | Aplikasi | Staging | Production sekarang | Target production |
 | --- | --- | --- | --- |
-| Website publik | `staging` → `staging.ethcargoindo.com` (sementara terisolasi) | `main` → `ethcargoindo.com` dan `www` | `main` |
+| Website publik | `staging` → `staging.ethcargoindo.com` (pulih, image `cf98975b8b30`) | `main` → `ethcargoindo.com` dan `www` | `main` |
 | CMS dan API | `staging` → `cms-staging.ethcargoindo.com` | `main` → `cms.ethcargoindo.com` | `main` |
 
 Alur rilis adalah `dev` → `staging` → `main`. Satu branch `staging`
@@ -97,20 +101,13 @@ Route Caddy dan hostname Cloudflare sudah aktif.
 
 ### Rollback bootstrap web staging
 
-Bagian ini adalah prosedur bootstrap awal, **bukan** langkah perbaikan alias
-saat ini. Jangan menyambungkan kembali container staging lama ke network
-gateway. Review konfigurasi dan state live sebelum tindakan rollback apa pun.
-
-Jika perlu membatalkan bootstrap pertama ini, periksa dulu apakah Caddyfile
-aktif masih cocok dengan `/etc/eth-web/staging/Caddyfile.candidate`. Snapshot
-`/etc/eth-web/staging/Caddyfile.before-web-staging` berisi kedua route CMS dan
-catch-all website production. Salin isinya ke
-`/opt/eth-web/deploy/Caddyfile` tanpa mengganti inode, validasi konfigurasi
-dalam `eth-web-gateway-1`, lalu reload dengan `SIGUSR1`. Jika Caddyfile telah
-berubah sejak bootstrap, hapus hanya blok web staging dari file aktif agar
-route yang lebih baru tetap terjaga. Setelah route dipulihkan, hentikan hanya
-service `web` project Compose `eth-web-staging` dengan file
-`/etc/eth-web/staging/web.compose.yaml` dan `IMAGE_TAG=7851900f69d3`.
+Rollback bootstrap awal pernah direncanakan memakai snapshot
+`/etc/eth-web/staging/Caddyfile.before-web-staging` dan service lama `web`.
+Prosedur itu **sudah tidak berlaku** setelah pemulihan alias. Jangan mengganti
+Caddyfile aktif dengan snapshot bootstrap atau menghidupkan service lama.
+Rollback image berikutnya harus memakai service `staging-web` pada Compose
+baru, seperti dijelaskan pada bagian pemulihan di bawah. Tidak ada rollback
+route atau reload gateway pada perbaikan alias ini.
 
 ## Fase B — Satukan sumber rilis production ke `main`
 
@@ -127,7 +124,7 @@ service `web` project Compose `eth-web-staging` dengan file
   konfigurasi proteksi pada handoff ini. Branch `prod` belum dihapus dan hanya
   disimpan sebagai riwayat, bukan pemicu rilis.
 
-### Pemulihan tabrakan alias sebelum staging dipakai lagi
+### Pemulihan tabrakan alias — selesai 30 November 2026
 
 - [x] Review draft di `codex/main-cutover`; kandidat branch
   `fix/web-staging-alias` mengganti service menjadi `staging-web` dan
@@ -138,22 +135,40 @@ service `web` project Compose `eth-web-staging` dengan file
   termasuk penolakan file VM yang tidak cocok exact SHA, legacy terputus,
   bootstrap gagal, rollback, alias berbahaya, dan alias route hilang. Compose
   nyata di network lokal terisolasi healthy dengan alias `staging-web` dan
-  `web-staging`, tanpa `web`. Belum ada bukti alias VM untuk kandidat ini.
-- [ ] Pasang pasangan helper/Compose root-owned dari exact SHA kandidat sebelum
-  promosi `staging`; validasi byte, owner/mode, Bash, dan Compose di VM.
-- [ ] Periksa ID/label dan network container legacy, lalu hapus hanya container
-  project `eth-web-staging` service `web` yang telah terputus. Jangan reconnect,
-  jangan memakai Compose lama, dan jangan mengubah resource production.
-- [ ] Fast-forward `staging` ke SHA kandidat setelah persiapan VM lulus; tunggu
-  workflow web staging sukses. Jangan push ke `main` untuk perbaikan ini.
-- [ ] Pastikan container staging baru tidak memiliki alias `web` pada
-  `eth-web_default`; verifikasi hostname staging, sitemap, `noindex`, dan
-  canonical staging. Ulangi verifikasi canonical production dan health CMS.
-- [ ] Catat SHA, hasil verifikasi, serta state network akhir di
-  [deploy/README.md](../deploy/README.md).
+  `web-staging`, tanpa `web`.
+- [x] Pasangan helper/Compose root-owned dipasang dari exact SHA
+  `cf98975b8b3082be2caf6a175d624b6dedf7794d` sebelum promosi `staging`;
+  isi byte, owner/mode `0755`/`0644`, Bash, dan Compose lulus di VM. Backup
+  dibuat di `/var/backups/eth-web-staging-before-alias-fix-cf98975-<UTC>.tar`.
+- [x] ID/label dan network container legacy diperiksa ulang: project
+  `eth-web-staging`, service `web`, nol koneksi network. Hanya container
+  `9bdee3035e6b` dihapus, tanpa reconnect atau perubahan resource production.
+- [x] `staging` di-fast-forward ke exact SHA kandidat setelah persiapan VM.
+  [Workflow web staging](https://github.com/ETH-APPS/eth-web/actions/runs/46351350470)
+  `completed/success` terkonfirmasi lewat GitHub API. `main` tetap
+  `642a60067b1f02569a1f9f784e81b202acea4f07`, tanpa rilis production.
+- [x] Container `eth-web-staging-staging-web-1` (`51aa8cd73bd9`) healthy,
+  image `eth-web-staging:cf98975b8b30`, revision exact SHA kandidat. Alias pada
+  `eth-web_default` persis nama container, `staging-web`, dan `web-staging`;
+  tidak ada `web`. Container staging lama tidak tersisa.
+- [x] HTTPS staging health, Home, artikel SSR, dan sitemap 200 dengan
+  `X-Robots-Tag: noindex, nofollow`. Canonical Home dan artikel memakai
+  `https://staging.ethcargoindo.com`; sitemap 26 URL semuanya memakai origin
+  staging, termasuk `airwaybill-adalah`.
+- [x] HTTPS production health/Home/artikel/sitemap lulus, canonical Home dan
+  artikel memakai `https://ethcargoindo.com`; sitemap 26 URL semuanya memakai
+  origin production. `www` health redirect ke apex dengan hasil `status=ok`.
+- [x] Health CMS publik kedua environment 200/`status=ok`; readiness API
+  masing-masing container 200/`data.status=ok` termasuk query database
+  `SELECT 1`. CMS/API/PostgreSQL kedua environment, web production, dan gateway
+  tetap healthy; Named Tunnel tetap running. Semua ID sama dengan baseline.
+- [x] SHA, hasil verifikasi, state network akhir, ID container pembanding,
+  dan batas rollback dicatat di [deploy/README.md](../deploy/README.md).
+  Perbaikan disinkronkan ke `dev` untuk pekerjaan UI berikutnya; perubahan
+  dokumentasi sesudah SHA rilis tidak memicu deploy.
 
 Urutan operasi dan batas rollback ada di
-[runbook pemulihan alias](../deploy/README.md#pemulihan-alias-web-staging--menunggu-eksekusi-vm).
+[runbook pemulihan alias](../deploy/README.md#pemulihan-alias-web-staging--selesai).
 Deploy pertama tidak mengadopsi container legacy: setelah container lama dihapus,
 service baru di-bootstrap dan kegagalannya hanya membersihkan service baru.
 Rollback berikutnya memakai image lama dengan service `staging-web` pada Compose
