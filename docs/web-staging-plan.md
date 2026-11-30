@@ -30,11 +30,15 @@ Saat promosi CMS/API, exact SHA dan image yang dipersyaratkan helper harus sudah
 diuji dan masih aktif di staging. Branch `prod` serta branch tugas lama hanya
 menyimpan riwayat dan tidak digunakan untuk rilis baru.
 
-Helper CMS/API belum memetakan artifact dari kesamaan source tree: SHA baru hasil
-merge ke `main` perlu artifact staging yang cocok sebelum dapat dirilis.
-Persiapan artifact itu harus diselesaikan saat merencanakan rilis CMS/API.
-Deployment web membangun image dari source branch tujuan dan tidak memakai
-mekanisme promosi artifact CMS/API.
+Helper CMS/API di repository mendukung SHA baru hasil merge PR ke `main` dengan
+memetakan source ke artifact yang sedang healthy di staging. SHA artifact wajib
+ada di riwayat kedua branch dan seluruh source tree harus identik dengan `main`.
+Image/tag tetap milik SHA staging; manifest mencatat SHA production dan artifact
+secara terpisah. Bila source berbeda, deploy dan uji kandidat yang cocok di
+staging dahulu, termasuk dispatch staging bila filter path melewati perubahannya.
+Aktivasi helper baru pada VM masih perlu diverifikasi; push tidak memasangnya.
+Ikuti [runbook aktivasi](../deploy/cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
+Deployment web membangun image dari source branch tujuan.
 
 ## Konfigurasi web staging
 

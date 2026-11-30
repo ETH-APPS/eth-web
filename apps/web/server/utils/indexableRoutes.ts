@@ -1,6 +1,4 @@
-import { articleSlugs } from '../../app/content/articleSlugs'
-
-const staticRoutes = [
+export const indexableRoutes = [
   '/',
   '/china-cargo',
   '/sea-freight',
@@ -21,8 +19,3 @@ const staticRoutes = [
   '/cara-import-barang-dari-china',
   '/artikel',
 ] as const
-
-export const indexableRoutes = [
-  ...staticRoutes,
-  ...Object.values(articleSlugs).map(slug => `/artikel/${slug}`),
-]

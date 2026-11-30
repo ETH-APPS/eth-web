@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { articles, formatArticleDate } from '~/content/articleCatalog'
-import type { Article } from '~/content/articleCatalog'
+import { articleCard } from '~/utils/articlePresentation'
 import { useAllBlogArticles } from '~/composables/useAllBlogArticles'
 import { BLOG_PAGE_SIZE, parseBlogPage } from '~/utils/blogPagination'
 
@@ -10,15 +9,42 @@ definePageMeta({
     if (route.query.page === undefined)
       return true
 
-    const { articles } = await import('~/content/articleCatalog')
-    return parseBlogPage(route.query.page, Math.ceil(articles.length / BLOG_PAGE_SIZE)) !== null
+    return parseBlogPage(route.query.page, 1000000) !== null
   },
 })
 
 const route = useRoute()
 const isBlogChildPage = computed(() => route.path !== '/artikel' && route.path !== '/artikel/')
-const { allArticles } = useAllBlogArticles()
-const page = computed(() => parseBlogPage(route.query.page, Math.ceil(allArticles.length / BLOG_PAGE_SIZE)) ?? 1)
+const catalog = useAllBlogArticles()
+const homepage = useArticleHomepage(() => !isBlogChildPage.value)
+const { data: catalogData, isPending, error, refetch } = catalog
+const { data: homepageData, isPending: homepagePending, error: homepageError } = homepage
+try {
+  await Promise.all([
+    catalog.suspense(),
+    ...(!isBlogChildPage.value ? [homepage.suspense()] : []),
+  ])
+  if (error.value || homepageError.value)
+    throw error.value || homepageError.value
+}
+catch (cause) {
+  throw createError({ statusCode: 502, statusMessage: 'Artikel belum dapat dimuat', cause })
+}
+const allArticles = computed(() => (catalogData.value ?? [])
+  .filter(article => (!route.query.category || article.category.slug === route.query.category)
+    && (!route.query.author || article.author.slug === route.query.author))
+  .map(articleCard))
+const page = computed(() => parseBlogPage(route.query.page, Math.ceil(allArticles.value.length / BLOG_PAGE_SIZE)) ?? 1)
+watchEffect(() => {
+  if (!isBlogChildPage.value && catalogData.value && route.query.page !== undefined
+    && parseBlogPage(route.query.page, Math.ceil(allArticles.value.length / BLOG_PAGE_SIZE)) === null) {
+    showError(createError({ statusCode: 404, statusMessage: 'Halaman artikel tidak ditemukan' }))
+  }
+})
+function retry() {
+  void refetch()
+  void homepage.refetch()
+}
 const siteUrl = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useRequestURL().origin : '')
 const blogUrl = siteUrl ? new URL('/artikel', siteUrl).href : ''
 const pageUrl = computed(() => {
@@ -66,32 +92,16 @@ useSeoMeta({
   ogType: 'website',
 })
 
-function articleCard(article: Article) {
-  return {
-    id: article.slug,
-    title: article.title,
-    releaseDate: formatArticleDate(article.publishedAt),
-    image: article.image,
-    imageAlt: article.imageAlt,
-    to: `/artikel/${article.slug}`,
-  }
-}
-
-const featuredPosts = articles.slice(0, 3).map(article => ({
+const featuredPosts = computed(() => (homepageData.value?.featured ?? []).map(article => ({
   ...articleCard(article),
-  description: article.description,
-  author: article.author,
-  tags: article.tags,
-}))
-const popularPosts = articles.slice(0, 5).map(articleCard)
-const exportPosts = articles.filter(article => article.tags.includes('Ekspor')).map(article => ({
-  ...articleCard(article),
-  tags: article.tags,
-}))
-const importPosts = articles.filter(article => article.tags.includes('Impor')).map(article => ({
-  ...articleCard(article),
-  tags: article.tags,
-}))
+  description: article.metaDescription,
+  author: article.author.name,
+})))
+const popularPosts = computed(() => (homepageData.value?.popular ?? []).map(articleCard))
+const categorySections = computed(() => (homepageData.value?.categories ?? []).map(section => ({
+  ...section,
+  posts: section.items.map(articleCard),
+})))
 
 </script>
 
@@ -111,38 +121,42 @@ const importPosts = articles.filter(article => article.tags.includes('Impor')).m
         </div>
       </UiContainer>
     </header>
-    <MarketingBlogHeroCarousel
-      :posts="featuredPosts"
-      :autoplay-delay="5000"
+    <MarketingBlogDataState
+      :pending="isPending || homepagePending"
+      :error="error || homepageError"
+      @retry="retry"
     />
+    <template v-if="!isPending && !homepagePending && !error && !homepageError">
+      <MarketingBlogHeroCarousel
+        v-if="featuredPosts.length"
+        :posts="featuredPosts"
+        :autoplay-delay="5000"
+      />
 
-    <MarketingBlogPopularPostsCarousel
-      :posts="popularPosts"
-      :autoplay-delay="4500"
-    />
+      <MarketingBlogPopularPostsCarousel
+        v-if="popularPosts.length"
+        :posts="popularPosts"
+        :autoplay-delay="4500"
+      />
 
-    <MarketingBlogCategoryPostsCarousel
-      section-id="export-articles"
-      title="Ekspor"
-      :posts="exportPosts"
-      view-all-to="#export-articles"
-      :autoplay-delay="5000"
-    />
+      <MarketingBlogCategoryPostsCarousel
+        v-for="(section, index) in categorySections"
+        :key="section.category.id"
+        :section-id="`category-${section.category.slug}`"
+        :title="section.category.name"
+        :posts="section.posts"
+        :view-all-to="{ path: '/artikel', query: { category: section.category.slug }, hash: '#all-articles' }"
+        :autoplay-delay="5000 + index * 500"
+        :class="index > 0 ? 'hidden lg:block' : ''"
+      />
 
-    <MarketingBlogCategoryPostsCarousel
-      section-id="import-articles"
-      title="Impor"
-      :posts="importPosts"
-      view-all-to="#import-articles"
-      :autoplay-delay="5500"
-      class="hidden lg:block"
-    />
-
-    <MarketingBlogAllArticles
-      :articles="allArticles"
-      :per-page="BLOG_PAGE_SIZE"
-      :initial-page="page"
-      :schema-list-id="articleListId"
-    />
+      <MarketingBlogAllArticles
+        :key="`${route.query.category ?? ''}:${route.query.author ?? ''}`"
+        :articles="allArticles"
+        :per-page="BLOG_PAGE_SIZE"
+        :initial-page="page"
+        :schema-list-id="articleListId"
+      />
+    </template>
   </div>
 </template>

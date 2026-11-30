@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsInt,
@@ -60,3 +60,8 @@ export class ArticleQueryDto {
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
   author?: string;
 }
+
+export class ArticleHomepageQueryDto extends PickType(ArticleQueryDto, [
+  'page',
+  'limit',
+] as const) {}

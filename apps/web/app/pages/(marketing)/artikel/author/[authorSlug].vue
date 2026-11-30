@@ -1,20 +1,52 @@
 <script setup lang="ts">
 import linkedinIcon from '~/assets/images/marketing/linkedin.png'
-import { blogAuthor } from '~/constants/blogAuthor'
+import { articleCard } from '~/utils/articlePresentation'
 
 definePageMeta({
   layout: 'marketing',
+  key: route => String(route.params.authorSlug),
 })
 
-const { allArticles } = useAllBlogArticles()
+const catalog = useAllBlogArticles()
+const { isPending, error, refetch } = catalog
+try {
+  await catalog.suspense()
+  if (catalog.error.value)
+    throw catalog.error.value
+}
+catch (cause) {
+  throw createError({ statusCode: 502, statusMessage: 'Artikel belum dapat dimuat', cause })
+}
 const route = useRoute()
-const isAuthorSearchPage = computed(() => route.path === `${blogAuthor.to}/search`)
+const authorSlug = computed(() => String(route.params.authorSlug ?? ''))
+const authorArticles = computed(() => (catalog.data.value ?? []).filter(article => article.author.slug === authorSlug.value))
+if (!authorArticles.value.length)
+  throw createError({ statusCode: 404, statusMessage: 'Penulis tidak ditemukan' })
+const detail = usePublishedArticle(() => authorArticles.value[0]?.slug ?? '')
+try {
+  await detail.suspense()
+  if (detail.error.value)
+    throw detail.error.value
+}
+catch (cause) {
+  throw createError({ statusCode: 502, statusMessage: 'Profil penulis belum dapat dimuat', cause })
+}
+const blogAuthor = computed(() => ({
+  name: detail.data.value?.author.name ?? '',
+  jobTitle: detail.data.value?.author.jobTitle ?? '',
+  description: detail.data.value?.author.bio ?? '',
+  linkedinUrl: detail.data.value?.author.linkedinUrl ?? '',
+  to: `/artikel/author/${encodeURIComponent(authorSlug.value)}`,
+  searchTo: `/artikel/author/${encodeURIComponent(authorSlug.value)}/search`,
+}))
+const allArticles = computed(() => authorArticles.value.map(articleCard))
+const isAuthorSearchPage = computed(() => route.path === `${blogAuthor.value.to}/search`)
 
 useSeoMeta({
-  title: `${blogAuthor.name} | ETH Cargo`,
-  description: blogAuthor.description,
-  ogTitle: `${blogAuthor.name} | ETH Cargo`,
-  ogDescription: blogAuthor.description,
+  title: () => `${blogAuthor.value.name} | ETH Cargo`,
+  description: () => blogAuthor.value.description,
+  ogTitle: () => `${blogAuthor.value.name} | ETH Cargo`,
+  ogDescription: () => blogAuthor.value.description,
   ogType: 'profile',
 })
 </script>
@@ -45,8 +77,8 @@ useSeoMeta({
               </div>
 
               <a
-                href="https://www.linkedin.com/company/ethcargoindonesia/"
-                aria-label="LinkedIn ETH Cargo Indonesia"
+                :href="blogAuthor.linkedinUrl"
+                :aria-label="`LinkedIn ${blogAuthor.name}`"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="-ml-2 flex size-11 items-center justify-center rounded-md transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:ml-0 lg:size-9"
@@ -68,12 +100,14 @@ useSeoMeta({
       </section>
     </UiContainer>
 
+    <MarketingBlogDataState :pending="isPending" :error="error" @retry="refetch()" />
     <NuxtPage v-if="isAuthorSearchPage" />
 
     <MarketingBlogAllArticles
-      v-else
+      v-else-if="!isPending && !error"
       variant="author"
       :author-name="blogAuthor.name"
+      :author-search-to="blogAuthor.searchTo"
       :articles="allArticles"
       :per-page="12"
     />
