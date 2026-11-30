@@ -8,12 +8,16 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
+    "typecheck": "nuxt typecheck",
+    "test:articles": "node --experimental-strip-types --test tests/articles.test.ts",
     "test:products": "node --experimental-strip-types --test tests/duckingProducts.test.ts",
     "test:calculator": "node --experimental-strip-types --test tests/calculator.test.ts"
   },
   "dependencies": {
     "@eth/ui": "workspace:*",
     "@phosphor-icons/vue": "^2.2.1",
+    "@tanstack/vue-query": "^5.108.4",
+    "axios": "^1.21.1",
     "lucide-vue-next": "^1.0.0",
     "nuxt": "^4.6.2",
     "vue": "^3.5.44",
@@ -21,6 +25,8 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
-    "tailwindcss": "^4.3.3"
+    "tailwindcss": "^4.3.3",
+    "typescript": "^6.0.3",
+    "vue-tsc": "^3.3.14"
   }
 }

@@ -141,7 +141,7 @@ describe('Public article API', () => {
       {
         title: 'Future Publication',
         date: new Date(Date.now() + 86400000),
-        category: 0,
+        category: 2,
         author: 0,
         tags: [0],
       },
@@ -212,6 +212,7 @@ describe('Public article API', () => {
       .expect(200);
     const document = response.body;
     for (const path of [
+      '/article-homepage',
       '/articles',
       '/articles/{slug}',
       '/categories',
@@ -248,6 +249,21 @@ describe('Public article API', () => {
       document.components.schemas.ArticleCardResponseDto.properties,
     ).not.toHaveProperty('bodyHtml');
     expect(
+      document.paths['/article-homepage'].get.parameters.map(
+        (parameter: { name: string }) => parameter.name,
+      ),
+    ).toEqual(['page', 'limit']);
+    expect(
+      document.components.schemas.ArticleHomepageResponseDto.properties,
+    ).toMatchObject({
+      featured: { type: 'array' },
+      popular: { type: 'array' },
+      categories: { type: 'array' },
+      allArticles: {
+        allOf: [{ $ref: '#/components/schemas/ArticleListResponseDto' }],
+      },
+    });
+    expect(
       document.components.schemas.ArticleDetailResponseDto.properties,
     ).toHaveProperty('bodyHtml');
     const createSchema =
@@ -261,9 +277,15 @@ describe('Public article API', () => {
     expect(
       document.components.schemas.CreatedArticleResponseDto.properties,
     ).toHaveProperty('seoKeywords');
-    expect(document.components.schemas.ArticleDetailResponseDto.properties).toHaveProperty('seoTitle');
-    expect(document.components.schemas.ArticleDetailResponseDto.properties).toHaveProperty('seoDescription');
-    expect(document.components.schemas.ArticleDetailResponseDto.properties).toHaveProperty('seoKeywords');
+    expect(
+      document.components.schemas.ArticleDetailResponseDto.properties,
+    ).toHaveProperty('seoTitle');
+    expect(
+      document.components.schemas.ArticleDetailResponseDto.properties,
+    ).toHaveProperty('seoDescription');
+    expect(
+      document.components.schemas.ArticleDetailResponseDto.properties,
+    ).toHaveProperty('seoKeywords');
   });
 
   it.each(['/categories', '/tags'])(
@@ -344,6 +366,149 @@ describe('Public article API', () => {
       tags: tags.slice(0, 2).map(({ id, name, slug }) => ({ id, name, slug })),
       author: { id: userIds[0], name: 'Writer 1', slug: authorSlugs[0] },
     });
+  });
+
+  it('returns homepage sections and excludes categories with only future articles', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/article-homepage')
+      .expect(200);
+    expect(response.body.request_id).toBe(response.headers['x-request-id']);
+    const data = response.body.data;
+    const latest = await request(app.getHttpServer())
+      .get('/articles')
+      .query({ limit: 5 })
+      .expect(200);
+    const all = await request(app.getHttpServer()).get('/articles').expect(200);
+    expect(data.featured).toHaveLength(3);
+    expect(data.popular).toEqual(latest.body.data.items);
+    expect(data.featured).toEqual(data.popular.slice(0, 3));
+    expect(data.allArticles).toEqual(all.body.data);
+    const ownSections = data.categories.filter(
+      (section: { category: { slug: string } }) =>
+        section.category.slug.endsWith(token),
+    );
+    expect(ownSections).toHaveLength(2);
+    expect(
+      ownSections.map(
+        (section: { category: { id: string } }) => section.category.id,
+      ),
+    ).toEqual([categories[0]!.id, categories[1]!.id]);
+    for (const [index, section] of ownSections.entries()) {
+      const category = categories[index]!;
+      expect(section.category).toEqual({
+        id: category.id,
+        name: category.name,
+        slug: category.slug,
+      });
+      expect(section.pagination).toEqual({
+        page: 1,
+        limit: 6,
+        total: index === 0 ? 3 : 1,
+        totalPages: 1,
+      });
+      expect(
+        section.items.every(
+          (item: { category: { id: string } }) =>
+            item.category.id === category.id,
+        ),
+      ).toBe(true);
+      for (const item of section.items) {
+        expect(item).not.toHaveProperty('bodyHtml');
+        expect(item).not.toHaveProperty('banner');
+        expect(item.author).not.toHaveProperty('email');
+        expect(item.cover).not.toHaveProperty('objectKey');
+      }
+    }
+    expect(ownSections[0].items.map((item: { id: string }) => item.id)).toEqual(
+      [articles[0]!.id, articles[2]!.id, articles[1]!.id],
+    );
+  });
+
+  it('paginates only allArticles and preserves the homepage carousels', async () => {
+    const first = await request(app.getHttpServer())
+      .get('/article-homepage')
+      .expect(200);
+    const second = await request(app.getHttpServer())
+      .get('/article-homepage')
+      .query({ page: 2, limit: 2 })
+      .expect(200);
+    const list = await request(app.getHttpServer())
+      .get('/articles')
+      .query({ page: 2, limit: 2 })
+      .expect(200);
+    expect(second.body.data.allArticles).toEqual(list.body.data);
+    for (const key of ['featured', 'popular', 'categories']) {
+      expect(second.body.data[key]).toEqual(first.body.data[key]);
+    }
+    const beyond = await request(app.getHttpServer())
+      .get('/article-homepage')
+      .query({ page: 1000000 })
+      .expect(200);
+    expect(beyond.body.data.allArticles).toEqual({
+      items: [],
+      pagination: { ...first.body.data.allArticles.pagination, page: 1000000 },
+    });
+    expect(beyond.body.data.featured).toEqual(first.body.data.featured);
+  });
+
+  it('bounds category previews and returns totals for continuing with the category filter', async () => {
+    const extraIds = Array.from({ length: 8 }, () => randomUUID());
+    const before = await request(app.getHttpServer())
+      .get('/article-homepage')
+      .expect(200);
+    try {
+      await prisma.article.createMany({
+        data: extraIds.map((id, index) => ({
+          id,
+          slug: `homepage-${index}-${token}`,
+          title: `Homepage ${index} ${token}`,
+          metaDescription: 'Homepage preview fixture',
+          coverMediaId: cover.id,
+          coverImageAlt: 'Cargo cover',
+          bodyHtml: '<p>Preview</p>',
+          keyPoints: [],
+          categoryId: categories[2]!.id,
+          authorId: userIds[0]!,
+          bannerId: banner.id,
+          publishedAt: new Date(
+            `2021-01-${String(index + 1).padStart(2, '0')}`,
+          ),
+        })),
+      });
+      const response = await request(app.getHttpServer())
+        .get('/article-homepage')
+        .expect(200);
+      const data = response.body.data;
+      expect(data.featured).toHaveLength(3);
+      expect(data.popular).toHaveLength(5);
+      expect(data.featured).toEqual(data.popular.slice(0, 3));
+      const section = data.categories.find(
+        (item: { category: { id: string } }) =>
+          item.category.id === categories[2]!.id,
+      );
+      expect(section.pagination).toEqual({
+        page: 1,
+        limit: 6,
+        total: 8,
+        totalPages: 2,
+      });
+      expect(section.items.map((item: { id: string }) => item.id)).toEqual(
+        extraIds.toReversed().slice(0, 6),
+      );
+      const next = await request(app.getHttpServer())
+        .get('/articles')
+        .query({ category: section.category.slug, page: 2, limit: 6 })
+        .expect(200);
+      expect(
+        next.body.data.items.map((item: { id: string }) => item.id),
+      ).toEqual(extraIds.toReversed().slice(6));
+      expect(data.allArticles.pagination.total).toBe(
+        before.body.data.allArticles.pagination.total + 8,
+      );
+      expect(data.allArticles.items).toHaveLength(12);
+    } finally {
+      await prisma.article.deleteMany({ where: { id: { in: extraIds } } });
+    }
   });
 
   it('applies defaults and returns empty pages without clamping the requested page', async () => {
@@ -515,4 +680,24 @@ describe('Public article API', () => {
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
     expect(response.body.error.fields[field]).toContain(code);
   });
+
+  it.each([
+    { query: { page: '0' }, field: 'page', code: 'MIN_VALUE' },
+    { query: { page: '1.5' }, field: 'page', code: 'INVALID_TYPE' },
+    { query: { page: '1000001' }, field: 'page', code: 'MAX_VALUE' },
+    { query: { limit: '0' }, field: 'limit', code: 'MIN_VALUE' },
+    { query: { limit: '101' }, field: 'limit', code: 'MAX_VALUE' },
+    { query: { limit: 'no' }, field: 'limit', code: 'INVALID_TYPE' },
+    { query: { category: 'export' }, field: 'category', code: 'UNKNOWN_FIELD' },
+  ])(
+    'rejects invalid homepage query $query',
+    async ({ query, field, code }) => {
+      const response = await request(app.getHttpServer())
+        .get('/article-homepage')
+        .query(query)
+        .expect(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+      expect(response.body.error.fields[field]).toContain(code);
+    },
+  );
 });

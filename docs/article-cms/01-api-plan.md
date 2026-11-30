@@ -243,8 +243,70 @@ detail. Slug yang tidak ada maupun belum terbit sama-sama menghasilkan 404
 
 Untuk sumber slug dinamis sitemap, baca `GET /articles?page=1&limit=100` sampai
 `pagination.totalPages`, lalu gunakan `slug`, `publishedAt`, dan `updatedAt` pada
-kartu. Integrasi sitemap frontend serta migrasi tujuh artikel lama tetap
-pekerjaan terpisah.
+kartu. Sitemap frontend sudah memakai API ini; migrasi seluruh artikel lama
+tetap perlu diselesaikan.
+
+### Kontrak GET /article-homepage
+
+Endpoint publik ini menyediakan section halaman `/artikel` dalam satu request,
+tanpa mengubah kontrak `GET /articles` maupun detail berdasarkan slug. Path
+terpisah juga menjaga slug artikel seperti `overview` tetap dapat dibaca.
+
+Query yang diterima hanya `page` dan `limit`, dengan default dan batas yang
+sama seperti `GET /articles`. Keduanya **hanya** memengaruhi `allArticles`;
+carousel tidak bergeser ketika pengguna mengganti halaman daftar bawah.
+Pencarian dan filter tetap memakai `GET /articles`; field query lain pada
+homepage ditolak dengan 400 `VALIDATION_ERROR`.
+
+Envelope sukses tetap `request_id` dan `data`, dengan bentuk `data` berikut:
+
+```ts
+{
+  featured: ArticleCard[]
+  popular: ArticleCard[]
+  categories: {
+    category: { id: string; name: string; slug: string }
+    items: ArticleCard[]
+    pagination: { page: 1; limit: 6; total: number; totalPages: number }
+  }[]
+  allArticles: {
+    items: ArticleCard[]
+    pagination: { page: number; limit: number; total: number; totalPages: number }
+  }
+}
+```
+
+`ArticleCard` memakai field kartu `GET /articles` yang sama, termasuk cover,
+ringkasan, tanggal, kategori, tag, dan nama penulis; tidak memuat HTML isi atau
+banner. Aturan section:
+
+- `featured`: maksimal 3 artikel terbaru untuk hero.
+- `popular`: maksimal 5 artikel terbaru, mengikuti `articles.slice(0, 5)` di
+  web existing. Ini fallback terbaru, bukan ranking pembaca. Statistik view
+  serta pemilihan featured editorial belum tersedia dan tidak ditambahkan pada
+  tahap ini. Artikel boleh muncul pada beberapa section.
+- `categories`: kategori CMS dinamis, diurutkan `name ASC, id ASC`. Setiap section
+  berisi maksimal 6 artikel terbaru dan total artikel terbit kategori tersebut.
+  Kategori kosong atau yang hanya mempunyai artikel masa depan tidak muncul.
+  Untuk melanjutkan section, gunakan
+  `GET /articles?category=<category.slug>&page=2&limit=6`.
+- `allArticles`: semua artikel terbit dengan pagination. Halaman melampaui
+  hasil tetap dikembalikan sesuai nomor yang diminta dengan `items: []`.
+
+Semua artikel diurutkan `publishedAt DESC, id DESC` dan memakai batas waktu
+`publishedAt <= waktu request` yang sama. Seluruh section serta total dibaca
+dalam satu transaksi `RepeatableRead`. Bila belum ada artikel terbit,
+`featured`, `popular`, `categories`, dan `allArticles.items` kosong;
+`allArticles.pagination.total` dan `totalPages` bernilai 0.
+
+Web sekarang memakai Axios + TanStack Vue Query dengan SSR/hydration untuk
+homepage, katalog, detail, pencarian/tag, dan profil penulis. Section kategori
+memakai kategori CMS dinamis. Filter beberapa tag serta sorting existing tetap
+lokal atas katalog yang diambil dari seluruh halaman API (100 kartu per request);
+pagination UI masih lokal. Detail dan sitemap juga bersumber dari API.
+Konfigurasi serta batasan integrasi ada di [README web](../../apps/web/README.md#artikel-dari-api).
+Migrasi seluruh artikel lokal dan konfigurasi deployment tetap perlu diselesaikan
+sebelum peralihan environment rilis; tidak ada fallback konten hardcode.
 
 ### Kontrak GET /categories dan GET /tags
 
@@ -283,8 +345,8 @@ tetap melalui `POST /cms/categories` atau `POST /cms/tags` dengan izin CMS.
   serta `git diff --check` dari root sesuai `docs/backend-guidelines.md`.
 - [ ] Serahkan spesifikasi OpenAPI, contoh respons daftar/detail, daftar validasi,
   cara memperoleh akun CMS lokal, dan env yang dibutuhkan tanpa nilai secret.
-  Agent frontend baru mengganti katalog publik setelah kontrak dan data
-  migrasi lokal siap.
+  Web sudah memakai API; selesaikan migrasi seluruh konten lama dan konfigurasi
+  environment sebelum merilis peralihan sumber data.
 
 ## Fase 5 — Deploy API yang belum ada
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, Search } from 'lucide-vue-next'
-import type { ArticleTocSection } from '~/content/articleCatalog'
+import type { ArticleTocSection } from '#shared/types/article'
 
 const props = defineProps<{ tableOfContents: readonly ArticleTocSection[] }>()
 

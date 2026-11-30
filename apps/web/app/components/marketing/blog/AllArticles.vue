@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Funnel, Search, Tags } from 'lucide-vue-next'
-import { blogAuthor } from '~/constants/blogAuthor'
 
 interface Article {
   id: string
@@ -21,6 +20,7 @@ const props = withDefaults(defineProps<{
   initialTag?: string
   initialTopic?: string
   authorName?: string
+  authorSearchTo?: string
   schemaListId?: string
 }>(), {
   perPage: 12,
@@ -30,6 +30,7 @@ const props = withDefaults(defineProps<{
   initialTag: '',
   initialTopic: '',
   authorName: '',
+  authorSearchTo: '',
 })
 
 type SortOption = 'newest' | 'oldest' | 'az' | 'za'
@@ -74,16 +75,14 @@ const searchMatchedArticles = computed(() => {
   const rawQuery = props.variant === 'directory' || isAuthor.value
     ? ''
     : (isAuthorSearch.value ? submittedSearch.value : searchTerm.value).trim().toLocaleLowerCase('id-ID')
-  const query = rawQuery === 'ekspor'
-    ? 'export'
-    : rawQuery === 'impor'
-      ? 'import'
-      : rawQuery
+  const queries = rawQuery === 'ekspor'
+    ? ['ekspor', 'export']
+    : rawQuery === 'impor' ? ['impor', 'import'] : [rawQuery]
 
   return props.articles.filter((article) => (
-    !query
-    || article.title.toLocaleLowerCase('id-ID').includes(query)
-    || article.tags.some(tag => tag.toLocaleLowerCase('id-ID').includes(query))
+    !rawQuery
+    || queries.some(query => article.title.toLocaleLowerCase('id-ID').includes(query)
+      || article.tags.some(tag => tag.toLocaleLowerCase('id-ID').includes(query)))
   ))
 })
 
@@ -203,7 +202,7 @@ function scrollToArticles() {
 function directoryPageLink(page: number) {
   return {
     path: '/artikel',
-    query: page > 1 ? { page: String(page) } : undefined,
+    query: { ...route.query, page: page > 1 ? String(page) : undefined },
     hash: '#all-articles',
   }
 }
@@ -226,7 +225,7 @@ function submitSearch() {
     return
 
   if (isAuthorView.value) {
-    navigateTo({ path: blogAuthor.searchTo, query: { q: query } })
+    navigateTo({ path: props.authorSearchTo, query: { q: query } })
     return
   }
 
@@ -240,7 +239,7 @@ function setTopic(topic: string) {
   selectedTopic.value = topic
   currentPage.value = 1
   router.replace({
-    path: blogAuthor.searchTo,
+    path: props.authorSearchTo,
     query: {
       q: submittedSearch.value || undefined,
       topic: topic || undefined,
@@ -328,7 +327,7 @@ watch([filterOpen, tagOpen], async ([filter, tag]) => {
 watch([searchTerm, () => selectedTags.value.join('|'), appliedSort, appliedTag], () => {
   currentPage.value = 1
   if (isDirectory.value && route.query.page !== undefined)
-    router.replace('/artikel')
+    router.replace({ path: '/artikel', query: { ...route.query, page: undefined } })
 })
 
 watch(() => props.initialPage, (value) => {

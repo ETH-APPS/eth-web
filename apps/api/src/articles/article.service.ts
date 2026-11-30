@@ -19,13 +19,31 @@ import {
 import type { CreateArticleDto } from './dto/create-article.dto.js';
 import type { CreateBannerDto } from './dto/create-banner.dto.js';
 import type { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
-import type { ArticleQueryDto } from './dto/article-query.dto.js';
+import type {
+  ArticleHomepageQueryDto,
+  ArticleQueryDto,
+} from './dto/article-query.dto.js';
 
 const allowedBodyTags = [
-  'p', 'h2', 'h3', 'strong', 'em', 'br', 'img', 'a',
-  'ul', 'ol', 'li', 'table', 'tbody', 'tr', 'th', 'td',
+  'p',
+  'h2',
+  'h3',
+  'strong',
+  'em',
+  'br',
+  'img',
+  'a',
+  'ul',
+  'ol',
+  'li',
+  'table',
+  'tbody',
+  'tr',
+  'th',
+  'td',
 ] as const;
-const textAlignStyle = /^\s*text-align:\s*(left|center|right|justify)\s*;?\s*$/i;
+const textAlignStyle =
+  /^\s*text-align:\s*(left|center|right|justify)\s*;?\s*$/i;
 const allowedTextAlignStyles = {
   p: { 'text-align': [/^(left|center|right|justify)$/] },
   h2: { 'text-align': [/^(left|center|right|justify)$/] },
@@ -51,9 +69,72 @@ export class ArticleService {
   ) {}
 
   async listPublishedArticles(query: ArticleQueryDto) {
+    return this.prisma.$transaction(
+      (transaction) => this.readArticlePage(transaction, query, new Date()),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async getHomepage(query: ArticleHomepageQueryDto) {
+    const publishedAt = { lte: new Date() };
+    return this.prisma.$transaction(
+      async (transaction) => {
+        const latest = await transaction.article.findMany({
+          where: { publishedAt },
+          select: articleCardSelect,
+          orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+          take: 5,
+        });
+        const categories = await transaction.articleCategory.findMany({
+          where: { articles: { some: { publishedAt } } },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            articles: {
+              where: { publishedAt },
+              select: articleCardSelect,
+              orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+              take: 6,
+            },
+            _count: { select: { articles: { where: { publishedAt } } } },
+          },
+        });
+        const allArticles = await this.readArticlePage(
+          transaction,
+          query,
+          publishedAt.lte,
+        );
+        const popular = latest.map(toArticleCardResponse);
+        return {
+          featured: popular.slice(0, 3),
+          popular,
+          categories: categories.map((category) => ({
+            category: toTaxonomyResponse(category),
+            items: category.articles.map(toArticleCardResponse),
+            pagination: {
+              page: 1,
+              limit: 6,
+              total: category._count.articles,
+              totalPages: Math.ceil(category._count.articles / 6),
+            },
+          })),
+          allArticles,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  private async readArticlePage(
+    transaction: Prisma.TransactionClient,
+    query: ArticleQueryDto,
+    publishedAt: Date,
+  ) {
     const search = query.q?.trim().replace(/[\\%_]/g, '\\$&');
     const where: Prisma.ArticleWhereInput = {
-      publishedAt: { lte: new Date() },
+      publishedAt: { lte: publishedAt },
       category: query.category ? { slug: query.category } : undefined,
       tags: query.tag ? { some: { tag: { slug: query.tag } } } : undefined,
       author: query.author
@@ -72,19 +153,14 @@ export class ArticleService {
           ]
         : undefined,
     };
-    const [articles, total] = await this.prisma.$transaction(
-      [
-        this.prisma.article.findMany({
-          where,
-          select: articleCardSelect,
-          orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
-          skip: (query.page - 1) * query.limit,
-          take: query.limit,
-        }),
-        this.prisma.article.count({ where }),
-      ],
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    );
+    const articles = await transaction.article.findMany({
+      where,
+      select: articleCardSelect,
+      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      skip: (query.page - 1) * query.limit,
+      take: query.limit,
+    });
+    const total = await transaction.article.count({ where });
     return {
       items: articles.map(toArticleCardResponse),
       pagination: {
