@@ -21,7 +21,27 @@ import type { CreateBannerDto } from './dto/create-banner.dto.js';
 import type { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
 import type { ArticleQueryDto } from './dto/article-query.dto.js';
 
-const allowedBodyTags = ['p', 'h2', 'h3', 'strong', 'em', 'br', 'img'] as const;
+const allowedBodyTags = [
+  'p', 'h2', 'h3', 'strong', 'em', 'br', 'img', 'a',
+  'ul', 'ol', 'li', 'table', 'tbody', 'tr', 'th', 'td',
+] as const;
+const textAlignStyle = /^\s*text-align:\s*(left|center|right|justify)\s*;?\s*$/i;
+const allowedTextAlignStyles = {
+  p: { 'text-align': [/^(left|center|right|justify)$/] },
+  h2: { 'text-align': [/^(left|center|right|justify)$/] },
+  h3: { 'text-align': [/^(left|center|right|justify)$/] },
+};
+
+function isSafeArticleHref(href: string | undefined) {
+  if (!href || /\s/.test(href) || href.startsWith('//')) return false;
+  if (href.startsWith('/')) return true;
+  try {
+    const url = new URL(href);
+    return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
 @Injectable()
 export class ArticleService {
@@ -165,6 +185,18 @@ export class ArticleService {
   async createArticle(authorId: string, input: CreateArticleDto) {
     const title = input.title.trim();
     const keyPoints = input.keyPoints.map((point) => point.trim());
+    const seoTitle = input.seoTitle?.trim();
+    const seoDescription = input.seoDescription?.trim();
+    const seoKeywords = input.seoKeywords?.map((keyword) => keyword.trim());
+    if (input.seoTitle !== undefined && !seoTitle) {
+      throw fieldValidationException({ seoTitle: ['REQUIRED'] });
+    }
+    if (input.seoDescription !== undefined && !seoDescription) {
+      throw fieldValidationException({ seoDescription: ['REQUIRED'] });
+    }
+    if (seoKeywords?.some((keyword) => !keyword)) {
+      throw fieldValidationException({ seoKeywords: ['REQUIRED'] });
+    }
     if (keyPoints.some((point) => !point)) {
       throw fieldValidationException({ keyPoints: ['REQUIRED'] });
     }
@@ -228,6 +260,9 @@ export class ArticleService {
           slug: input.slug,
           title,
           metaDescription: input.metaDescription.trim(),
+          seoTitle,
+          seoDescription,
+          seoKeywords: seoKeywords ?? [],
           coverMediaId: cover.id,
           coverImageAlt: input.coverImageAlt.trim(),
           bodyHtml,
@@ -298,17 +333,42 @@ export class ArticleService {
       tagNames.some(
         (tag) => !(allowedBodyTags as readonly string[]).includes(tag),
       ) ||
-      /\s(?:style|on[a-z]+)\s*=/i.test(rawHtml)
+      /\son[a-z]+\s*=/i.test(rawHtml)
     ) {
       throw fieldValidationException({ bodyHtml: ['UNSUPPORTED_HTML'] });
     }
 
+    let invalidFormatting = false;
     const preliminary = sanitizeHtml(rawHtml, {
       allowedTags: [...allowedBodyTags],
-      allowedAttributes: { img: ['data-media-id', 'alt'] },
-      allowedSchemes: [],
+      allowedAttributes: {
+        p: ['style'],
+        h2: ['style'],
+        h3: ['style'],
+        a: ['href'],
+        img: ['data-media-id', 'alt'],
+      },
+      allowedStyles: allowedTextAlignStyles,
+      allowedSchemes: ['http', 'https'],
+      allowProtocolRelative: false,
       enforceHtmlBoundary: true,
+      transformTags: {
+        '*': (tagName, attribs) => {
+          if (
+            ('style' in attribs &&
+              (!['p', 'h2', 'h3'].includes(tagName) ||
+                !textAlignStyle.test(attribs.style))) ||
+            (tagName === 'a' && !isSafeArticleHref(attribs.href))
+          ) {
+            invalidFormatting = true;
+          }
+          return { tagName, attribs };
+        },
+      },
     });
+    if (invalidFormatting) {
+      throw fieldValidationException({ bodyHtml: ['UNSUPPORTED_HTML'] });
+    }
     const mediaIds = [...preliminary.matchAll(/data-media-id="([^"]+)"/g)].map(
       (match) => match[1]!,
     );
@@ -331,6 +391,10 @@ export class ArticleService {
     const bodyHtml = sanitizeHtml(preliminary, {
       allowedTags: [...allowedBodyTags],
       allowedAttributes: {
+        p: ['style'],
+        h2: ['style'],
+        h3: ['style'],
+        a: ['href', 'target', 'rel'],
         img: [
           'data-media-id',
           'src',
@@ -341,9 +405,19 @@ export class ArticleService {
           'decoding',
         ],
       },
-      allowedSchemes: ['https'],
+      allowedStyles: allowedTextAlignStyles,
+      allowedSchemes: ['http', 'https'],
+      allowProtocolRelative: false,
       enforceHtmlBoundary: true,
       transformTags: {
+        a: (_tagName, attribs) => ({
+          tagName: 'a',
+          attribs: {
+            href: attribs.href,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+          },
+        }),
         img: (_tagName, attribs) => {
           const id = attribs['data-media-id'];
           const item = id ? mediaById.get(id) : undefined;

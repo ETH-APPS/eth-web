@@ -9,6 +9,9 @@ export interface ArticleDraft {
   title: string
   slug: string
   metaDescription: string
+  seoTitle?: string
+  seoDescription?: string
+  seoKeywords?: string[]
   coverFile: File
   coverImageAlt: string
   bodyHtml: string

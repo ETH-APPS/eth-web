@@ -8,6 +8,9 @@ const title = ref('')
 const slug = ref('')
 const slugEdited = ref(false)
 const metaDescription = ref('')
+const seoTitle = ref('')
+const seoDescription = ref('')
+const seoKeywordsInput = ref('')
 const coverFile = ref<File | null>(null)
 const coverPreview = ref('')
 const coverAlt = ref('')
@@ -37,7 +40,7 @@ let nextPointId = 4
 const coverInput = ref<HTMLInputElement | null>(null)
 const previewDialog = ref<HTMLDialogElement | null>(null)
 const notice = ref('')
-const errors = reactive({ title: '', slug: '', metaDescription: '', cover: '', coverAlt: '', body: '', category: '', keyPoints: '' })
+const errors = reactive({ title: '', slug: '', metaDescription: '', seoTitle: '', seoDescription: '', seoKeywords: '', cover: '', coverAlt: '', body: '', category: '', keyPoints: '' })
 const { user } = useAuth()
 const {
   categories,
@@ -69,12 +72,15 @@ const inputClass = 'mt-2 w-full rounded-lg border border-border-200 bg-bg-0 px-3
 const labelClass = 'block text-[11px] font-semibold text-text-tertiary'
 const bodyText = computed(() => bodyHtml.value.replace(/<br\s*\/?\s*>/gi, '\n').replace(/<\/(?:p|h2|h3|div)>/gi, '\n\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim())
 const previewTitle = computed(() => title.value.trim() || 'Judul artikel')
-const seoTitle = computed(() => `${previewTitle.value} | ETH Cargo`)
+const seoKeywords = computed(() => seoKeywordsInput.value.split(',').map(keyword => keyword.trim()).filter(Boolean))
 const selectedCategory = computed(() => categories.value.find(item => item.id === categoryId.value))
 const selectedTags = computed(() => availableTags.value.filter(item => selectedTagIds.value.includes(item.id)))
 const isDirty = computed(() => Boolean(
   title.value
   || metaDescription.value
+  || seoTitle.value
+  || seoDescription.value
+  || seoKeywordsInput.value
   || coverFile.value
   || bodyText.value
   || bodyImages.value.length
@@ -258,6 +264,15 @@ function validate() {
   errors.title = title.value.trim() ? '' : 'Judul artikel wajib diisi.'
   errors.slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.value) ? '' : 'Slug URL wajib diisi dengan huruf kecil, angka, dan tanda hubung.'
   errors.metaDescription = metaDescription.value.trim() ? '' : 'Ringkasan artikel wajib diisi.'
+  errors.seoTitle = seoTitle.value && !seoTitle.value.trim() ? 'SEO title cannot contain only spaces.' : ''
+  errors.seoDescription = seoDescription.value && !seoDescription.value.trim() ? 'SEO description cannot contain only spaces.' : ''
+  errors.seoKeywords = seoKeywordsInput.value.trim() && seoKeywords.value.length === 0
+    ? 'Enter keywords or leave this field empty.'
+    : seoKeywords.value.length > 20
+    ? 'Use no more than 20 keywords.'
+    : seoKeywords.value.some(keyword => keyword.length > 100)
+      ? 'Each keyword must be 100 characters or fewer.'
+      : ''
   errors.cover = coverFile.value ? '' : 'Gambar sampul wajib dipilih.'
   errors.coverAlt = coverAlt.value.trim() ? '' : 'Teks alternatif gambar wajib diisi.'
   errors.body = !bodyText.value && bodyImages.value.length === 0 ? 'Isi artikel wajib diisi.' : bodyHtml.value.length > 500_000 ? 'Isi artikel terlalu panjang.' : ''
@@ -270,6 +285,9 @@ function applyApiFieldErrors() {
   if (fieldErrors.value.title?.length) errors.title = 'Judul artikel tidak valid.'
   if (fieldErrors.value.slug?.length) errors.slug = 'Slug artikel tidak valid atau sudah digunakan.'
   if (fieldErrors.value.metaDescription?.length) errors.metaDescription = 'Ringkasan artikel tidak valid.'
+  if (fieldErrors.value.seoTitle?.length) errors.seoTitle = 'Invalid SEO title.'
+  if (fieldErrors.value.seoDescription?.length) errors.seoDescription = 'Invalid SEO description.'
+  if (fieldErrors.value.seoKeywords?.length) errors.seoKeywords = 'Invalid SEO keywords.'
   if (fieldErrors.value.coverMediaId?.length) errors.cover = 'Gambar sampul tidak valid. Pilih ulang gambar.'
   if (fieldErrors.value.coverImageAlt?.length) errors.coverAlt = 'Teks alternatif sampul tidak valid.'
   if (fieldErrors.value.bodyHtml?.length) errors.body = 'Isi atau gambar artikel tidak valid.'
@@ -291,6 +309,9 @@ async function handlePublish() {
       title: title.value.trim(),
       slug: slug.value,
       metaDescription: metaDescription.value.trim(),
+      ...(seoTitle.value.trim() ? { seoTitle: seoTitle.value.trim() } : {}),
+      ...(seoDescription.value.trim() ? { seoDescription: seoDescription.value.trim() } : {}),
+      ...(seoKeywords.value.length ? { seoKeywords: seoKeywords.value } : {}),
       coverFile: coverFile.value,
       coverImageAlt: coverAlt.value.trim(),
       bodyHtml: bodyHtml.value,
@@ -313,7 +334,7 @@ async function handlePublish() {
     <div class="mb-7 flex flex-wrap items-end justify-between gap-5">
       <div>
         <p class="text-[10px] font-semibold uppercase tracking-[0.17em] text-primary-500">ARTIKEL / BARU</p>
-        <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.04em] text-primary-500 sm:text-[32px]">Tulis artikel</h1>
+        <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.04em] text-black sm:text-[32px]">Tulis artikel</h1>
         <p class="mt-1 text-[12px] text-text-disable">Susun konten dan periksa tampilannya sebelum dipublikasikan.</p>
       </div>
       <div class="flex w-full flex-wrap gap-2 sm:w-auto">
@@ -352,7 +373,7 @@ async function handlePublish() {
             </div>
             <div>
               <label for="article-summary" :class="labelClass">Ringkasan artikel <span class="text-primary-500">*</span></label>
-              <textarea id="article-summary" v-model="metaDescription" rows="2" maxlength="320" placeholder="Ringkasan singkat untuk pembaca dan hasil pencarian" :class="[inputClass, 'min-h-[60px] resize-y']" :aria-invalid="!!errors.metaDescription" :aria-describedby="errors.metaDescription ? 'article-summary-error' : undefined" />
+              <textarea id="article-summary" v-model="metaDescription" rows="2" maxlength="320" placeholder="Ringkasan singkat yang tampil di halaman artikel" :class="[inputClass, 'min-h-[60px] resize-y']" :aria-invalid="!!errors.metaDescription" :aria-describedby="errors.metaDescription ? 'article-summary-error' : undefined" />
               <p v-if="errors.metaDescription" id="article-summary-error" class="mt-1 text-[11px] text-error-600">{{ errors.metaDescription }}</p>
             </div>
             <div>
@@ -378,7 +399,7 @@ async function handlePublish() {
         <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="article-body-title">
           <div class="border-b border-border-200 px-5 py-5 sm:px-6">
             <h2 id="article-body-title" class="text-[16px] font-semibold text-primary-500">Isi artikel</h2>
-            <p class="mt-1 text-[11px] text-text-disable">Gunakan paragraf, H2, dan H3 agar isi artikel tersusun rapi</p>
+            <p class="mt-1 text-[11px] text-text-disable">Gunakan paragraf, heading, tautan, dan tombol perataan untuk menyusun isi artikel.</p>
           </div>
           <CmsArticleEditor v-model="bodyHtml" v-model:images="bodyImages" />
           <p v-if="errors.body" class="border-t border-border-200 px-5 py-2 text-[11px] text-error-600">{{ errors.body }}</p>
@@ -465,14 +486,25 @@ async function handlePublish() {
           </div>
         </section>
 
-        <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="seo-preview-title">
-          <h2 id="seo-preview-title" class="border-b border-border-200 px-5 py-5 text-[16px] font-semibold text-primary-500">SEO &amp; hasil pencarian</h2>
-          <div class="px-5 py-5">
-            <div class="flex justify-between gap-2 text-[10px] text-text-tertiary"><span>Meta title</span><span>{{ seoTitle.length }} karakter</span></div>
-            <div class="mt-3 overflow-hidden rounded-lg border border-border-200 bg-bg-100 p-3 text-[11px] leading-[1.5]">
-              <p class="font-medium text-[#1754a0]">{{ seoTitle }}</p>
-              <p class="mt-1 truncate text-[10px] text-[#25864d]">ethcargoindo.com › artikel › {{ slug || 'slug-artikel' }}</p>
-              <p class="mt-1 line-clamp-2 text-text-tertiary">{{ metaDescription || 'Ringkasan artikel akan muncul di hasil pencarian.' }}</p>
+        <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="article-seo-title-heading">
+          <h2 id="article-seo-title-heading" class="border-b border-border-200 px-5 py-5 text-[16px] font-semibold text-primary-500">SEO</h2>
+          <div class="space-y-4 px-5 py-5">
+            <p class="text-[11px] leading-relaxed text-text-disable">Optional metadata for search results. Leave blank to use the article title and summary.</p>
+            <div>
+              <label for="article-seo-title" :class="labelClass">SEO Title</label>
+              <input id="article-seo-title" v-model="seoTitle" type="text" maxlength="180" placeholder="Article title" :class="inputClass" :aria-invalid="!!errors.seoTitle" :aria-describedby="errors.seoTitle ? 'article-seo-title-error' : undefined">
+              <p v-if="errors.seoTitle" id="article-seo-title-error" class="mt-1 text-[11px] text-error-600">{{ errors.seoTitle }}</p>
+            </div>
+            <div>
+              <label for="article-seo-description" :class="labelClass">SEO Description</label>
+              <textarea id="article-seo-description" v-model="seoDescription" rows="3" maxlength="320" placeholder="Article summary" :class="[inputClass, 'resize-y']" :aria-invalid="!!errors.seoDescription" :aria-describedby="errors.seoDescription ? 'article-seo-description-error' : undefined" />
+              <p v-if="errors.seoDescription" id="article-seo-description-error" class="mt-1 text-[11px] text-error-600">{{ errors.seoDescription }}</p>
+            </div>
+            <div>
+              <label for="article-seo-keywords" :class="labelClass">SEO Keywords</label>
+              <textarea id="article-seo-keywords" v-model="seoKeywordsInput" rows="2" placeholder="cargo manifest, export documents" :class="[inputClass, 'resize-y']" :aria-invalid="!!errors.seoKeywords" :aria-describedby="errors.seoKeywords ? 'article-seo-keywords-help article-seo-keywords-error' : 'article-seo-keywords-help'" />
+              <p id="article-seo-keywords-help" class="mt-1 text-[10px] text-text-disable">Separate keywords with commas. Up to 20 keywords, 100 characters each. Separate from article tags.</p>
+              <p v-if="errors.seoKeywords" id="article-seo-keywords-error" class="mt-1 text-[11px] text-error-600">{{ errors.seoKeywords }}</p>
             </div>
           </div>
         </section>
@@ -554,4 +586,16 @@ async function handlePublish() {
   margin: 1rem 0;
   border-radius: 0.5rem;
 }
+
+.article-preview :deep(a) {
+  color: var(--color-primary-500);
+  text-decoration: underline;
+}
+
+.article-preview :deep(ul) { list-style: disc; padding-left: 1.5rem; }
+.article-preview :deep(ol) { list-style: decimal; padding-left: 1.5rem; }
+.article-preview :deep(table) { display: block; max-width: 100%; margin: 1rem 0; overflow-x: auto; border-collapse: collapse; }
+.article-preview :deep(th),
+.article-preview :deep(td) { min-width: 6rem; border: 1px solid var(--color-border-200); padding: 0.5rem; text-align: left; vertical-align: top; }
+.article-preview :deep(th) { background: var(--color-bg-100); font-weight: 600; }
 </style>

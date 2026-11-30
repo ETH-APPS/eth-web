@@ -168,6 +168,22 @@ Endpoint CMS:
 | POST | `/cms/banners` | Buat banner sekaligus upload gambar |
 | POST | `/cms/articles` | Buat dan langsung terbitkan artikel |
 
+`POST /cms/articles` menerima `seoTitle` (maksimal 180 karakter),
+`seoDescription` (maksimal 320 karakter), dan `seoKeywords` (array maksimal
+20 kata/frasa, masing-masing maksimal 100 karakter) sebagai field opsional.
+Ketiganya tersimpan terpisah dari `title`, `metaDescription` (ringkasan), dan
+tag artikel. Bila tidak dikirim, `seoTitle` dan `seoDescription` bernilai `null`,
+sedangkan `seoKeywords` berupa array kosong. Respons create dan
+`GET /articles/:slug` mengembalikan ketiga field tersebut. Saat merender SEO,
+gunakan `title` dan `metaDescription` sebagai fallback bila override SEO `null`.
+Daftar kartu `GET /articles` tetap memakai kontrak sebelumnya. Rincian field dan
+validasi tersedia di OpenAPI `/docs` atau `/docs-json`.
+
+Isi `bodyHtml` boleh memuat tautan HTTP(S) atau path internal yang diawali `/`.
+Paragraf dan heading H2/H3 boleh memakai `text-align: left`, `center`, `right`,
+atau `justify`. API menolak URL berbahaya, style lain, script, dan event handler.
+Tautan yang disimpan diberi `target="_blank"` serta `rel="noopener noreferrer"`.
+
 Upload memakai `multipart/form-data`. Asset artikel memakai field `file` dan
 `kind` (`ARTICLE_COVER` atau `ARTICLE_BODY`); banner memakai `title`,
 `description`, dan field file `image`. JPEG, PNG, serta WebP diterima sampai
