@@ -22,12 +22,12 @@ if (scenario.startsWith('legacy_')) {
   containers.legacy = { project: 'eth-web-staging', service: 'web',
     running: scenario === 'legacy_running', healthy: true, aliases: [] }
 }
-if (['upgrade', 'rollback'].includes(scenario)) {
+if (['upgrade', 'rollback', 'article_rollback'].includes(scenario)) {
   containers.old = { project: 'eth-web-staging', service: 'staging-web',
     running: true, healthy: true, image: `eth-web-staging:${oldTag}`,
     aliases: ['staging-web', 'web-staging'] }
 }
-const initial = { scenario, sha, tag, oldTag, containers, mutations: [], images: {} }
+const initial = { scenario, sha, tag, oldTag, containers, mutations: [], images: {}, probes: [] }
 fs.mkdirSync('/test/bin', { recursive: true })
 fs.writeFileSync('/test/state.json', JSON.stringify(initial))
 let helper = fs.readFileSync('/work/deploy/deploy-web-staging.sh', 'utf8')
@@ -70,7 +70,7 @@ const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
 const args = process.argv.slice(2);
 const value = flag => args[args.indexOf(flag) + 1];
 const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
-if (args[0] === 'network' && args[1] === 'inspect') process.exit(0);
+if (args[0] === 'network' && args[1] === 'inspect') process.exit(state.scenario === 'missing_article_network' && args.at(-1) === 'eth-cms-staging_egress' ? 1 : 0);
 if (args[0] === 'ps') {
   const filters = args.filter((arg, index) => args[index - 1] === '--filter');
   const project = filters.find(arg => arg.startsWith('label=com.docker.compose.project=')).split('=').at(-1);
@@ -85,6 +85,9 @@ if (args[0] === 'inspect') {
   const format = value('--format');
   if (format.includes('.State.Status')) console.log('running ' + (item.healthy ? 'healthy' : 'unhealthy'));
   else if (format.includes('.Config.Image')) console.log(item.image);
+  else if (format.includes('.Config.Env')) console.log('NUXT_API_BASE_URL=' + (state.scenario === 'missing_api_url' ? '' : 'http://api:3001'));
+  else if (format.includes('eth-cms-staging_egress')) { if (state.scenario !== 'wrong_api_network') console.log('connected'); }
+  else if (format.includes('eth-cms-production_egress')) { if (state.scenario === 'network_inspect_failure') process.exit(1); if (state.scenario === 'cross_environment_network') console.log('connected'); }
   else if (format.includes('.Aliases')) console.log(item.aliases.join('\\n'));
   else throw new Error('Unexpected inspect format: ' + format);
   process.exit(0);
@@ -123,6 +126,19 @@ if (args[0] === 'compose') {
 throw new Error('Unexpected Docker boundary: ' + args);
 `, { mode: 0o755 })
 
+fs.writeFileSync('/test/bin/curl', `#!/usr/local/bin/node
+const fs = require('node:fs');
+const file = '/test/state.json';
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+const args = process.argv.slice(2);
+if (args[args.indexOf('--header') + 1] !== 'Host: staging.ethcargoindo.com') throw new Error('Wrong staging Host header');
+const path = new URL(args.at(-1)).pathname;
+if (!['/api/article-homepage', '/artikel'].includes(path)) throw new Error('Unexpected article probe');
+state.probes.push(path); fs.writeFileSync(file, JSON.stringify(state));
+console.log(state.scenario === 'article_redirect' ? '302' : '200');
+process.exit((path === '/api/article-homepage' && ['article_homepage_failure', 'article_rollback'].includes(state.scenario)) || (path === '/artikel' && state.scenario === 'article_page_failure') ? 22 : 0);
+`, { mode: 0o755 })
+
 const result = spawnSync('/bin/bash', [helperPath], { input: sha + '\n', encoding: 'utf8', timeout: 30_000 })
 const output = result.stdout + result.stderr
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
@@ -133,13 +149,14 @@ if (['bootstrap', 'upgrade'].includes(scenario)) {
   assert.equal(result.status, 0, output)
   assert.equal(final.containers.current.image, `eth-web-staging:${tag}`)
   assert(!final.containers.current.aliases.includes('web'))
+  assert.deepEqual(final.probes, ['/api/article-homepage', '/artikel'])
 } else {
   assert.notEqual(result.status, 0, output)
-  if (scenario === 'rollback') {
+  if (['rollback', 'article_rollback'].includes(scenario)) {
     assert.equal(final.containers.current.image, `eth-web-staging:${oldTag}`)
     assert(output.includes('staging rollback succeeded'), output)
     assert(!final.containers.current.aliases.includes('web'))
-  } else if (['bootstrap_failure', 'unsafe_alias', 'missing_route'].includes(scenario)) {
+  } else if (['bootstrap_failure', 'unsafe_alias', 'missing_route', 'article_homepage_failure', 'article_page_failure', 'article_redirect', 'missing_api_url', 'wrong_api_network', 'cross_environment_network', 'network_inspect_failure'].includes(scenario)) {
     assert.equal(final.containers.current, undefined)
     assert.deepEqual(final.mutations.slice(-2), ['stop', 'rm'])
   } else {

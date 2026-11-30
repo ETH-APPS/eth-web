@@ -26,9 +26,12 @@ dimiliki project CMS dan hanya berisi API sebelum web ditambahkan. Web tetap
 berada di network gateway; database tetap di network internal CMS. Tidak ada
 port baru yang dipublikasikan atau API yang ditambahkan ke network gateway.
 
-**Pemasangan Compose baru dan pemulihan artikel di VM belum diverifikasi.**
-Backup Compose terpasang, validasi kandidat, lalu recreate hanya web dengan
-image existing, staging dahulu dan production setelah hasil staging diperiksa.
+Operator telah memasang Compose staging dari `b035bca` dan melakukan recreate
+dengan image existing. Pada 08:13 UTC, `/api/article-homepage` dan `/artikel`
+melalui gateway staging merespons **200**. Backup:
+`/etc/eth-web/staging/web.compose.yaml.before-articles-20261130T081320Z-4133700`.
+Command pemulihan production sudah disiapkan, tetapi output pelaksanaannya
+belum diberikan; pemulihan artikel production belum dinyatakan terverifikasi.
 Pertahankan secret Ducking dan origin production. Jangan memakai `compose down`.
 Promosikan patch melalui PR setelah file VM terpasang; helper staging membandingkan
 Compose dengan source, sehingga re-run SHA lama ditolak ketika file baru aktif.
@@ -36,7 +39,43 @@ Perubahan Compose web tidak memicu build CMS staging melalui filter path saat in
 bila seluruh tree kandidat berbeda saat promosi CMS berikutnya, dispatch CMS
 staging pada head baru terlebih dahulu sebelum promosi production.
 
-## Layanan aktif
+## Pemeriksaan helper sebelum promosi berikutnya
+
+Helper web di repository sekarang memeriksa keberadaan network API sebelum
+deploy, URL API runtime, koneksi ke network API yang tepat, dan tidak adanya
+koneksi ke network API environment lain. `/api/article-homepage` serta `/artikel`
+wajib merespons tepat HTTP 200 melalui gateway dengan Host environment tujuan.
+Container healthy dengan artikel 502 atau redirect tidak dianggap deploy sukses;
+setelah swap gagal, helper menjalankan rollback aplikasi existing.
+
+Helper production membandingkan hash konfigurasi Compose sebelum melewati deploy
+image yang sama, termasuk perubahan environment/network. Drift runtime juga
+memaksa recreate. Jalur "already deployed" tetap memeriksa endpoint artikel.
+Kedua helper harus dipasang root-owned di VM agar pemeriksaan baru aktif.
+
+Urutan rilis kandidat dari `dev`:
+
+1. Backup dan pasang `deploy/deploy-web-staging.sh` ke
+   `/usr/local/sbin/deploy-eth-web-staging` dan `deploy/deploy-web.sh` ke
+   `/usr/local/sbin/deploy-eth-web`, masing-masing `root:root 0755`, dari exact
+   SHA kandidat yang sudah ditinjau. Gunakan lock deployment dan validasi
+   `bash -n`/checksum. Git push tidak memperbarui salinan root-owned tersebut.
+2. Cocokkan Compose root-owned staging/production dengan `web-staging.compose.yaml`
+   dan `web.compose.yaml` pada kandidat (`root:root 0644`). Compose staging sudah
+   terpasang dari `b035bca`; konfirmasi hasil pemulihan production sebelum rilis.
+3. Pengguna review dan merge PR `dev` → `staging`. Tunggu workflow CMS dan web
+   staging sukses; periksa login/editor CMS, scroll/fullscreen toolbar, tautan
+   artikel, serta smoke test artikel. Helper/Compose staging harus cocok source
+   merge tersebut. Jalankan CMS staging dahulu bila contract API ikut berubah.
+4. Setelah staging diterima, pengguna review dan merge PR `staging` → `main`.
+   Tunggu kedua workflow production dan verifikasi HTTPS publik, bukan hanya
+   health. Promosi source tidak menyalin akun, permission, atau konten database.
+
+Pengujian helper: `bash deploy/tests/test-web-staging.sh` dan
+`bash deploy/tests/test-web-production.sh`. Keduanya menggunakan sandbox Linux
+tanpa network atau Docker socket host; tidak menjalankan operasi VM.
+
+## Baseline layanan sebelum integrasi artikel
 
 | Layanan | Branch rilis | Image aktif | Kondisi |
 | --- | --- | --- | --- |
@@ -88,11 +127,12 @@ sedang healthy di staging. SHA artifact wajib ada dalam riwayat `staging` dan
 Manifest menyimpan `sourceSha` production, `artifactSourceSha` staging, dan
 `sourceTree`. Rilis web membangun image dari source branch tujuannya.
 
-**Aktivasi perbaikan merge PR belum diverifikasi di VM.** Helper lama mewajibkan
-commit `main` sendiri ada di riwayat staging, sehingga merge PR dapat gagal
-meskipun isi file identik. Re-run tidak mengganti helper root-owned. Pasang helper
-yang sudah dipromosikan melalui PR sebelum menjalankan workflow production
-pada head terbaru; ikuti [runbook aktivasi](cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
+**Aktivasi perbaikan merge PR sudah diverifikasi operator.** Helper production
+memiliki checksum `cea846ae…`, owner/mode `root:root 755`, dan CMS/API production
+sudah memakai artifact staging `6dac0ca92e51`. Helper lama mewajibkan commit
+`main` sendiri ada di riwayat staging, sehingga merge PR gagal meskipun tree
+identik. Re-run tidak mengganti helper root-owned. Riwayat prosedur pemasangan
+ada di [runbook aktivasi](cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
 
 Untuk sinkronisasi repository tanpa perubahan aplikasi dan tanpa rilis VM,
 marker `[skip ci]` pada pesan commit merge melewati workflow push. Pengecualian
@@ -164,7 +204,8 @@ helper sandbox dan uji Compose lokal terisolasi juga lulus.
 
 ## Batas kondisi saat ini
 
-Artikel web masih berasal dari katalog lokal; integrasi ke API belum dirilis.
+Artikel web sudah memakai API; koneksi staging telah dipulihkan dan hasil
+pemulihan production masih menunggu output operator seperti checkpoint di atas.
 Staging dipublikasikan sementara dengan `noindex` atas persetujuan operator;
 Cloudflare Access belum aktif. `noindex` tidak membatasi akses pengunjung.
 

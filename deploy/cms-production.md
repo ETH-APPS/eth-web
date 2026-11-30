@@ -11,7 +11,13 @@ Lihat [ringkasan deployment](README.md) sebelum menjalankan prosedur VM.
 
 ## Aktivasi perbaikan promosi merge PR
 
-**Status implementasi repository; pemasangan dan deployment VM belum diverifikasi.**
+**Aktivasi terverifikasi operator, 30 November 2026:** helper baru memiliki
+checksum `cea846ae7592b8258406c9fc7f8a19e6bc0ece72f3963cda86ae005e18df656c`
+dan mode `root:root 755`. CMS/API production kemudian terkonfirmasi healthy
+dengan image `6dac0ca92e51`, sama dengan staging. Snapshot rilis `642a600` pada
+pembukaan dokumen mendahului aktivasi ini. Penerimaan artikel web dicatat di
+[ringkasan deployment](README.md).
+
 Helper baru menerima exact SHA pemicu `main`, lalu membaca label revision dari
 image ID API yang sedang healthy di staging. Commit artifact harus tersedia di
 Git dan menjadi ancestor `staging` serta commit production. Seluruh Git tree
