@@ -51,11 +51,18 @@ Merge PR memperbarui branch tujuan dan dapat memicu workflow tersebut. Workflow
 web dan CMS production berbagi antrean `production-release`. Promosi CMS/API
 memerlukan artifact exact SHA yang telah diuji dan masih aktif di staging.
 
-Helper CMS/API saat ini mencari artifact berdasarkan exact SHA, bukan kesamaan
-isi file. Commit baru hasil merge PR ke `main` tidak otomatis memiliki artifact
-staging. Prosedur artifact untuk SHA hasil merge perlu disiapkan sebelum rilis
-CMS/API; approval PR saja belum memenuhi persyaratan helper tersebut. Rilis web
-membangun image dari source branch tujuannya.
+Helper CMS/API di repository memetakan commit `main` ke exact SHA image API yang
+sedang healthy di staging. SHA artifact wajib ada dalam riwayat `staging` dan
+`main`, serta seluruh source tree artifact harus identik dengan source tree
+`main`. Ketiga image tetap memakai SHA/tag staging; production tidak build ulang.
+Manifest menyimpan `sourceSha` production, `artifactSourceSha` staging, dan
+`sourceTree`. Rilis web membangun image dari source branch tujuannya.
+
+**Aktivasi perbaikan merge PR belum diverifikasi di VM.** Helper lama mewajibkan
+commit `main` sendiri ada di riwayat staging, sehingga merge PR dapat gagal
+meskipun isi file identik. Re-run tidak mengganti helper root-owned. Pasang helper
+yang sudah dipromosikan melalui PR sebelum menjalankan workflow production
+pada head terbaru; ikuti [runbook aktivasi](cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
 
 Untuk sinkronisasi repository tanpa perubahan aplikasi dan tanpa rilis VM,
 marker `[skip ci]` pada pesan commit merge melewati workflow push. Pengecualian
