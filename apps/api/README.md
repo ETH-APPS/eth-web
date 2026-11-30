@@ -131,6 +131,7 @@ Endpoint publik tanpa autentikasi:
 
 | Method | Path | Fungsi |
 | --- | --- | --- |
+| GET | `/article-homepage` | Hero, populer, artikel per kategori, dan semua artikel untuk halaman `/artikel` |
 | GET | `/articles` | Daftar kartu artikel, pagination, pencarian, dan filter |
 | GET | `/articles/:slug` | Detail artikel, HTML, gambar, banner, dan profil penulis |
 | GET | `/categories` | Semua kategori artikel, diurutkan berdasarkan nama |
@@ -146,6 +147,17 @@ belum terbit menghasilkan 404. Rincian query, batas, dan contoh respons ada di
 [kontrak public read API](../../docs/article-cms/01-api-plan.md#kontrak-get-articles-dan-get-articlesslug)
 dan OpenAPI `/docs-json`.
 
+`GET /article-homepage?page=1&limit=12` mengembalikan `data.featured` (maksimal
+3 kartu), `data.popular` (maksimal 5 kartu), `data.categories` (section tiap
+kategori CMS yang memiliki artikel terbit), dan `data.allArticles` (daftar
+berpagination). Query `page` dan `limit` hanya mengatur `allArticles`, memakai
+default/batas yang sama dengan `GET /articles`. Section kategori berisi
+`category`, `items` (maksimal 6 kartu), dan `pagination`; lanjutkan dengan
+`GET /articles?category=<slug>&page=2&limit=6`. Semua section memakai urutan
+artikel terbaru dan satu snapshot database. `popular` mengikuti perilaku web
+existing, **belum** memakai statistik pembaca. Rincian bentuk respons dan
+catatan integrasi ada di [kontrak homepage artikel](../../docs/article-cms/01-api-plan.md#kontrak-get-article-homepage).
+
 `GET /categories` dan `GET /tags` mengembalikan array pada `data`, berisi `id`,
 `name`, dan `slug`, dengan urutan `name ASC, id ASC`. Keduanya memakai list
 taksonomi yang sama dengan CMS, termasuk kategori/tag yang belum dipakai artikel.
@@ -154,8 +166,8 @@ Pembuatan kategori/tag tetap melalui endpoint CMS yang memerlukan izin.
 
 Untuk sumber sitemap, baca `GET /articles?page=1&limit=100`, lanjutkan sampai
 `pagination.totalPages`, lalu gunakan `slug`, `publishedAt`, dan `updatedAt` dari
-setiap kartu. Integrasi sitemap frontend dan migrasi artikel lama dikerjakan
-terpisah.
+setiap kartu. Sitemap web sekarang memakai sumber API ini; migrasi seluruh
+artikel lama belum selesai.
 
 Endpoint CMS:
 

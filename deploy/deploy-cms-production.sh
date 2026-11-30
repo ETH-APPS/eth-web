@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
 # Promote the exact artifacts currently healthy in CMS staging to CMS production.
-# The main commit is read from stdin; no free-form arguments or rebuilds are allowed.
+# The main commit is read from stdin. Its full source tree must match the running
+# staging artifacts; merge commits may differ. No arguments or rebuilds are allowed.
 
 set -Eeuo pipefail
 
@@ -301,9 +302,32 @@ TARGET_SHA="$(git_as_ethapps "$REPO_DIR" rev-parse --verify 'refs/remotes/origin
 readonly TARGET_SHA
 [[ "$TARGET_SHA" == "$REQUESTED_SHA" ]] \
   || fail "origin/main moved: workflow requested ${REQUESTED_SHA}, current head is ${TARGET_SHA}"
-git_as_ethapps "$REPO_DIR" merge-base --is-ancestor "$TARGET_SHA" refs/remotes/origin/staging \
-  || fail 'requested production source is not in staging history'
-TARGET_TAG="$(git_as_ethapps "$REPO_DIR" rev-parse --short=12 "$TARGET_SHA")"
+# Resolve the tested source from the actual running image, not staging HEAD:
+# docs-only commits can advance that branch without deploying new artifacts.
+STAGING_API_ID="$(single_container_id api "$STAGING_PROJECT_NAME")"
+readonly STAGING_API_ID
+STAGING_CMS_ID="$(single_container_id cms "$STAGING_PROJECT_NAME")"
+readonly STAGING_CMS_ID
+wait_healthy "$STAGING_API_ID" 1 || fail 'staging API is not healthy'
+wait_healthy "$STAGING_CMS_ID" 1 || fail 'staging CMS is not healthy'
+STAGING_API_IMAGE_ID="$(docker inspect --format '{{.Image}}' "$STAGING_API_ID")"
+readonly STAGING_API_IMAGE_ID
+ARTIFACT_SHA="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$STAGING_API_IMAGE_ID")"
+readonly ARTIFACT_SHA
+[[ "$ARTIFACT_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'staging API image has an invalid source revision'
+[[ "$(git_as_ethapps "$REPO_DIR" rev-parse --verify "${ARTIFACT_SHA}^{commit}")" == "$ARTIFACT_SHA" ]] \
+  || fail 'staging artifact source commit is unavailable'
+git_as_ethapps "$REPO_DIR" merge-base --is-ancestor "$ARTIFACT_SHA" refs/remotes/origin/staging \
+  || fail 'staging artifact source is not in staging history'
+git_as_ethapps "$REPO_DIR" merge-base --is-ancestor "$ARTIFACT_SHA" "$TARGET_SHA" \
+  || fail 'staging artifact source is not in production history'
+SOURCE_TREE="$(git_as_ethapps "$REPO_DIR" rev-parse --verify "${TARGET_SHA}^{tree}")"
+readonly SOURCE_TREE
+ARTIFACT_TREE="$(git_as_ethapps "$REPO_DIR" rev-parse --verify "${ARTIFACT_SHA}^{tree}")"
+readonly ARTIFACT_TREE
+[[ "$SOURCE_TREE" == "$ARTIFACT_TREE" ]] \
+  || fail 'production source tree differs from the artifact currently running in staging; deploy and test the matching source in staging first'
+TARGET_TAG="$(git_as_ethapps "$REPO_DIR" rev-parse --short=12 "$ARTIFACT_SHA")"
 readonly TARGET_TAG
 [[ "$TARGET_TAG" =~ ^[0-9a-f]{12,40}$ ]] || fail 'Git did not produce a safe image tag'
 readonly RELEASE_DIR="${RELEASE_ROOT}/${TARGET_SHA}"
@@ -330,7 +354,7 @@ cmp --silent "$COMPOSE_FILE_PATH" "${RELEASE_DIR}/deploy/cms.compose.yaml" \
 
 compose "$TARGET_TAG" config --quiet
 for image in "$API_IMAGE" "$MIGRATION_IMAGE" "$CMS_IMAGE"; do
-  revision_matches "$image" "$TARGET_SHA" || fail "tested staging artifact is missing or has the wrong revision: ${image}"
+  revision_matches "$image" "$ARTIFACT_SHA" || fail "tested staging artifact is missing or has the wrong revision: ${image}"
 done
 API_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$API_IMAGE")"
 readonly API_IMAGE_ID
@@ -338,18 +362,13 @@ MIGRATION_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$MIGRATION_IMAGE"
 readonly MIGRATION_IMAGE_ID
 CMS_IMAGE_ID="$(docker image inspect --format '{{.Id}}' "$CMS_IMAGE")"
 readonly CMS_IMAGE_ID
-STAGING_API_ID="$(single_container_id api "$STAGING_PROJECT_NAME")"
-readonly STAGING_API_ID
-STAGING_CMS_ID="$(single_container_id cms "$STAGING_PROJECT_NAME")"
-readonly STAGING_CMS_ID
-wait_healthy "$STAGING_API_ID" 1 || fail 'staging API is not healthy'
-wait_healthy "$STAGING_CMS_ID" 1 || fail 'staging CMS is not healthy'
 [[ "$(docker inspect --format '{{.Config.Image}}' "$STAGING_API_ID")" == "$API_IMAGE" \
   && "$(docker inspect --format '{{.Image}}' "$STAGING_API_ID")" == "$API_IMAGE_ID" ]] \
   || fail 'requested API artifact is not the artifact currently running in staging'
 [[ "$(docker inspect --format '{{.Config.Image}}' "$STAGING_CMS_ID")" == "$CMS_IMAGE" \
   && "$(docker inspect --format '{{.Image}}' "$STAGING_CMS_ID")" == "$CMS_IMAGE_ID" ]] \
   || fail 'requested CMS artifact is not the artifact currently running in staging'
+log "production source=${TARGET_SHA} staging artifact source=${ARTIFACT_SHA} tree=${SOURCE_TREE}"
 log "promoting tested artifacts: api=${API_IMAGE_ID} migration=${MIGRATION_IMAGE_ID} cms=${CMS_IMAGE_ID}"
 validate_environment
 protected_unchanged || fail 'protected containers changed during production preflight'
@@ -464,10 +483,10 @@ protected_unchanged || fail 'production containers changed during production dep
 
 install -d -o root -g root -m 0750 "$MANIFEST_ROOT"
 readonly MANIFEST_PATH="${MANIFEST_ROOT}/${RELEASE_TIME}-${TARGET_SHA}.json"
-printf '{"sourceSha":"%s","imageTag":"%s","apiImageId":"%s","migrationImageId":"%s","cmsImageId":"%s","previousImageTag":"%s","databaseBackup":"%s"}\n' \
-  "$TARGET_SHA" "$TARGET_TAG" "$API_IMAGE_ID" "$MIGRATION_IMAGE_ID" "$CMS_IMAGE_ID" "$OLD_TAG" "$BACKUP_PATH" \
+printf '{"sourceSha":"%s","artifactSourceSha":"%s","sourceTree":"%s","imageTag":"%s","apiImageId":"%s","migrationImageId":"%s","cmsImageId":"%s","previousImageTag":"%s","databaseBackup":"%s"}\n' \
+  "$TARGET_SHA" "$ARTIFACT_SHA" "$SOURCE_TREE" "$TARGET_TAG" "$API_IMAGE_ID" "$MIGRATION_IMAGE_ID" "$CMS_IMAGE_ID" "$OLD_TAG" "$BACKUP_PATH" \
   > "$MANIFEST_PATH"
 
 swap_started=false
-log "successfully deployed ${TARGET_SHA}; staging, production web, gateway, and tunnel are unchanged"
+log "successfully deployed ${TARGET_SHA} using staging artifacts ${ARTIFACT_SHA}; staging, production web, gateway, and tunnel are unchanged"
 log "release manifest: ${MANIFEST_PATH}"

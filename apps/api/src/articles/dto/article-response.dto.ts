@@ -178,6 +178,42 @@ export class ArticleListResponseDto {
   pagination!: ArticlePaginationResponseDto;
 }
 
+export class ArticleCategorySectionResponseDto extends ArticleListResponseDto {
+  @ApiProperty({ type: () => TaxonomyResponseDto })
+  category!: TaxonomyResponseDto;
+}
+
+export class ArticleHomepageResponseDto {
+  @ApiProperty({
+    type: () => ArticleCardResponseDto,
+    isArray: true,
+    description: 'Up to 3 latest published articles for the hero carousel',
+  })
+  featured!: ArticleCardResponseDto[];
+
+  @ApiProperty({
+    type: () => ArticleCardResponseDto,
+    isArray: true,
+    description:
+      'Up to 5 latest published articles, matching the current popular carousel. No readership ranking is available yet.',
+  })
+  popular!: ArticleCardResponseDto[];
+
+  @ApiProperty({
+    type: () => ArticleCategorySectionResponseDto,
+    isArray: true,
+    description:
+      'Nonempty CMS categories ordered by name then ID, each with up to 6 latest published articles and pagination totals',
+  })
+  categories!: ArticleCategorySectionResponseDto[];
+
+  @ApiProperty({
+    type: () => ArticleListResponseDto,
+    description: 'All published articles; page and limit apply only here',
+  })
+  allArticles!: ArticleListResponseDto;
+}
+
 export class ArticleDetailResponseDto extends CreatedArticleResponseDto {
   @ApiProperty({
     description:

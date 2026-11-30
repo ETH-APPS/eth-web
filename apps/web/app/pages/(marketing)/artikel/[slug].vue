@@ -1,51 +1,59 @@
 <script setup lang="ts">
-import { articleBySlug, articles, formatArticleDate } from '~/content/articleCatalog'
-import { blogAuthor } from '~/constants/blogAuthor'
+import axios from 'axios'
+import { articleCard, formatArticleDate, prepareArticleContent } from '~/utils/articlePresentation'
 
 definePageMeta({
   layout: 'marketing',
-  async validate(route) {
-    const { articleBySlug } = await import('~/content/articleCatalog')
-    return articleBySlug.has(String(route.params.slug ?? ''))
-  },
+  key: route => String(route.params.slug),
 })
 
 const route = useRoute()
-const article = computed(() => articleBySlug.get(String(route.params.slug ?? '')))
+const detail = usePublishedArticle(() => String(route.params.slug ?? ''))
+const { data: article, isPending, error, refetch } = detail
+try {
+  await detail.suspense()
+  if (detail.error.value)
+    throw detail.error.value
+}
+catch (cause) {
+  const missing = axios.isAxiosError(cause) && cause.response?.status === 404
+  throw createError({ statusCode: missing ? 404 : 502, statusMessage: missing ? 'Artikel tidak ditemukan' : 'Artikel belum dapat dimuat', cause })
+}
+const content = computed(() => prepareArticleContent(article.value?.bodyHtml ?? ''))
+const catalog = useAllBlogArticles()
 const siteUrl = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useRequestURL().origin : '')
 
 const relatedArticles = computed(() => {
   if (!article.value)
     return []
 
-  return articles
+  return (catalog.data.value ?? [])
     .filter(candidate => candidate.slug !== article.value!.slug)
     .map(candidate => ({
       article: candidate,
-      score: candidate.tags.filter(tag => article.value!.tags.includes(tag)).length,
+      score: candidate.tags.filter(tag => article.value!.tags.some(current => current.id === tag.id)).length,
     }))
     .sort((first, second) => second.score - first.score || second.article.publishedAt.localeCompare(first.article.publishedAt))
     .slice(0, 3)
-    .map(({ article: candidate }) => ({
-      id: candidate.slug,
-      title: candidate.title,
-      releaseDate: formatArticleDate(candidate.publishedAt),
-      image: candidate.image,
-      imageAlt: candidate.imageAlt,
-      to: `/artikel/${candidate.slug}`,
-    }))
+    .map(({ article: candidate }) => articleCard(candidate))
 })
 
 useSeoMeta({
-  title: () => article.value ? `${article.value.title} | ETH Cargo` : 'Artikel | ETH Cargo',
-  description: () => article.value?.description ?? '',
-  ogTitle: () => article.value ? `${article.value.title} | ETH Cargo` : 'Artikel | ETH Cargo',
-  ogDescription: () => article.value?.description ?? '',
+  title: () => article.value ? article.value.seoTitle || `${article.value.title} | ETH Cargo` : 'Artikel | ETH Cargo',
+  description: () => (article.value?.seoDescription || article.value?.metaDescription) ?? '',
+  ogTitle: () => article.value ? article.value.seoTitle || `${article.value.title} | ETH Cargo` : 'Artikel | ETH Cargo',
+  ogDescription: () => (article.value?.seoDescription || article.value?.metaDescription) ?? '',
   ogImage: () => article.value
-    ? siteUrl ? new URL(article.value.image, siteUrl).href : article.value.image
+    ? siteUrl ? new URL(article.value.cover.url, siteUrl).href : article.value.cover.url
     : '',
   ogType: 'article',
 })
+
+useHead(() => ({
+  meta: article.value?.seoKeywords.length
+    ? [{ name: 'keywords', content: article.value.seoKeywords.join(', ') }]
+    : [],
+}))
 
 if (siteUrl) {
   const homepage = new URL('/', siteUrl).href
@@ -57,6 +65,7 @@ if (siteUrl) {
     const articleUrl = new URL(`/artikel/${encodeURIComponent(article.value.slug)}`, homepage).href
 
     return {
+      link: [{ rel: 'canonical', href: articleUrl }],
       script: [{
         key: 'blog-posting-schema',
         type: 'application/ld+json',
@@ -67,13 +76,14 @@ if (siteUrl) {
           url: articleUrl,
           mainEntityOfPage: articleUrl,
           headline: article.value.title,
-          description: article.value.description,
+          description: article.value.metaDescription,
           datePublished: article.value.publishedAt,
           dateModified: article.value.updatedAt,
-          image: new URL(article.value.image, homepage).href,
+          image: new URL(article.value.cover.url, homepage).href,
           author: {
             '@type': 'Person',
-            name: article.value.author,
+            name: article.value.author.name,
+            url: new URL(`/artikel/author/${encodeURIComponent(article.value.author.slug)}`, homepage).href,
           },
           publisher: {
             '@type': 'Organization',
@@ -89,26 +99,29 @@ if (siteUrl) {
 </script>
 
 <template>
-  <div v-if="article">
-    <MarketingBlogMobileArticleToc :table-of-contents="article.toc" />
+  <MarketingBlogDataState :pending="isPending" :error="error" @retry="refetch()" />
+  <div v-if="article && !error" :key="article.slug">
+    <MarketingBlogMobileArticleToc :table-of-contents="content.toc" />
 
     <MarketingBlogArticleHero
       :title="article.title"
-      :author="article.author"
-      :author-to="blogAuthor.to"
+      :author="article.author.name"
+      :author-to="`/artikel/author/${encodeURIComponent(article.author.slug)}`"
       :updated-at="formatArticleDate(article.updatedAt)"
       :released-at="formatArticleDate(article.publishedAt)"
-      :image="article.image"
-      :image-alt="article.imageAlt"
+      :image="article.cover.url"
+      :image-alt="article.coverImageAlt"
     />
 
     <MarketingBlogArticleContent
       :title="article.title"
-      :author="article.author"
-      :tags="article.tags"
+      :author="article.author.name"
+      :tags="article.tags.map(tag => tag.name)"
+      :author-profile="article.author"
+      :banner="article.banner"
       :key-points="article.keyPoints"
-      :body-html="article.bodyHtml"
-      :table-of-contents="article.toc"
+      :body-html="content.bodyHtml"
+      :table-of-contents="content.toc"
       :related-articles="relatedArticles"
     />
   </div>

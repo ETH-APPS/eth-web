@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import type { RouteLocationRaw } from 'vue-router'
 
 interface CategoryPost {
   id: string
@@ -15,7 +16,7 @@ const props = withDefaults(defineProps<{
   sectionId: string
   title: string
   posts: readonly CategoryPost[]
-  viewAllTo?: string
+  viewAllTo?: RouteLocationRaw
   autoplayDelay?: number
 }>(), {
   viewAllTo: '#featured-blog',

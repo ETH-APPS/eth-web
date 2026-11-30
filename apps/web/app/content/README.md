@@ -1,9 +1,13 @@
 # Artikel lokal
 
+Katalog dan HTML di folder ini dipertahankan sebagai arsip/sumber migrasi.
+Halaman publik, profil penulis, dan sitemap sekarang mengambil artikel dari API;
+data lokal ini tidak dipakai sebagai fallback ketika API kosong atau gagal.
+
 Metadata tujuh artikel berada di `articleCatalog.ts`. Isi masing-masing artikel
 berada di `articles/<slug>.html`; gambar berada di
 `public/images/articles/<slug>/`. Slug publik berada di `articleSlugs.ts` dan
-dipakai juga oleh sitemap.
+menjadi referensi URL lama yang harus dipertahankan saat migrasi ke backend.
 
 - Isi HTML hanya memuat konten artikel. Jangan memasukkan navigasi, daftar isi
   lama, script, event handler, atau style inline.

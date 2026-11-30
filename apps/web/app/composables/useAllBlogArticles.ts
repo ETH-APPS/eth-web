@@ -1,4 +1,6 @@
-import { articles, formatArticleDate } from '~/content/articleCatalog'
+import { useQuery } from '@tanstack/vue-query'
+import { getArticleCatalog } from '~/services/api/articles'
+import { articleCard } from '~/utils/articlePresentation'
 
 export interface BlogArticleListItem {
   id: string
@@ -11,15 +13,13 @@ export interface BlogArticleListItem {
 }
 
 export function useAllBlogArticles() {
-  const allArticles: BlogArticleListItem[] = articles.map(article => ({
-    id: article.slug,
-    title: article.title,
-    releaseDate: formatArticleDate(article.publishedAt),
-    tags: article.tags,
-    image: article.image,
-    imageAlt: article.imageAlt,
-    to: `/artikel/${article.slug}`,
-  }))
-
-  return { allArticles }
+  const { $api } = useNuxtApp()
+  const query = useQuery({
+    queryKey: ['articles', 'catalog'],
+    queryFn: ({ signal }) => getArticleCatalog($api, signal),
+  })
+  return {
+    ...query,
+    allArticles: computed<BlogArticleListItem[]>(() => (query.data.value ?? []).map(articleCard)),
+  }
 }

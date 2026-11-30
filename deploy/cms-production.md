@@ -9,6 +9,62 @@ HTTP 200, dan manifest/backup release tercatat. Backup terpisah
 browser, sesi, serta upload/create/read konten production masih perlu dicatat.
 Lihat [ringkasan deployment](README.md) sebelum menjalankan prosedur VM.
 
+## Aktivasi perbaikan promosi merge PR
+
+**Status implementasi repository; pemasangan dan deployment VM belum diverifikasi.**
+Helper baru menerima exact SHA pemicu `main`, lalu membaca label revision dari
+image ID API yang sedang healthy di staging. Commit artifact harus tersedia di
+Git dan menjadi ancestor `staging` serta commit production. Seluruh Git tree
+artifact dan production wajib sama, termasuk dependency dan file deployment.
+Helper tidak memilih artifact dari head staging yang mungkin sudah maju.
+
+Image API, migration, dan CMS tetap memakai tag serta label revision SHA staging.
+Ketiga artifact wajib tersedia; image ID API/CMS harus cocok dengan container
+staging aktif. Guard head `main`, helper/Compose terpasang, lock, env, backup,
+migration, dan rollback tetap berlaku. Manifest mempertahankan `sourceSha`
+sebagai SHA production dan menambahkan `artifactSourceSha` serta `sourceTree`.
+
+Error lama `requested production source is not in staging history` terjadi karena
+helper memeriksa apakah commit merge baru di `main` adalah ancestor staging.
+Kesamaan isi file tidak memenuhi pemeriksaan tersebut. Mengulang workflow dengan
+helper lama menghasilkan error yang sama; menghapus ancestry check saja masih
+menyisakan ketidakcocokan tag/label image berdasarkan SHA merge.
+
+Urutan aktivasi operator, satu operasi VM per giliran dan periksa output:
+
+1. Promosikan perbaikan melalui PR `dev` → `staging`. Tunggu CMS staging sukses
+   dan uji kandidat. Helper staging serta Compose tidak berubah oleh perbaikan ini.
+2. Setelah staging disetujui, pengguna merge PR `staging` → `main`. Workflow web
+   tetap dapat berjalan sendiri. CMS production yang masih memakai helper lama
+   dapat gagal pada preflight; jangan menganggap production sudah diperbarui.
+3. Pastikan run deployment selesai. Fetch `main` memakai deploy key read-only
+   existing dengan SSH 443, tanpa pull/reset checkout VM atau mengubah Caddyfile.
+   Catat exact SHA `origin/main` yang memuat perbaikan dan cocokkan source dengan PR.
+4. Ambil helper dari exact SHA tersebut ke file sementara root-owned. Validasi
+   `bash -n`, catat SHA-256, dan backup helper production yang terpasang. Ambil lock
+   CMS production, CMS staging, lalu web dengan urutan yang sama dengan helper.
+   Pasang **hanya** helper production ke `/usr/local/sbin/deploy-eth-cms-production`
+   sebagai `root:root 0755`; validasi sintaks, owner/mode, serta kesamaan byte
+   dengan source. Lepaskan lock setelah pemasangan selesai. Compose, sudoers,
+   env, database, Caddy, dan tunnel tidak memerlukan perubahan untuk perbaikan ini.
+5. Jalankan `Deploy CMS production to VM` pada **head `main` terbaru**. Re-run
+   lama tetap membawa `GITHUB_SHA` lama dan ditolak jika `main` sudah maju.
+   Jangan menjalankan helper manual bersamaan dengan workflow.
+6. Periksa log kedua SHA dan tree yang sama, backup sebelum migration, health
+   CMS/API, serta manifest `sourceSha`/`artifactSourceSha`/image ID. Verifikasi
+   image ID production cocok staging dan health HTTPS kedua environment.
+
+Jika source tree tidak cocok, helper berhenti sebelum menyentuh database atau
+mengganti container production. Deploy dan uji source yang sesuai di staging;
+jangan me-retag image untuk menyamarkan label revision. Commit docs-only yang
+ikut masuk production juga mengubah tree; dispatch staging bila filter path
+belum membangun kandidat tersebut.
+
+Verifikasi lokal perbaikan mencakup 32 skenario sandbox, termasuk merge commit
+berbeda SHA dengan tree identik, upgrade/rollback merge, penolakan tree/history/
+revision/image yang salah, serta manifest kedua SHA. Uji dump/restore memakai
+PostgreSQL 17 terpisah. Hasil lokal tidak membuktikan helper baru sudah aktif di VM.
+
 **Bagian berikut adalah catatan bootstrap 29 November dan belum seluruhnya
 diperbarui untuk jalur `main`.** Perintah atau asumsi yang menyebut branch
 `prod` adalah riwayat; jangan jalankan sebagai prosedur rilis baru.

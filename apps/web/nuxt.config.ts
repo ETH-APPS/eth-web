@@ -7,6 +7,7 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   telemetry: false,
   runtimeConfig: {
+    apiBaseUrl: 'http://localhost:3001',
     duckingSigningSecret: '',
     public: {
       siteUrl: '',

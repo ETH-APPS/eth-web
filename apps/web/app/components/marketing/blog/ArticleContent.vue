@@ -11,9 +11,8 @@ import linkDark from '~/assets/images/marketing/Link-dark.png'
 import threadsDark from '~/assets/images/marketing/Threads-dark.png'
 import tiktokDark from '~/assets/images/marketing/Tiktok-dark.png'
 import xDark from '~/assets/images/marketing/X-dark.png'
-import type { ArticleTocSection } from '~/content/articleCatalog'
-import { blogAuthor } from '~/constants/blogAuthor'
-import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
+import type { ArticleAuthor, ArticleTocSection, PublishedArticle } from '#shared/types/article'
+import { whatsappConsultationUrl } from '~/constants/whatsapp'
 
 interface RelatedArticle {
   id: string
@@ -27,6 +26,8 @@ interface RelatedArticle {
 const props = defineProps<{
   title: string
   author: string
+  authorProfile: ArticleAuthor
+  banner: PublishedArticle['banner']
   tags: readonly string[]
   keyPoints: readonly string[]
   bodyHtml: string
@@ -34,7 +35,16 @@ const props = defineProps<{
   relatedArticles: readonly RelatedArticle[]
 }>()
 
-const articleBanner = illustratedCtaBanners.transfer
+const articleBanner = computed(() => ({
+  title: props.banner.title,
+  description: props.banner.description,
+  image: props.banner.image.url,
+  imageWidth: props.banner.image.width,
+  imageHeight: props.banner.image.height,
+  email: 'ethcargo@hotmail.com',
+  ctaLabel: 'Konsultasi Gratis',
+  ctaTo: whatsappConsultationUrl,
+}))
 const tableOfContents = computed(() => props.tableOfContents)
 
 const expandedSections = ref<string[]>([])
@@ -258,12 +268,12 @@ onBeforeUnmount(() => {
                         {{ props.author }}
                       </h2>
                       <p class="mt-1 text-[16px] font-medium text-text-tertiary">
-                        {{ blogAuthor.jobTitle }}
+                        {{ authorProfile.jobTitle }}
                       </p>
                     </div>
 
                     <NuxtLink
-                      :to="blogAuthor.to"
+                      :to="`/artikel/author/${encodeURIComponent(authorProfile.slug)}`"
                       class="inline-flex min-h-11 shrink-0 items-center gap-2 text-[14px] font-medium text-primary-500 transition-colors hover:text-primary-600 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
                     >
                       <span>Lihat Profil</span>
@@ -272,7 +282,7 @@ onBeforeUnmount(() => {
                   </div>
 
                   <p class="mt-5 text-[16px] leading-[1.4] text-text-secondary">
-                    {{ blogAuthor.description }}
+                    {{ authorProfile.bio }}
                   </p>
                 </div>
               </div>

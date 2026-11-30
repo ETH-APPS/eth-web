@@ -27,13 +27,17 @@ import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
 import { ArticleService } from './article.service.js';
 import { CmsAccess } from './cms-access.decorator.js';
 import { ArticleAssetUploadDto } from './dto/article-asset-upload.dto.js';
-import { ArticleQueryDto } from './dto/article-query.dto.js';
+import {
+  ArticleHomepageQueryDto,
+  ArticleQueryDto,
+} from './dto/article-query.dto.js';
 import { CreateArticleDto } from './dto/create-article.dto.js';
 import { CreateBannerDto } from './dto/create-banner.dto.js';
 import { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
 import {
   ArticleBannerResponseDto,
   ArticleDetailResponseDto,
+  ArticleHomepageResponseDto,
   ArticleListResponseDto,
   CreatedArticleResponseDto,
   MediaAssetResponseDto,
@@ -45,6 +49,19 @@ const uploadOptions = { limits: { fileSize: 5 * 1024 * 1024, files: 1 } };
 @Controller()
 export class ArticleController {
   constructor(private readonly articles: ArticleService) {}
+
+  @Get('article-homepage')
+  @ApiTags('Articles')
+  @ApiOperation({
+    summary: 'Read article homepage sections',
+    description:
+      'Published articles only, ordered by publishedAt DESC then id DESC. Returns hero, popular (latest fallback), nonempty CMS category sections, and all articles in one snapshot. Page and limit apply only to allArticles. Use GET /articles for search and filters or subsequent category pages.',
+  })
+  @ApiDataResponse(200, ArticleHomepageResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  homepage(@Query() query: ArticleHomepageQueryDto) {
+    return this.articles.getHomepage(query);
+  }
 
   @Get('articles')
   @ApiTags('Articles')
