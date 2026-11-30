@@ -1,5 +1,18 @@
 # Bootstrap dan promosi CMS/API production
 
+**Status terbaru, 30 November 2026:** rilis CMS/API production sekarang berasal
+dari `main`. Exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07` telah
+dirilis; API/CMS/PostgreSQL production dilaporkan healthy, health/login HTTPS
+HTTP 200, dan manifest/backup release tercatat. Backup terpisah
+`20261130T021623Z-before-main-cutover.dump` berhasil di-restore ke PostgreSQL
+17 terisolasi dengan tabel akun, izin, dan profil berisi data. Penerimaan login
+browser, sesi, serta upload/create/read konten production masih perlu dicatat.
+Lihat [ringkasan deployment](README.md) sebelum menjalankan prosedur VM.
+
+**Bagian berikut adalah catatan bootstrap 29 November dan belum seluruhnya
+diperbarui untuk jalur `main`.** Perintah atau asumsi yang menyebut branch
+`prod` adalah riwayat; jangan jalankan sebagai prosedur rilis baru.
+
 Status 29 November 2026: helper/Compose/sudoers serta env production terpasang dan
 tervalidasi di VM; uji dump/restore database sementara di VM lulus. Branch `prod`
 sudah dibuat pada exact SHA staging `9b1e789`. Push awal tidak membuat run;
@@ -19,7 +32,7 @@ terverifikasi. Login browser, sesi, serta upload/create production belum diuji. 
 [deployment CMS](../docs/cms/02-deployment-plan.md). Operator menjalankan command
 VM satu langkah per giliran; agent tidak mengambil akses SSH.
 
-## Batas layanan dan branch
+## Riwayat bootstrap: batas layanan dan branch
 
 | Bagian | Production CMS/API |
 | --- | --- |
@@ -375,7 +388,7 @@ berhasil, akun bisa sudah tersimpan meskipun grant/profil belum lengkap. Periksa
 output tahap kegagalan dan ulangi dengan email/password yang sama; jangan membuat
 akun pengganti hanya untuk mengatasi error provisioning.
 
-## Handoff setelah provisioning production
+## Riwayat handoff setelah provisioning production
 
 Bootstrap aplikasi, routing, HTTPS, dan akses API admin sudah terverifikasi.
 Penerimaan Fase 5 belum lengkap. Lanjutkan satu operasi VM per giliran:
@@ -428,7 +441,7 @@ Akun admin sekarang sudah diprovisi; backup sesudah provisioning masih perlu dib
 Jalankan uji restore operator pada salinan backup yang relevan sebelum
 menyatakan backup/restore production siap.
 
-## Rencana penyatuan branch production
+## Riwayat rencana penyatuan branch production
 
 Jalur operasional CMS/API tetap `prod` sampai cutover selesai dan terverifikasi.
 Usulan memindahkan sumber rilis CMS/API ke `main` serta urutan cutover ada di

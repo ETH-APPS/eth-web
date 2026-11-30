@@ -1,5 +1,5 @@
 services:
-  web:
+  staging-web:
     image: eth-web-staging:${IMAGE_TAG:?IMAGE_TAG must be set}
     environment:
       NUXT_PUBLIC_SITE_URL: https://staging.ethcargoindo.com
