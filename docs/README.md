@@ -1,0 +1,81 @@
+# Peta dokumentasi ETH Cargo
+
+**Diperbarui 30 November 2026.** Mulai dari dokumen ini untuk mencari konteks.
+Status deployment paling baru diringkas di [deploy/README.md](../deploy/README.md).
+Dokumen fase dan audit menyimpan keputusan/riwayat; checkbox atau snapshot lama
+tidak otomatis menggambarkan kondisi VM sekarang.
+
+## Mulai dari mana?
+
+| Kebutuhan | Baca |
+| --- | --- |
+| Melanjutkan insiden web staging atau deployment | [Ringkasan deployment](../deploy/README.md), lalu [rencana web staging](web-staging-plan.md) |
+| Mengubah backend/API | [AGENTS.md](../AGENTS.md), [backend guidelines](backend-guidelines.md), [API README](../apps/api/README.md) |
+| Mengubah web publik/UI | [AGENTS.md](../AGENTS.md), [arsitektur frontend](frontend-architecture.md), [responsive guidelines](responsive-guidelines.md) |
+| Mengubah CMS | [CMS README](../apps/cms/README.md), [fase CMS](cms/00-phases.md) |
+| Mengintegrasikan artikel web dengan API | [fase artikel](article-cms/00-phases.md), [rencana frontend artikel](article-cms/02-frontend-plan.md) |
+
+## Aturan dan aplikasi
+
+| File | Fungsi |
+| --- | --- |
+| [docs/README.md](README.md) | Indeks seluruh dokumen Markdown repository dan titik awal handoff. |
+| [AGENTS.md](../AGENTS.md) | Instruksi wajib agent untuk perubahan repository. |
+| [CONTEXT.md](../CONTEXT.md) | Istilah dan model domain cargo shipment. |
+| [backend-guidelines.md](backend-guidelines.md) | Konvensi NestJS, validasi, pengujian API, dan verifikasi. |
+| [frontend-architecture.md](frontend-architecture.md) | Struktur dan keputusan arsitektur frontend Nuxt. |
+| [responsive-guidelines.md](responsive-guidelines.md) | Breakpoint, desktop lock, dan matriks verifikasi UI. |
+| [logging.md](logging.md) | Aturan dan konfigurasi logging backend. |
+| [apps/api/README.md](../apps/api/README.md) | Menjalankan API, database lokal, auth, artikel, dan endpoint lain. |
+| [apps/cms/README.md](../apps/cms/README.md) | Menjalankan CMS lokal dan lokasi halaman/komponen UI. |
+| [apps/web/README.md](../apps/web/README.md) | README aplikasi web; saat ini masih template Nuxt, perlu diperbarui. |
+| [apps/web/app/content/README.md](../apps/web/app/content/README.md) | Sumber artikel lokal yang masih dipakai website. |
+
+## Artikel dan CMS
+
+| File | Fungsi |
+| --- | --- |
+| [article-cms/00-phases.md](article-cms/00-phases.md) | Urutan fase artikel berbasis database dan checklist. |
+| [article-cms/01-api-plan.md](article-cms/01-api-plan.md) | Kontrak API artikel, media, kategori, tag, banner, dan public read. |
+| [article-cms/02-frontend-plan.md](article-cms/02-frontend-plan.md) | Rencana mengalihkan pembaca web dari katalog lokal ke API. |
+| [cms/00-phases.md](cms/00-phases.md) | Fase UI, sesi, create, dan rilis dashboard CMS; beberapa catatan branch lama bersifat riwayat. |
+| [cms/01-frontend-plan.md](cms/01-frontend-plan.md) | Struktur halaman CMS, integrasi form, HTTP, dan sesi. |
+| [cms/02-deployment-plan.md](cms/02-deployment-plan.md) | Checklist serta catatan rinci bootstrap CMS/API/database. Baca status terbaru di bagian atas. |
+
+## Deployment dan operasional
+
+| File | Fungsi |
+| --- | --- |
+| [deploy/README.md](../deploy/README.md) | **Sumber utama status deployment dan handoff terbaru**, alur rilis, lokasi VM, dan prioritas perbaikan. |
+| [deploy/cms-production.md](../deploy/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
+| [web-staging-plan.md](web-staging-plan.md) | Checklist web staging, konsolidasi branch, dan integrasi artikel; memuat insiden alias gateway. |
+| [alur-akses-website.md](alur-akses-website.md) | Penjelasan Cloudflare Tunnel, Caddy, DNS, dan akses browser ke VM. |
+| [ducking-product-flow.md](ducking-product-flow.md) | Alur request produk Ducking di Home, kontrak internal, secret, dan pengujian. |
+
+## Cargo shipment
+
+| File | Fungsi |
+| --- | --- |
+| [cargo-shipment-overall-flow.md](cargo-shipment-overall-flow.md) | Alur bisnis dan aturan cargo shipment. |
+| [cargo-shipment-backend-roadmap.md](cargo-shipment-backend-roadmap.md) | Tahapan implementasi backend pengajuan, invoice, tracking, dan pengiriman. |
+
+## SEO
+
+| File | Fungsi |
+| --- | --- |
+| [seo/progress.md](seo/progress.md) | Ringkasan progres SEO dan syarat sebelum mengklaim fitur live. |
+| [seo/next-plan.md](seo/next-plan.md) | Rencana lanjutan SEO, canonical, sitemap, dan verifikasi. |
+| [seo/metadata-checklist.md](seo/metadata-checklist.md) | Checklist metadata per halaman. |
+| [seo/metadata-handoff.md](seo/metadata-handoff.md) | Pemetaan kebutuhan metadata ke route dan handoff implementasi. |
+| [seo/audit-history.md](seo/audit-history.md) | Bukti audit SEO per area. |
+| [seo/archive/2026-11-audit-notes.md](seo/archive/2026-11-audit-notes.md) | Catatan audit lengkap November 2026; arsip, bukan status live. |
+
+## Perawatan dokumentasi berikutnya
+
+- Perbarui `apps/web/README.md` yang masih template Nuxt dan rapikan bagian
+  template bawaan di `apps/api/README.md` setelah tugas deployment prioritas selesai.
+- Rekonsiliasi checklist fase lama dengan bukti rilis terbaru. Pertahankan
+  riwayat, tetapi gunakan ringkasan deployment sebagai titik awal operasional.
+- Setelah memperbaiki web staging, catat SHA, alias Docker, hasil canonical,
+  health, serta status koneksi network di `deploy/README.md` dan
+  `web-staging-plan.md`.

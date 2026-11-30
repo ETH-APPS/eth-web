@@ -1,12 +1,23 @@
 # Deployment CMS, API, dan database
 
+**Status terbaru, 30 November 2026:** CMS/API staging dan production telah
+dirilis pada exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07`.
+Production sekarang bersumber dari `main`, bukan `prod`. Web production juga
+dirilis dari `main`. Backup production sebelum cutover sudah diuji restore ke
+PostgreSQL 17 terpisah. Penerimaan login browser/sesi dan create/read konten
+production masih terbuka. Web staging sementara terisolasi dari gateway akibat
+alias Docker `web` bertabrakan dengan production. Gunakan
+[ringkasan deployment](../../deploy/README.md) untuk kondisi aktif dan prioritas.
+Bagian checkpoint 29 November di bawah dipertahankan sebagai **riwayat**, bukan
+instruksi rilis terbaru.
+
 Rencana dan catatan operasional. Disepakati 27 November 2026; status diperbarui
 29 November 2026 berdasarkan log Actions, output VM, dan screenshot operator.
 Ikuti [fase CMS](00-phases.md) serta [operasional existing](../../deploy/README.md).
 Rilis CMS dijalankan setelah login/create lokal lulus. Perubahan VM, DNS, secret,
 atau helper root-owned tetap merupakan pekerjaan fase deployment tersendiri.
 
-## Kondisi existing dan batas rilis
+## Riwayat 29 November: kondisi existing dan batas rilis
 
 - `apps/web` berjalan melalui Cloudflare Named Tunnel → Caddy → web Nitro.
 - Workflow `deploy-web.yml` dipicu setiap push `main`; helper existing fetch
@@ -31,7 +42,7 @@ Rilis pertama memasang CMS dan backend; web publik tetap memakai katalog lokal.
 Integrasi artikel web menjadi Fase 6 setelah penerimaan CMS/API production;
 source rilis web disesuaikan dengan perpindahan pipeline yang disepakati. Tidak menjalankan migrasi tujuh artikel sebagai prasyarat rilis CMS pertama.
 
-## NEXT — setelah push perbaikan egress dan handoff
+## Riwayat 29 November: NEXT setelah perbaikan egress
 
 **Checkpoint terbaru: provisioning CMS production berhasil pada 29 November 2026.**
 Perbaikan egress, sinkronisasi web main, staging, bootstrap production, route
@@ -114,7 +125,7 @@ CMS dan profil secara transaksional, lalu memeriksa `/auth/me` dan membaca
 staging yang disalin. Password, token, hash password, dan nilai env tidak ditulis
 ke docs. Pengujian ini tidak membuat banner/artikel dan bukan login browser.
 
-## Target layanan dan isolasi environment
+## Riwayat 29 November: target layanan dan isolasi environment
 
 | Bagian | Staging | Production |
 | --- | --- | --- |

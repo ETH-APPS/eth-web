@@ -5,6 +5,12 @@ Keputusan disepakati 27 November 2026. Mulai dari dokumen ini. Rincian ada di
 Dokumen ini merencanakan pekerjaan; checkbox implementasi bukan bukti sudah
 dikerjakan. Centang setelah hasil fase diverifikasi dan catat buktinya.
 
+**Pembaruan 30 November 2026:** staging dan production CMS/API sudah memakai
+exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07`; sumber rilis production
+sekarang `main`. Teks 28–29 November tentang jalur `prod` di bawah adalah riwayat.
+Penerimaan browser/content production belum lengkap. Lihat
+[status deployment aktif](../../deploy/README.md).
+
 ## Keputusan yang sudah dikunci
 
 - [x] CMS menjadi aplikasi Nuxt/Vue terpisah di `apps/cms`, dalam monorepo ini.
@@ -25,7 +31,8 @@ dikerjakan. Centang setelah hasil fase diverifikasi dan catat buktinya.
   paragraf, H2, H3, bold, italic, line break, serta gambar.
 - [x] Rilis mencakup CMS, API NestJS, dan PostgreSQL di VM. Staging memakai
   `cms-staging.ethcargoindo.com`; production `cms.ethcargoindo.com`.
-- [x] CMS dirilis dahulu melalui `staging` → `prod`. Setelah penerimaan CMS/API
+- [x] Rilis awal CMS melalui `staging` → `prod`; jalur production kemudian
+  dipindah ke `main`. Setelah penerimaan CMS/API
   production, website publik dihubungkan ke API artikel pada fase terpisah.
   Website publik dirilis dari `main`.
 
@@ -173,8 +180,9 @@ mendapat 401 yang benar, bukan 404 route.
   termasuk CI, bootstrap VM, isolasi environment, backup, serta rollback.
 - [ ] Deploy kandidat ke staging; uji login → upload → create → read API dengan
   database dan prefix Spaces staging. Jangan mengirim data test ke production.
-- [x] Exact SHA/artifact staging `9b1e789` dipromosikan ke `prod`; bootstrap
-  CMS/API production, health, routing, dan HTTPS berhasil. Web memakai `main`.
+- [x] Exact SHA/artifact staging `9b1e789` pernah dipromosikan ke `prod` untuk
+  bootstrap. Rilis berikutnya `642a600` berhasil dari `main` untuk CMS/API dan
+  web; health, routing, dan HTTPS terverifikasi.
 - [x] Provision akun production Baariq Ayumi, `CMS_ACCESS`, dan AuthorProfile
   secara terpisah; login API dan pembacaan CMS terproteksi berhasil.
 - [ ] Siapkan banner/artikel production yang memang disetujui, lalu uji create
@@ -295,10 +303,10 @@ staging dan production; run Actions keduanya sukses, container healthy,
 health/login HTTPS serta permission/profil dan login API production terverifikasi.
 Rincian artifact, backup/manifest, Caddy/tunnel, dan hasil provisioning ada pada
 checkpoint deployment.
-Jalur aktif masih memakai `prod` untuk CMS/API dan `main` untuk web.
-Usulan target `dev` → `staging` → `main` dan langkah transisinya ada di
+Jalur aktif sekarang memakai `main` untuk CMS/API dan web. Target
+`dev` → `staging` → `main` dan langkah transisinya ada di
 [rencana web staging](../web-staging-plan.md).
-Lanjutkan dari [NEXT deployment](02-deployment-plan.md#next--setelah-push-perbaikan-egress-dan-handoff).
+Lanjutkan dari [status deployment](../../deploy/README.md).
 Fase 5 tetap belum selesai sampai checklist staging dan rilis CMS/API production terpenuhi; integrasi artikel web
 tetap menunggu Fase 6.
 

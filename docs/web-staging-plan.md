@@ -4,23 +4,30 @@ Dokumen ini merencanakan deployment `apps/web` untuk pengujian internal dan
 transisi branch rilis. Status CMS/API dan instruksi VM yang sedang berlaku ada
 di [deployment CMS](cms/02-deployment-plan.md) dan [runbook CMS production](../deploy/cms-production.md).
 
+**Status 30 November 2026:** penyatuan sumber rilis production ke `main` dan
+rilis exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07` sudah berhasil.
+Namun web staging saat ini diputus dari network gateway karena alias Docker
+`web` bertabrakan dengan production dan sempat membuat canonical production
+menunjuk staging. Detail dan urutan perbaikan ada di
+[ringkasan deployment](../deploy/README.md). Checkbox Fase A di bawah mencatat
+bootstrap yang *pernah* lulus; bukan bukti staging masih dapat diakses saat ini.
+
 ## Kondisi sekarang dan target
 
 | Aplikasi | Staging | Production sekarang | Target production |
 | --- | --- | --- | --- |
-| Website publik | `staging` → `staging.ethcargoindo.com` (rencana) | `main` → `ethcargoindo.com` dan `www` | `main` |
-| CMS dan API | `staging` → `cms-staging.ethcargoindo.com` | `prod` → `cms.ethcargoindo.com` | `main` setelah cutover |
+| Website publik | `staging` → `staging.ethcargoindo.com` (sementara terisolasi) | `main` → `ethcargoindo.com` dan `www` | `main` |
+| CMS dan API | `staging` → `cms-staging.ethcargoindo.com` | `main` → `cms.ethcargoindo.com` | `main` |
 
-Alur yang diusulkan adalah `dev` → `staging` → `main`. Satu branch `staging`
+Alur rilis adalah `dev` → `staging` → `main`. Satu branch `staging`
 dapat memicu workflow berbeda untuk web dan CMS/API. Web staging dibutuhkan
 untuk memeriksa routing, rendering server, metadata, dan integrasi artikel
 terhadap API staging sebelum rilis publik.
 
-`prod` dibuat untuk mempromosikan artifact CMS/API dari staging saat website
-publik masih deploy dari `main`. Kedua branch sekarang menjalankan tugas yang
-berbeda. Setelah workflow dan helper CMS/API pindah ke `main`, branch `prod`
-tidak lagi diperlukan sebagai sumber rilis. Nama project Compose, database,
-domain, dan konfigurasi production tetap menggunakan identitas runtime saat ini.
+`prod` pernah dipakai untuk mempromosikan artifact CMS/API, tetapi workflow
+production sekarang memakai `main`. Branch lama itu masih ada untuk riwayat;
+jangan memakainya untuk rilis baru. Project Compose, database, dan domain
+production tetap memakai identitas runtime yang sama.
 
 ## Fase A — Bootstrap web staging
 
@@ -90,6 +97,10 @@ Route Caddy dan hostname Cloudflare sudah aktif.
 
 ### Rollback bootstrap web staging
 
+Bagian ini adalah prosedur bootstrap awal, **bukan** langkah perbaikan alias
+saat ini. Jangan menyambungkan kembali container staging lama ke network
+gateway. Review konfigurasi dan state live sebelum tindakan rollback apa pun.
+
 Jika perlu membatalkan bootstrap pertama ini, periksa dulu apakah Caddyfile
 aktif masih cocok dengan `/etc/eth-web/staging/Caddyfile.candidate`. Snapshot
 `/etc/eth-web/staging/Caddyfile.before-web-staging` berisi kedua route CMS dan
@@ -103,28 +114,28 @@ service `web` project Compose `eth-web-staging` dengan file
 
 ## Fase B — Satukan sumber rilis production ke `main`
 
-- [ ] Sinkronkan riwayat `main`, `staging`, dan `prod` melalui kandidat review.
-  Pada snapshot rencana, `main` punya commit registrasi workflow `9c53e1a` yang
-  belum ada di `prod`, sementara `prod` punya riwayat rilis CMS. Gabungkan
-  riwayat di kandidat, uji kandidat di staging, lalu promosikan SHA yang diuji
-  ke `main` dengan fast-forward. Hindari force-push atau merge/squash yang
-  menghasilkan SHA baru setelah kandidat diverifikasi.
-- [ ] Siapkan transisi workflow CMS production dan helper root-owned sebagai
-  satu cutover terkoordinasi. Workflow, guard ref, fetch, dan validasi SHA helper
-  semuanya memakai `main`. Jeda promosi saat helper dan workflow diganti.
-  Pertahankan syarat SHA ada di riwayat `staging`,
-  image yang sama sedang sehat di staging, backup sebelum migration, dan verifikasi
-  health/rollback. Sinkronkan file VM dengan kandidat sesuai runbook.
-- [ ] Review trigger workflow web dan CMS production sebelum promosi pertama,
-  termasuk perubahan shared UI dan dependency. Buat serta verifikasi artifact
-  CMS di staging untuk exact SHA setiap kali job CMS production akan dipicu.
-  Deploy web-only memakai jalur web. Bila keduanya perlu deploy pada rilis yang
-  sama, jalankan secara berurutan supaya lock web/CMS tidak berbenturan.
-- [ ] Lindungi `main` sebagai branch rilis dan pastikan workflow lama `prod`
-  berhenti menerima promosi baru. Verifikasi satu rilis terkontrol dari `main`
-  pada web dan CMS; simpan SHA sebelumnya, artifact, dan langkah rollback.
-  Pertahankan `prod` selama masa transisi. Arsipkan/hapus branch secara terpisah
-  setelah referensi workflow, helper, dan prosedur rollback selesai diperiksa.
+- [x] Riwayat `main`, `staging`, dan `prod` disatukan melalui kandidat; exact SHA
+  `642a60067b1f02569a1f9f784e81b202acea4f07` diuji di staging lalu
+  dipromosikan ke `main` tanpa mengganti SHA.
+- [x] Workflow dan helper CMS production dipindah ke `main`. Helper root-owned
+  di VM dicocokkan dengan source kandidat sebelum rilis. Rilis menggunakan
+  artifact staging, backup sebelum migration, dan health/manifest production.
+- [x] Workflow web dan CMS production pada `main` selesai sukses; image web,
+  API, dan CMS bertag `642a60067b1f` healthy. Antrean bersama
+  `production-release` mencegah kedua job berjalan bersamaan.
+- [ ] Pastikan proteksi branch `main` sesuai kebijakan tim; belum ada bukti
+  konfigurasi proteksi pada handoff ini. Branch `prod` belum dihapus dan hanya
+  disimpan sebagai riwayat, bukan pemicu rilis.
+
+### Tindak lanjut sebelum staging dipakai lagi
+
+- [ ] Ganti nama service Compose web staging agar alias implisit bukan `web`;
+  sesuaikan helper dan validasi pasangan file exact SHA sebelum deployment.
+- [ ] Pastikan container staging baru tidak memiliki alias `web` pada
+  `eth-web_default`; verifikasi hostname staging, sitemap, `noindex`, dan
+  canonical staging. Ulangi verifikasi canonical production dan health CMS.
+- [ ] Catat SHA, hasil verifikasi, serta state network akhir di
+  [deploy/README.md](../deploy/README.md).
 
 ## Fase C — Hubungkan artikel web ke API
 
