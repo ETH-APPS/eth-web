@@ -20,7 +20,7 @@ Exact SHA rilis yang dilaporkan pada `main` dan `staging`:
 pengembangan; `prod` adalah branch rilis lama dan **bukan** sumber deployment
 production sekarang. Commit dokumentasi di `dev` tidak otomatis memperbarui VM.
 
-### Masalah yang harus dibereskan lebih dulu
+### Pemulihan alias web staging — menunggu eksekusi VM
 
 Compose web staging memakai nama service `web` dan alias eksplisit `web-staging`.
 Docker juga memberi alias service `web` pada network `eth-web_default`. Web
@@ -32,13 +32,61 @@ Operator memutus `eth-web-staging-web-1` dari network tersebut; canonical
 production kemudian kembali ke `https://ethcargoindo.com/artikel/airwaybill-adalah`.
 
 **Jangan sambungkan kembali container staging lama** atau deploy ulang Compose
-staging yang masih memakai service `web`. Ganti nama service dengan nama unik,
-sesuaikan helper deploy, pasang helper/Compose root-owned yang cocok dengan exact
-SHA kandidat di VM, lalu deploy staging. Pastikan alias staging tidak memuat
-`web`, route staging sehat, dan canonical production tetap benar. Draft perubahan
-dua file ini berada **belum di-commit** di worktree
-`/private/tmp/eth-web-main-cutover` pada branch `codex/main-cutover`; agent
-berikutnya perlu review dan verifikasi sebelum memakainya.
+staging yang masih memakai service `web`. Kandidat perbaikan pada branch
+`fix/web-staging-alias` memakai service `staging-web`, sehingga nama container
+standarnya `eth-web-staging-staging-web-1`. Alias eksplisit `web-staging` tetap
+dipakai route Caddy; konfigurasi gateway tidak perlu diubah. Helper menolak
+container legacy service `web`, termasuk yang stopped, dan memeriksa alias
+container baru pada `eth-web_default` sebelum menyatakan deploy berhasil.
+Semua jalur deploy, cleanup bootstrap gagal, dan rollback memakai service baru.
+
+Draft dua file di `/private/tmp/eth-web-main-cutover` sudah direview dan dibiarkan
+utuh. Draft itu belum mencakup guard container stopped dan pemeriksaan alias
+runtime. Kandidat dibuat dari `dev` setelah remote diperiksa: `origin/main` dan
+`origin/staging` masih `642a600…`; `dev` hanya menambahkan dokumentasi `8135773`.
+**Belum ada bukti pemulihan VM untuk kandidat ini.**
+
+Urutan pemasangan wajib, dengan satu command VM per giliran dan pemeriksaan
+output sebelum langkah berikutnya:
+
+1. Periksa container, label Compose, koneksi network, canonical production,
+   dan job deployment yang sedang berjalan secara baca saja. Catat ID container
+   production, gateway, tunnel, serta CMS/API/database sebagai pembanding.
+2. Push kandidat ke branch perbaikan saja. Fetch branch itu di VM dan siapkan
+   worktree bersih pada **exact SHA kandidat**, tanpa checkout atau reset
+   `/opt/eth-web` dan tanpa mempromosikan `staging` lebih dahulu.
+3. Backup hanya helper dan Compose staging aktif. Pasang pasangan file dari
+   worktree kandidat sebagai `root:root`, helper mode `0755`, Compose `0644`.
+   Periksa `cmp`, `bash -n`, serta Compose `config --quiet` dan nama service.
+   Helper lama membandingkan source exact SHA juga: push `staging` sebelum
+   pemasangan ini akan menggagalkan deploy karena salinan VM tidak cocok.
+4. Pastikan container lama berlabel project `eth-web-staging`, service `web`,
+   dan tidak terhubung ke `eth-web_default`. Hapus **hanya** container itu
+   dengan ID yang telah diperiksa. Jangan gunakan `compose down`,
+   `--remove-orphans`, network connect/disconnect, atau cleanup production.
+5. Setelah pasangan file VM valid dan container lama hilang, fast-forward
+   `staging` ke exact SHA kandidat. Push ini memicu workflow web staging;
+   perubahan ini tidak memerlukan push ke `main` atau rilis production.
+6. Periksa label revision image, health container, dan alias pada network
+   gateway: wajib ada `staging-web` serta `web-staging`, tanpa alias `web`.
+   Verifikasi health, SSR artikel, sitemap, header `noindex`, canonical kedua
+   domain, serta health web/CMS production dan CMS staging. Catat hasil dan
+   SHA rilis sebelum menyatakan pulih.
+
+Deploy pertama setelah cleanup adalah bootstrap service baru. Jika gagal,
+helper hanya stop/remove `staging-web`; tidak menghidupkan container legacy.
+Deploy berikutnya dapat mengembalikan image sebelumnya memakai **Compose baru**.
+Jangan memasang kembali Compose lama sebagai rollback karena akan mengembalikan
+alias `web`. Caddyfile, container, database, dan konfigurasi production tidak
+diubah oleh prosedur ini.
+
+Validasi lokal kandidat: `bash -n`, Compose `config --quiet`, dan
+`bash deploy/tests/test-web-staging.sh` lulus (12 skenario: bootstrap, upgrade,
+legacy running/stopped, head bergeser, helper/Compose tidak cocok, build gagal,
+bootstrap gagal, rollback, alias `web`, dan alias route hilang). Uji Compose
+nyata pada network lokal terisolasi menghasilkan container healthy dengan alias
+nama container, `staging-web`, dan `web-staging`, tanpa `web`. Uji lokal ini
+belum membuktikan state alias atau kesehatan VM.
 
 ## Jalur request dan rilis
 
@@ -101,12 +149,15 @@ Periksa kondisi live secara baca saja; jangan menyimpulkan dari snapshot dokumen
 
 ```bash
 sudo docker ps --all --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
-sudo docker inspect eth-web-web-1 eth-web-staging-web-1 \
+sudo docker inspect eth-web-web-1 \
   --format '{{.Name}} aliases={{range .NetworkSettings.Networks}}{{json .Aliases}}{{end}}'
 curl --silent --show-error --dump-header - --output /dev/null \
   --max-time 20 https://ethcargoindo.com/artikel/airwaybill-adalah
 ```
 
+Inspect container staging berdasarkan ID hasil `docker ps --all`, termasuk
+label project/service dan alias khusus network `eth-web_default`. Nama lama
+`eth-web-staging-web-1` tidak boleh tersisa setelah transisi.
 Periksa juga nilai canonical di HTML production dan staging setelah perbaikan,
 bukan hanya kode HTTP. Jalankan operasi VM yang mengubah state satu langkah per
 giliran dan validasi hasilnya sebelum langkah berikutnya.

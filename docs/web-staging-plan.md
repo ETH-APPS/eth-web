@@ -127,15 +127,37 @@ service `web` project Compose `eth-web-staging` dengan file
   konfigurasi proteksi pada handoff ini. Branch `prod` belum dihapus dan hanya
   disimpan sebagai riwayat, bukan pemicu rilis.
 
-### Tindak lanjut sebelum staging dipakai lagi
+### Pemulihan tabrakan alias sebelum staging dipakai lagi
 
-- [ ] Ganti nama service Compose web staging agar alias implisit bukan `web`;
-  sesuaikan helper dan validasi pasangan file exact SHA sebelum deployment.
+- [x] Review draft di `codex/main-cutover`; kandidat branch
+  `fix/web-staging-alias` mengganti service menjadi `staging-web` dan
+  mempertahankan alias route Caddy `web-staging`. Helper memakai service baru
+  pada deploy, cleanup, serta rollback, menolak container legacy running/stopped,
+  dan memeriksa alias runtime pada `eth-web_default`.
+- [x] Validasi lokal: Bash dan Compose lulus; 12 skenario helper sandbox lulus,
+  termasuk penolakan file VM yang tidak cocok exact SHA, legacy terputus,
+  bootstrap gagal, rollback, alias berbahaya, dan alias route hilang. Compose
+  nyata di network lokal terisolasi healthy dengan alias `staging-web` dan
+  `web-staging`, tanpa `web`. Belum ada bukti alias VM untuk kandidat ini.
+- [ ] Pasang pasangan helper/Compose root-owned dari exact SHA kandidat sebelum
+  promosi `staging`; validasi byte, owner/mode, Bash, dan Compose di VM.
+- [ ] Periksa ID/label dan network container legacy, lalu hapus hanya container
+  project `eth-web-staging` service `web` yang telah terputus. Jangan reconnect,
+  jangan memakai Compose lama, dan jangan mengubah resource production.
+- [ ] Fast-forward `staging` ke SHA kandidat setelah persiapan VM lulus; tunggu
+  workflow web staging sukses. Jangan push ke `main` untuk perbaikan ini.
 - [ ] Pastikan container staging baru tidak memiliki alias `web` pada
   `eth-web_default`; verifikasi hostname staging, sitemap, `noindex`, dan
   canonical staging. Ulangi verifikasi canonical production dan health CMS.
 - [ ] Catat SHA, hasil verifikasi, serta state network akhir di
   [deploy/README.md](../deploy/README.md).
+
+Urutan operasi dan batas rollback ada di
+[runbook pemulihan alias](../deploy/README.md#pemulihan-alias-web-staging--menunggu-eksekusi-vm).
+Deploy pertama tidak mengadopsi container legacy: setelah container lama dihapus,
+service baru di-bootstrap dan kegagalannya hanya membersihkan service baru.
+Rollback berikutnya memakai image lama dengan service `staging-web` pada Compose
+baru. Jangan memulihkan Compose yang mendefinisikan service `web`.
 
 ## Fase C — Hubungkan artikel web ke API
 

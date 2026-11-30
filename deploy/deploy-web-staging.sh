@@ -13,6 +13,7 @@ readonly RELEASE_ROOT='/var/lib/eth-web-staging-deploy/releases'
 readonly HELPER_PATH='/usr/local/sbin/deploy-eth-web-staging'
 readonly COMPOSE_PATH='/etc/eth-web/staging/web.compose.yaml'
 readonly PROJECT_NAME='eth-web-staging'
+readonly STAGING_SERVICE='staging-web'
 readonly IMAGE_NAME='eth-web-staging'
 readonly DEPLOY_KEY='/home/ethapps/.ssh/eth-web-deploy'
 readonly KNOWN_HOSTS='/home/ethapps/.ssh/known_hosts'
@@ -61,6 +62,16 @@ wait_healthy() {
   return 1
 }
 
+safe_staging_aliases() {
+  local aliases alias has_route=false
+  aliases="$(docker inspect --format '{{with index .NetworkSettings.Networks "eth-web_default"}}{{range .Aliases}}{{println .}}{{end}}{{end}}' "$1")" || return 1
+  while IFS= read -r alias; do
+    [[ "$alias" != web ]] || return 1
+    if [[ "$alias" == web-staging ]]; then has_route=true; fi
+  done <<< "$aliases"
+  [[ "$has_route" == true ]]
+}
+
 [[ "$EUID" -eq 0 && "$#" -eq 0 ]] || fail 'root and no arguments required'
 IFS= read -r REQUESTED_SHA || fail 'expected commit SHA on stdin'
 [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid commit SHA'
@@ -106,7 +117,13 @@ cmp --silent "$HELPER_PATH" "$RELEASE_DIR/deploy/deploy-web-staging.sh" || fail 
 cmp --silent "$COMPOSE_PATH" "$RELEASE_DIR/deploy/web-staging.compose.yaml" || fail 'installed Compose differs from release'
 compose "$TARGET_TAG" config --quiet
 
-OLD_WEB_ID="$(container_id "$PROJECT_NAME" web)"
+# Include stopped legacy containers: a later restart must not reintroduce web.
+LEGACY_WEB_IDS="$(docker ps --all --quiet \
+  --filter "label=com.docker.compose.project=${PROJECT_NAME}" \
+  --filter 'label=com.docker.compose.service=web')"
+[[ -z "$LEGACY_WEB_IDS" ]] || fail 'remove legacy staging service web containers before deploy; do not reconnect them'
+
+OLD_WEB_ID="$(container_id "$PROJECT_NAME" "$STAGING_SERVICE")"
 [[ "$OLD_WEB_ID" != *$'\n'* ]] || fail 'multiple staging web containers'
 OLD_IMAGE=''
 if [[ -n "$OLD_WEB_ID" ]]; then
@@ -132,9 +149,9 @@ rollback() {
   if [[ "$swap_started" == true ]]; then
     if [[ -n "$OLD_IMAGE" ]]; then
       log "restoring ${OLD_IMAGE}"
-      if compose "${OLD_IMAGE#${IMAGE_NAME}:}" up --detach --no-build --no-deps web; then
-        restored_id="$(container_id "$PROJECT_NAME" web)"
-        if [[ -n "$restored_id" ]] && wait_healthy "$restored_id"; then
+      if compose "${OLD_IMAGE#${IMAGE_NAME}:}" up --detach --no-build --no-deps "$STAGING_SERVICE"; then
+        restored_id="$(container_id "$PROJECT_NAME" "$STAGING_SERVICE")"
+        if [[ -n "$restored_id" ]] && safe_staging_aliases "$restored_id" && wait_healthy "$restored_id"; then
           log 'staging rollback succeeded'
         else
           log 'URGENT: staging rollback did not become healthy'
@@ -144,8 +161,8 @@ rollback() {
       fi
     else
       log 'removing failed staging web bootstrap'
-      compose "$TARGET_TAG" stop web || true
-      compose "$TARGET_TAG" rm --force --stop web || true
+      compose "$TARGET_TAG" stop "$STAGING_SERVICE" || true
+      compose "$TARGET_TAG" rm --force --stop "$STAGING_SERVICE" || true
     fi
   fi
   exit "$exit_code"
@@ -155,8 +172,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 swap_started=true
-compose "$TARGET_TAG" up --detach --no-build --no-deps web
-NEW_WEB_ID="$(single_container_id "$PROJECT_NAME" web)"
+compose "$TARGET_TAG" up --detach --no-build --no-deps "$STAGING_SERVICE"
+NEW_WEB_ID="$(single_container_id "$PROJECT_NAME" "$STAGING_SERVICE")"
+safe_staging_aliases "$NEW_WEB_ID" || fail 'staging gateway aliases must include web-staging and exclude web'
 wait_healthy "$NEW_WEB_ID" || fail 'staging web did not become healthy'
 [[ "$(container_id eth-web web)" == "$PROD_WEB_ID" && "$(container_id eth-web gateway)" == "$GATEWAY_ID" && "$(container_id eth-web-named-tunnel cloudflared)" == "$TUNNEL_ID" ]] || fail 'production changed during staging deploy'
 swap_started=false
