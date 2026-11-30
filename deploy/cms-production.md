@@ -9,9 +9,21 @@ HTTP 200, dan manifest/backup release tercatat. Backup terpisah
 browser, sesi, serta upload/create/read konten production masih perlu dicatat.
 Lihat [ringkasan deployment](README.md) sebelum menjalankan prosedur VM.
 
+**Rilis berikutnya:** ikuti [alur rilis terpadu](release-flow.md). Sesudah
+bootstrap launcher, payload helper/Compose disinkronkan otomatis dari exact SHA
+rilis dan CMS dijalankan sebelum web. Pemasangan helper langsung ke entry point
+pada bagian riwayat di bawah adalah prosedur legacy, bukan prosedur setelah
+bootstrap launcher.
+
 ## Aktivasi perbaikan promosi merge PR
 
-**Status implementasi repository; pemasangan dan deployment VM belum diverifikasi.**
+**Aktivasi terverifikasi operator, 30 November 2026:** helper baru memiliki
+checksum `cea846ae7592b8258406c9fc7f8a19e6bc0ece72f3963cda86ae005e18df656c`
+dan mode `root:root 755`. CMS/API production kemudian terkonfirmasi healthy
+dengan image `6dac0ca92e51`, sama dengan staging. Snapshot rilis `642a600` pada
+pembukaan dokumen mendahului aktivasi ini. Penerimaan artikel web dicatat di
+[ringkasan deployment](README.md).
+
 Helper baru menerima exact SHA pemicu `main`, lalu membaca label revision dari
 image ID API yang sedang healthy di staging. Commit artifact harus tersedia di
 Git dan menjadi ancestor `staging` serta commit production. Seluruh Git tree
@@ -110,7 +122,7 @@ melalui `prod` tidak mengganti web, gateway, tunnel, atau database staging. Jang
 
 [`deploy-cms-production.sh`](deploy-cms-production.sh) menerima satu exact commit
 SHA melalui stdin dan menolak argumen. Workflow
-[`deploy-cms-production.yml`](../.github/workflows/deploy-cms-production.yml)
+[`Release production to VM`](../.github/workflows/deploy-web.yml)
 hanya menerima branch `prod`; runner hanya diberi akses sudo ke helper root-owned.
 
 1. Memeriksa mode/owner helper, Compose, dan env production serta konfigurasi

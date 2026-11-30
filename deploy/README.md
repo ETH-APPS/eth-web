@@ -6,7 +6,79 @@ utama status layanan dan alur rilis. Peta dokumentasi ada di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md), dan detail CMS production
 di [cms-production.md](cms-production.md).
 
-## Layanan aktif
+**Alur rilis baru sudah diimplementasikan; bootstrap VM belum dijalankan.**
+Gunakan [alur rilis terpadu dan migrasi launcher](release-flow.md) untuk rilis
+berikutnya. Setelah pemasangan launcher satu kali, helper dan Compose diambil
+otomatis dari exact SHA rilis sebelum deployment. Pemasangan helper manual per
+rilis pada catatan pemulihan di bawah adalah prosedur legacy.
+
+## Checkpoint integrasi artikel — 30 November 2026
+
+Output operator mengonfirmasi web production `4c78e83903cc`, web staging
+`6dac0ca92e51`, serta API/CMS kedua environment `6dac0ca92e51` healthy.
+Helper promosi CMS production yang baru telah dipasang dengan checksum cocok
+dan berhasil mempromosikan artifact staging. Tabel baseline di bawah mendahului
+rilis integrasi artikel ini.
+
+Health gateway ke keempat hostname merespons 200, tetapi `/artikel` dan
+`/api/article-homepage` pada kedua container web merespons 502 dengan
+`Article API unavailable`. Web tidak memiliki `NUXT_API_BASE_URL` dan hanya
+terhubung ke gateway. Default `localhost:3001` menunjuk container web sendiri.
+
+Compose web di repository kini menetapkan `NUXT_API_BASE_URL=http://api:3001`
+dan menyambungkan web ke network API environment yang sesuai:
+`eth-cms-production_egress` atau `eth-cms-staging_egress`. Network tersebut sudah
+dimiliki project CMS dan hanya berisi API sebelum web ditambahkan. Web tetap
+berada di network gateway; database tetap di network internal CMS. Tidak ada
+port baru yang dipublikasikan atau API yang ditambahkan ke network gateway.
+
+Operator telah memasang Compose staging dari `b035bca` dan melakukan recreate
+dengan image existing. Pada 08:13 UTC, `/api/article-homepage` dan `/artikel`
+melalui gateway staging merespons **200**. Backup:
+`/etc/eth-web/staging/web.compose.yaml.before-articles-20261130T081320Z-4133700`.
+Command pemulihan production sudah disiapkan, tetapi output pelaksanaannya
+belum diberikan; pemulihan artikel production belum dinyatakan terverifikasi.
+Pertahankan secret Ducking dan origin production. Jangan memakai `compose down`.
+Pemulihan ini memakai alur legacy dengan pemasangan Compose manual. Alur terpadu
+baru di bawah menggantikannya: setiap kandidat staging memiliki artifact CMS,
+dan Compose disinkronkan oleh launcher sebelum helper melakukan self-check.
+
+## Pemeriksaan helper sebelum promosi berikutnya
+
+Helper web di repository sekarang memeriksa keberadaan network API sebelum
+deploy, URL API runtime, koneksi ke network API yang tepat, dan tidak adanya
+koneksi ke network API environment lain. `/api/article-homepage` serta `/artikel`
+wajib merespons tepat HTTP 200 melalui gateway dengan Host environment tujuan.
+Container healthy dengan artikel 502 atau redirect tidak dianggap deploy sukses;
+setelah swap gagal, helper menjalankan rollback aplikasi existing.
+
+Helper production membandingkan hash konfigurasi Compose sebelum melewati deploy
+image yang sama, termasuk perubahan environment/network. Drift runtime juga
+memaksa recreate. Jalur "already deployed" tetap memeriksa endpoint artikel.
+Payload helper dijalankan dari bundle root-owned yang mengikuti SHA rilis.
+
+Urutan rilis kandidat dari `dev`:
+
+1. **Sekali saat migrasi:** jalankan installer launcher dari exact SHA yang
+   ditinjau sesuai [runbook bootstrap](release-flow.md#bootstrap-satu-kali-oleh-operator).
+   Installer mem-backup dan memasang launcher pada empat entry point sudo existing,
+   tanpa menjalankan deployment aplikasi.
+2. Pengguna review dan merge PR `dev` → `staging`. Workflow **Release staging to
+   VM** membangun CMS/API, kemudian web, pada SHA yang sama. Launcher otomatis
+   memvalidasi dan menyinkronkan payload/Compose dari SHA tersebut.
+3. Setelah workflow dan penerimaan staging lulus, pengguna review dan merge PR
+   `staging` → `main`. Workflow **Release production to VM** mempromosikan
+   artifact CMS/API teruji, kemudian merilis web pada SHA pemicu production.
+4. Verifikasi HTTPS publik, login/editor CMS, scroll/fullscreen toolbar, dan
+   artikel. Promosi source tidak menyalin akun atau konten database.
+
+Workflow per environment berbagi antrean VM dan tidak lagi menggunakan filter
+path yang dapat melewatkan artifact CMS untuk source tree terbaru. Tidak ada
+job web terpisah yang berjalan mendahului CMS. Pengujian launcher dan helper ada
+di [runbook verifikasi](release-flow.md#verifikasi-lokal), menggunakan sandbox
+Linux tanpa network atau Docker socket host.
+
+## Baseline layanan sebelum integrasi artikel
 
 | Layanan | Branch rilis | Image aktif | Kondisi |
 | --- | --- | --- | --- |
@@ -42,13 +114,11 @@ Branch `prod` dan branch tugas lama bukan jalur kerja atau rilis aktif.
 
 | Workflow | Pemicu | Helper VM |
 | --- | --- | --- |
-| [Web staging](../.github/workflows/deploy-web-staging.yml) | Push `staging` sesuai filter path, atau manual | `/usr/local/sbin/deploy-eth-web-staging` |
-| [CMS staging](../.github/workflows/deploy-cms-staging.yml) | Push `staging` sesuai filter path, atau manual | `/usr/local/sbin/deploy-eth-cms-staging` |
-| [Web production](../.github/workflows/deploy-web.yml) | Setiap push `main`, atau manual | `/usr/local/sbin/deploy-eth-web` |
-| [CMS production](../.github/workflows/deploy-cms-production.yml) | Push `main` sesuai filter path, atau manual | `/usr/local/sbin/deploy-eth-cms-production` |
+| [Release staging](../.github/workflows/deploy-web-staging.yml) | Setiap push `staging`, atau manual | Launcher CMS staging, lalu launcher web staging. |
+| [Release production](../.github/workflows/deploy-web.yml) | Setiap push `main`, atau manual | Launcher CMS production, lalu launcher web production. |
 
-Merge PR memperbarui branch tujuan dan dapat memicu workflow tersebut. Workflow
-web dan CMS production berbagi antrean `production-release`. Promosi CMS/API
+Merge PR memperbarui branch tujuan dan memicu workflow tersebut. Kedua workflow
+berbagi antrean `eth-vm-release`. Promosi CMS/API
 memerlukan artifact exact SHA yang telah diuji dan masih aktif di staging.
 
 Helper CMS/API di repository memetakan commit `main` ke exact SHA image API yang
@@ -58,11 +128,12 @@ sedang healthy di staging. SHA artifact wajib ada dalam riwayat `staging` dan
 Manifest menyimpan `sourceSha` production, `artifactSourceSha` staging, dan
 `sourceTree`. Rilis web membangun image dari source branch tujuannya.
 
-**Aktivasi perbaikan merge PR belum diverifikasi di VM.** Helper lama mewajibkan
-commit `main` sendiri ada di riwayat staging, sehingga merge PR dapat gagal
-meskipun isi file identik. Re-run tidak mengganti helper root-owned. Pasang helper
-yang sudah dipromosikan melalui PR sebelum menjalankan workflow production
-pada head terbaru; ikuti [runbook aktivasi](cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
+**Aktivasi perbaikan merge PR sudah diverifikasi operator.** Helper production
+memiliki checksum `cea846ae…`, owner/mode `root:root 755`, dan CMS/API production
+sudah memakai artifact staging `6dac0ca92e51`. Helper lama mewajibkan commit
+`main` sendiri ada di riwayat staging, sehingga merge PR gagal meskipun tree
+identik. Re-run tidak mengganti helper root-owned. Riwayat prosedur pemasangan
+ada di [runbook aktivasi](cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
 
 Untuk sinkronisasi repository tanpa perubahan aplikasi dan tanpa rilis VM,
 marker `[skip ci]` pada pesan commit merge melewati workflow push. Pengecualian
@@ -92,19 +163,21 @@ termasuk yang stopped. Rollback image memakai service baru pada Compose baru.
 
 | Sumber repository | Lokasi atau fungsi VM |
 | --- | --- |
-| `deploy/deploy-web.sh`, `deploy/web.compose.yaml` | Helper production `/usr/local/sbin/deploy-eth-web`, Compose `/etc/eth-web/web.compose.yaml`. |
-| `deploy/deploy-web-staging.sh` | `/usr/local/sbin/deploy-eth-web-staging`, `root:root 0755`. |
+| `deploy/release-launcher.sh` | Empat entry point sudo existing; launcher stabil `root:root 0755`. |
+| `deploy/deploy-web.sh`, `deploy/web.compose.yaml` | Payload production di bundle exact SHA; Compose `/etc/eth-web/web.compose.yaml`. |
+| `deploy/deploy-web-staging.sh` | Payload staging di `/var/lib/eth-release/web-staging/<sha>/helper.sh`, `root:root 0755`. |
 | `deploy/web-staging.compose.yaml` | `/etc/eth-web/staging/web.compose.yaml`, `root:root 0644`. |
 | `deploy/github-runner-web-staging.sudoers` | `/etc/sudoers.d/github-runner-deploy-eth-web-staging`, `root:root 0440`. |
-| `deploy/deploy-cms-*.sh`, `deploy/cms.compose.yaml` | Helper CMS/API dan Compose per environment; detail ada di runbook CMS. |
+| `deploy/deploy-cms-*.sh`, `deploy/cms.compose.yaml` | Payload CMS/API di bundle exact SHA dan Compose per environment. |
 | `deploy/Caddyfile` | Baseline repository; bukan salinan lengkap konfigurasi gateway aktif. |
 | `deploy/named-tunnel.compose.yaml` | Cloudflare Named Tunnel project `eth-web-named-tunnel`. |
 | `deploy/tests/` | Pengujian helper deployment dan backup. |
 
-Helper/Compose root-owned tidak otomatis diperbarui oleh Git push. Jika file
-operasional berubah, siapkan source exact SHA, backup salinan staging/production
-yang terkait, pasang file yang sesuai, lalu validasi sebelum promosi branch.
-Helper staging dan CMS membandingkan file terpasang dengan source exact SHA.
+Sesudah bootstrap, launcher mengambil payload helper dan Compose dari exact SHA
+pemicu, memvalidasinya, menyimpan bundle root-owned, lalu menyinkronkan Compose
+sebelum deployment. Self-check source tetap aktif pada payload. Launcher sendiri,
+env/secret, Caddy/tunnel, dan sudoers merupakan maintenance infrastruktur yang
+terpisah dari allowlist sinkronisasi rutin.
 
 Caddyfile aktif berada di `/opt/eth-web/deploy/Caddyfile` dan dipasang melalui
 bind mount. Checkout VM memiliki modifikasi route aktif serta file backup Caddy;
@@ -134,7 +207,8 @@ helper sandbox dan uji Compose lokal terisolasi juga lulus.
 
 ## Batas kondisi saat ini
 
-Artikel web masih berasal dari katalog lokal; integrasi ke API belum dirilis.
+Artikel web sudah memakai API; koneksi staging telah dipulihkan dan hasil
+pemulihan production masih menunggu output operator seperti checkpoint di atas.
 Staging dipublikasikan sementara dengan `noindex` atas persetujuan operator;
 Cloudflare Access belum aktif. `noindex` tidak membatasi akses pengunjung.
 

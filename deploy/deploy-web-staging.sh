@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# eth-release-launcher: v1
 
 # Deploy an exact staging commit into an isolated web-only Compose project.
 set -Eeuo pipefail
@@ -10,7 +11,7 @@ unset BASH_ENV CDPATH COMPOSE_FILE COMPOSE_PROJECT_NAME DOCKER_CONTEXT DOCKER_HO
 readonly REPO_DIR='/opt/eth-web'
 readonly REPO_URL='git@github.com:ETH-APPS/eth-web.git'
 readonly RELEASE_ROOT='/var/lib/eth-web-staging-deploy/releases'
-readonly HELPER_PATH='/usr/local/sbin/deploy-eth-web-staging'
+readonly HELPER_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly COMPOSE_PATH='/etc/eth-web/staging/web.compose.yaml'
 readonly PROJECT_NAME='eth-web-staging'
 readonly STAGING_SERVICE='staging-web'
@@ -72,6 +73,24 @@ safe_staging_aliases() {
   [[ "$has_route" == true ]]
 }
 
+article_runtime_matches() {
+  local container_id="$1" api_url expected_network other_network
+  api_url="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container_id" \
+    | sed -n 's/^NUXT_API_BASE_URL=//p')" || return 1
+  expected_network="$(docker inspect --format '{{with index .NetworkSettings.Networks "eth-cms-staging_egress"}}connected{{end}}' "$container_id")" || return 1
+  other_network="$(docker inspect --format '{{with index .NetworkSettings.Networks "eth-cms-production_egress"}}connected{{end}}' "$container_id")" || return 1
+  [[ "$api_url" == 'http://api:3001' && "$expected_network" == connected && -z "$other_network" ]]
+}
+
+article_routes_ok() {
+  local path status
+  for path in /api/article-homepage /artikel; do
+    status="$(curl --fail --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' \
+      --header 'Host: staging.ethcargoindo.com' "http://127.0.0.1:8080${path}")" || return 1
+    [[ "$status" == 200 ]] || { log "article probe failed: ${path} HTTP ${status}"; return 1; }
+  done
+}
+
 [[ "$EUID" -eq 0 && "$#" -eq 0 ]] || fail 'root and no arguments required'
 IFS= read -r REQUESTED_SHA || fail 'expected commit SHA on stdin'
 [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid commit SHA'
@@ -82,6 +101,8 @@ if IFS= read -r _; then fail 'expected one line on stdin'; fi
 [[ "$(stat -c '%U:%G %a' "$COMPOSE_PATH")" == 'root:root 644' ]] || fail 'Compose file must be root:root 644'
 [[ "$(stat -c '%U:%G %a' "$HELPER_PATH")" == 'root:root 755' ]] || fail 'helper must be root:root 755'
 docker network inspect eth-web_default >/dev/null
+docker network inspect eth-cms-staging_egress >/dev/null \
+  || fail 'staging article API network is missing; deploy CMS/API staging first'
 
 # The production CMS helper also takes the production web lock.
 exec 9>/run/lock/eth-web-deploy.lock
@@ -172,10 +193,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 swap_started=true
-compose "$TARGET_TAG" up --detach --no-build --no-deps "$STAGING_SERVICE"
+compose "$TARGET_TAG" up --detach --no-build --no-deps --force-recreate "$STAGING_SERVICE"
 NEW_WEB_ID="$(single_container_id "$PROJECT_NAME" "$STAGING_SERVICE")"
 safe_staging_aliases "$NEW_WEB_ID" || fail 'staging gateway aliases must include web-staging and exclude web'
 wait_healthy "$NEW_WEB_ID" || fail 'staging web did not become healthy'
+article_runtime_matches "$NEW_WEB_ID" || fail 'staging web article API URL or network isolation is invalid'
+article_routes_ok || fail 'staging article routes failed; the container healthcheck alone is insufficient'
 [[ "$(container_id eth-web web)" == "$PROD_WEB_ID" && "$(container_id eth-web gateway)" == "$GATEWAY_ID" && "$(container_id eth-web-named-tunnel cloudflared)" == "$TUNNEL_ID" ]] || fail 'production changed during staging deploy'
 swap_started=false
 log "deployed ${TARGET_SHA} to web staging"

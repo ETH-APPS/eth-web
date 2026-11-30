@@ -75,12 +75,15 @@ const initial = { scenario, sha, productionSha, sourceTree, tag, oldTag, images,
 
 fs.mkdirSync('/test/bin', { recursive: true })
 fs.writeFileSync('/test/state.json', JSON.stringify(initial))
-const helperPath = '/usr/local/sbin/deploy-eth-cms-production'
+const helperPath = scenario === 'managed_payload'
+  ? `/var/lib/eth-release/cms-production/${productionSha}/helper.sh`
+  : '/usr/local/sbin/deploy-eth-cms-production'
 let helper = fs.readFileSync('/work/deploy/deploy-cms-production.sh', 'utf8')
 // Only command search paths change in the sandbox copy; the helper logic and
 // fixed operational paths remain intact and cannot touch the host filesystem.
 helper = helper.replace("export PATH='/usr/local/sbin:", "export PATH='/test/bin:/usr/local/sbin:")
   .replace("PATH='/usr/bin:/bin'", "PATH='/test/bin:/usr/local/bin:/usr/bin:/bin'")
+fs.mkdirSync(path.dirname(helperPath), { recursive: true })
 fs.writeFileSync(helperPath, helper, { mode: 0o755 })
 fs.mkdirSync('/opt/eth-web/.git', { recursive: true })
 for (const scope of ['staging', 'production']) {
@@ -211,7 +214,7 @@ assert(!output.includes(prodPassword) && !output.includes(stagePassword), 'crede
 for (const id of ['web', 'gateway', 'tunnel', 'staging-api', 'staging-cms']) assert.deepEqual(final.containers[id], initial.containers[id])
 const applications = Object.values(final.containers).filter(item => item.project === 'eth-cms-production' && ['api', 'cms'].includes(item.service))
 const postgres = Object.values(final.containers).filter(item => item.project === 'eth-cms-production' && item.service === 'postgres')
-if (['bootstrap', 'upgrade', 'merge_commit', 'merge_upgrade', 'staging_advanced_same_tree'].includes(scenario)) {
+if (['bootstrap', 'upgrade', 'merge_commit', 'merge_upgrade', 'staging_advanced_same_tree', 'managed_payload'].includes(scenario)) {
   assert.equal(result.status, 0, output)
   assert.equal(applications.length, 2)
   assert(applications.every(item => item.image.endsWith(tag) && item.healthy))
