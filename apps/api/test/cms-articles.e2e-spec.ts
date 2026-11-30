@@ -557,9 +557,13 @@ describe('CMS article create API', () => {
       title: '  Mengenal   Cargo Manifest  ',
       slug,
       metaDescription: 'Penjelasan cargo manifest untuk ekspor dan impor.',
+      seoTitle: '  Panduan dokumen Cargo Manifest  ',
+      seoDescription:
+        '  Pahami dokumen manifest untuk pengiriman internasional.  ',
+      seoKeywords: ['  cargo manifest  ', 'dokumen ekspor'],
       coverMediaId: cover.id,
       coverImageAlt: 'Ilustrasi cargo manifest',
-      bodyHtml: `<p>Isi artikel.</p><h2>Pengertian</h2><p><strong>Penting</strong></p><img data-media-id="${body.id}" alt="Ilustrasi isi">`,
+      bodyHtml: `<p>Isi artikel.</p><h2>Pengertian</h2><p><strong>Penting</strong></p><ul><li><p>Poin bullet</p></li></ul><ol><li><p>Poin nomor</p></li></ol><table><tbody><tr><th><p>Judul kolom</p></th><th><p>Nilai</p></th></tr><tr><td><p>Biaya</p></td><td><p>100</p></td></tr></tbody></table><p style="text-align: center"><a href="https://example.com/docs">Dokumen resmi</a></p><h2 style="text-align: right">Heading kanan</h2><p style="text-align: left"><a href="/layanan">Layanan</a></p><p style="text-align: justify">Paragraf rata kiri kanan.</p><img data-media-id="${body.id}" alt="Ilustrasi isi">`,
       keyPoints: ['Dokumen mencatat rincian muatan.'],
       categoryId: category.id,
       tagIds: [tag.id],
@@ -585,6 +589,10 @@ describe('CMS article create API', () => {
     expect(response.body.data).toMatchObject({
       slug,
       title: 'Mengenal   Cargo Manifest',
+      metaDescription: input.metaDescription,
+      seoTitle: 'Panduan dokumen Cargo Manifest',
+      seoDescription: 'Pahami dokumen manifest untuk pengiriman internasional.',
+      seoKeywords: ['cargo manifest', 'dokumen ekspor'],
       banner: { id: banner.id },
       author: { id: cmsUserId, name: 'CMS Writer', linkedinUrl },
       cover: { id: cover.id, kind: 'ARTICLE_COVER' },
@@ -600,8 +608,22 @@ describe('CMS article create API', () => {
     const stored = await prisma.article.findUniqueOrThrow({ where: { slug } });
     expect(stored.authorId).toBe(cmsUserId);
     expect(stored.bannerId).toBe(banner.id);
+    expect(stored.seoTitle).toBe('Panduan dokumen Cargo Manifest');
+    expect(stored.seoDescription).toBe(
+      'Pahami dokumen manifest untuk pengiriman internasional.',
+    );
+    expect(stored.seoKeywords).toEqual(['cargo manifest', 'dokumen ekspor']);
     expect(stored.bodyHtml).toContain(body.url);
     expect(stored.bodyHtml).toContain('loading="lazy"');
+    expect(stored.bodyHtml).toContain('<ul><li><p>Poin bullet</p></li></ul>');
+    expect(stored.bodyHtml).toContain('<ol><li><p>Poin nomor</p></li></ol>');
+    expect(stored.bodyHtml).toContain('<table><tbody><tr><th><p>Judul kolom</p></th>');
+    expect(stored.bodyHtml).toContain('style="text-align:center"');
+    expect(stored.bodyHtml).toContain('style="text-align:right"');
+    expect(stored.bodyHtml).toContain('style="text-align:left"');
+    expect(stored.bodyHtml).toContain('style="text-align:justify"');
+    expect(stored.bodyHtml).toContain('href="https://example.com/docs" target="_blank" rel="noopener noreferrer"');
+    expect(stored.bodyHtml).toContain('href="/layanan" target="_blank" rel="noopener noreferrer"');
 
     await request(app.getHttpServer())
       .get('/articles')
@@ -618,6 +640,11 @@ describe('CMS article create API', () => {
       .expect((published) => {
         expect(published.body.data.bodyHtml).toBe(stored.bodyHtml);
         expect(published.body.data.id).toBe(stored.id);
+        expect(published.body.data).toMatchObject({
+          seoTitle: stored.seoTitle,
+          seoDescription: stored.seoDescription,
+          seoKeywords: stored.seoKeywords,
+        });
       });
 
     await request(app.getHttpServer())
@@ -655,6 +682,63 @@ describe('CMS article create API', () => {
         expect(invalid.body.error.fields.bodyHtml).toEqual([
           'UNSUPPORTED_HTML',
         ]);
+      });
+
+    for (const [suffix, bodyHtml] of [
+      ['unsafe-link', '<p><a href="javascript:alert(1)">Klik</a></p>'],
+      ['missing-link', '<p><a>Klik</a></p>'],
+      ['unsafe-style', '<p style="text-align: center; color: red">Isi</p>'],
+      ['unsupported-align', '<p style="text-align: start">Isi</p>'],
+      ['unsafe-event', '<p onclick="alert(1)">Isi</p>'],
+    ]) {
+      await request(app.getHttpServer())
+        .post('/cms/articles')
+        .set('Authorization', `Bearer ${cmsToken}`)
+        .send({ ...input, slug: `${suffix}-${randomUUID()}`, bodyHtml })
+        .expect(400)
+        .expect((invalid) => {
+          expect(invalid.body.error.fields.bodyHtml).toEqual(['UNSUPPORTED_HTML']);
+        });
+    }
+
+    await request(app.getHttpServer())
+      .post('/cms/articles')
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send({ ...input, slug: `blank-seo-${randomUUID()}`, seoTitle: '   ' })
+      .expect(400)
+      .expect((invalid) => {
+        expect(invalid.body.error.fields.seoTitle).toEqual(['REQUIRED']);
+      });
+    await request(app.getHttpServer())
+      .post('/cms/articles')
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send({
+        ...input,
+        slug: `blank-keyword-${randomUUID()}`,
+        seoKeywords: ['  '],
+      })
+      .expect(400)
+      .expect((invalid) => {
+        expect(invalid.body.error.fields.seoKeywords).toEqual(['REQUIRED']);
+      });
+
+    await request(app.getHttpServer())
+      .post('/cms/articles')
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send({
+        ...input,
+        slug: `article-without-seo-${randomUUID()}`,
+        seoTitle: undefined,
+        seoDescription: undefined,
+        seoKeywords: undefined,
+      })
+      .expect(201)
+      .expect((created) => {
+        expect(created.body.data).toMatchObject({
+          seoTitle: null,
+          seoDescription: null,
+          seoKeywords: [],
+        });
       });
   });
 });

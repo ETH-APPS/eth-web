@@ -1,0 +1,4 @@
+ALTER TABLE "Article"
+ADD COLUMN "seoTitle" TEXT,
+ADD COLUMN "seoDescription" TEXT,
+ADD COLUMN "seoKeywords" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

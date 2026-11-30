@@ -66,6 +66,9 @@ export interface CreatedArticle {
   slug: string
   title: string
   metaDescription: string
+  seoTitle: string | null
+  seoDescription: string | null
+  seoKeywords: string[]
   publishedAt: string
   cover: ArticleMedia
   coverImageAlt: string
@@ -85,6 +88,9 @@ export interface CreateArticlePayload {
   title: string
   slug: string
   metaDescription: string
+  seoTitle?: string
+  seoDescription?: string
+  seoKeywords?: string[]
   coverMediaId: string
   coverImageAlt: string
   bodyHtml: string

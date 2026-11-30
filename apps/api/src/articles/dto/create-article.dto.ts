@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
@@ -35,6 +36,39 @@ export class CreateArticleDto {
   @MaxLength(320)
   metaDescription!: string;
 
+  @ApiPropertyOptional({
+    maxLength: 180,
+    description: 'SEO title override; omit to use the article title',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(180)
+  seoTitle?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 320,
+    description: 'SEO description override; omit to use metaDescription',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(320)
+  seoDescription?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 20,
+    description: 'SEO keywords; separate from article tags',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MinLength(1, { each: true })
+  @MaxLength(100, { each: true })
+  seoKeywords?: string[];
+
   @ApiProperty({ format: 'uuid' })
   @IsUUID('4')
   coverMediaId!: string;
@@ -45,7 +79,11 @@ export class CreateArticleDto {
   @MaxLength(300)
   coverImageAlt!: string;
 
-  @ApiProperty({ description: 'Restricted semantic HTML', maxLength: 500000 })
+  @ApiProperty({
+    description:
+      'Restricted semantic HTML; links and left/center/right/justify text alignment are supported',
+    maxLength: 500000,
+  })
   @IsString()
   @MinLength(1)
   @MaxLength(500000)

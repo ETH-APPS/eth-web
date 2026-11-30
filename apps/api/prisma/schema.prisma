@@ -146,6 +146,9 @@ model Article {
   slug             String                 @unique
   title            String
   metaDescription  String
+  seoTitle         String?
+  seoDescription   String?
+  seoKeywords      String[]               @default([])
   coverMediaId     String                 @db.Uuid
   coverMedia        MediaAsset             @relation("ArticleCover", fields: [coverMediaId], references: [id])
   coverImageAlt    String

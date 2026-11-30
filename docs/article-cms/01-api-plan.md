@@ -48,11 +48,12 @@ backend juga lulus. Tes memakai database khusus `_test` dan object storage fake.
   berjumlah bebas, satu banner (default bila tidak memilih), dan penulis dari
   akun CMS yang login. `publishedAt` diisi saat create; migrasi tujuh artikel
   mempertahankan tanggal asli.
-- Isi artikel baru disimpan sebagai HTML semantik tanpa style inline, script,
-  atau event handler. Elemen yang diterima saat ini hanya paragraf, H2, H3,
-  bold, italic, line break, dan gambar yang mereferensikan media body milik
-  penulis. Dukungan import artikel lama untuk H4, daftar, tautan, dan tabel
-  ditentukan terpisah saat fase migrasi.
+- Isi artikel baru disimpan sebagai HTML semantik. Paragraf dan H2/H3 boleh
+  memakai `text-align` dengan nilai `left`, `center`, `right`, atau `justify`; style lain,
+  script, dan event handler ditolak. Tautan HTTP(S) dan path internal yang
+  diawali `/` diterima; URL berbahaya ditolak. Gambar isi tetap harus merujuk
+  media body milik penulis. Dukungan import artikel lama untuk H4 ditentukan
+  terpisah saat fase migrasi.
 - Banner CTA yang dapat dipakai ulang menyimpan title, description, dan media
   ilustrasi. Satu banner bisa dipakai banyak artikel; perubahan banner pada
   fase berikutnya akan memengaruhi semua pemakainya. WhatsApp dan email bukan
@@ -223,6 +224,17 @@ Setiap item memuat `id`, `slug`, `title`, `metaDescription`, `publishedAt`,
 pada kartu. Detail memakai respons create artikel yang sama, ditambah `bodyHtml`
 tersanitasi beserta referensi gambar isi dan `updatedAt`; profil penulis serta
 banner/ilustrasinya lengkap. DTO OpenAPI menyatakan semua field tersebut.
+
+Tambahan metadata SEO artikel: `POST /cms/articles` menerima `seoTitle` (string
+opsional, maksimal 180 karakter), `seoDescription` (string opsional, maksimal
+320 karakter), dan `seoKeywords` (array opsional, maksimal 20 string dengan
+panjang tiap item maksimal 100 karakter). Nilainya disimpan terpisah dari
+`title`, `metaDescription`/ringkasan, serta tag artikel. Jika tidak dikirim,
+kedua override SEO bernilai `null` dan keywords `[]`; untuk output SEO, klien
+memakai judul/ringkasan sebagai fallback. Respons create dan detail publik
+mengembalikan ketiga field SEO. Respons kartu daftar tetap ringkas dan tidak
+membawa field SEO tambahan. CMS form untuk field SEO ditambahkan pada fase
+frontend berikutnya.
 
 Model belum mempunyai draft/status. Artikel publik adalah record dengan
 `publishedAt <= waktu request`; tanggal masa depan tidak keluar dari daftar atau

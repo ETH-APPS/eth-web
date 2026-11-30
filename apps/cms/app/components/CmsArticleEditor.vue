@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { Extension } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
 import Placeholder from '@tiptap/extension-placeholder'
+import { Table, TableKit, TableView } from '@tiptap/extension-table'
 import StarterKit from '@tiptap/starter-kit'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Link2, Maximize2, Minimize2 } from 'lucide-vue-next'
 import type { ArticleBodyImageDraft } from '~/types/article'
 
 const props = defineProps<{
@@ -36,6 +39,126 @@ const BodyImage = Image.extend({
   },
 })
 
+const TextAlignment = Extension.create({
+  name: 'articleTextAlignment',
+  addGlobalAttributes() {
+    return [{
+      types: ['paragraph', 'heading'],
+      attributes: {
+        textAlign: {
+          default: null,
+          parseHTML: element => ['left', 'center', 'right', 'justify'].includes(element.style.textAlign) ? element.style.textAlign : null,
+          renderHTML: attributes => attributes.textAlign ? { style: `text-align: ${attributes.textAlign}` } : {},
+        },
+      },
+    }]
+  },
+})
+
+const textAlignments = [
+  { value: 'left', label: 'Rata kiri', icon: AlignLeft },
+  { value: 'center', label: 'Rata tengah', icon: AlignCenter },
+  { value: 'right', label: 'Rata kanan', icon: AlignRight },
+  { value: 'justify', label: 'Rata kiri kanan', icon: AlignJustify },
+] as const
+
+const BodyTable = Table.extend({
+  renderHTML() {
+    return ['table', {}, ['tbody', 0]]
+  },
+  addNodeView() {
+    const editor = this.editor
+    return ({ node, view, getPos, HTMLAttributes }) => {
+      const tableView = new TableView(node, this.options.cellMinWidth, view, HTMLAttributes)
+      tableView.dom.classList.add('cms-table-wrapper')
+      const tableLine = document.createElement('div')
+      tableLine.className = 'cms-table-line'
+      tableView.dom.appendChild(tableLine)
+      tableLine.appendChild(tableView.table)
+
+      function addAtTableEnd(axis: 'row' | 'column') {
+        const tablePos = getPos()
+        if (typeof tablePos !== 'number') return
+        const table = editor.state.doc.nodeAt(tablePos)
+        if (!table?.childCount) return
+
+        const rowIndex = axis === 'row' ? table.childCount - 1 : 0
+        let rowPos = tablePos + 1
+        for (let index = 0; index < rowIndex; index++) rowPos += table.child(index).nodeSize
+        const row = table.child(rowIndex)
+        if (!row.childCount) return
+
+        const cellIndex = axis === 'column' ? row.childCount - 1 : 0
+        let cellPos = rowPos + 1
+        for (let index = 0; index < cellIndex; index++) cellPos += row.child(index).nodeSize
+        const command = editor.chain().focus().setTextSelection(cellPos + 2)
+        if (axis === 'row') command.addRowAfter().run()
+        else command.addColumnAfter().run()
+      }
+
+      for (const axis of ['column', 'row'] as const) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.contentEditable = 'false'
+        button.className = `cms-table-control cms-table-add-${axis}`
+        button.textContent = '+'
+        button.setAttribute('aria-label', axis === 'row' ? 'Tambah baris di bawah tabel' : 'Tambah kolom di kanan tabel')
+        button.title = axis === 'row' ? 'Tambah baris di bawah tabel' : 'Tambah kolom di kanan tabel'
+        button.addEventListener('mousedown', event => event.preventDefault())
+        button.addEventListener('click', () => addAtTableEnd(axis))
+        if (axis === 'row') tableView.dom.appendChild(button)
+        else tableLine.appendChild(button)
+      }
+
+      const deleteToolbar = document.createElement('div')
+      deleteToolbar.className = 'cms-table-delete-toolbar'
+      deleteToolbar.contentEditable = 'false'
+      deleteToolbar.setAttribute('role', 'toolbar')
+      deleteToolbar.setAttribute('aria-label', 'Hapus dari tabel')
+      const deleteFeedback = document.createElement('span')
+      deleteFeedback.className = 'cms-table-delete-feedback'
+      deleteFeedback.setAttribute('aria-live', 'polite')
+      deleteFeedback.textContent = 'Klik sel tabel dulu.'
+      deleteFeedback.hidden = true
+
+      for (const action of ['row', 'column', 'table'] as const) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.contentEditable = 'false'
+        button.className = `cms-table-delete-${action}`
+        button.textContent = action === 'row' ? '− Baris' : action === 'column' ? '− Kolom' : 'Hapus tabel'
+        button.title = action === 'row' ? 'Hapus baris pada sel yang dipilih' : action === 'column' ? 'Hapus kolom pada sel yang dipilih' : 'Hapus seluruh tabel'
+        button.addEventListener('mousedown', event => event.preventDefault())
+        button.addEventListener('click', () => {
+          const tablePos = getPos()
+          if (typeof tablePos !== 'number') return
+          const table = editor.state.doc.nodeAt(tablePos)
+          if (!table) return
+          const { from, to } = editor.state.selection
+          const selectionInTable = from > tablePos && to < tablePos + table.nodeSize
+          if (!selectionInTable && action !== 'table') {
+            deleteFeedback.hidden = false
+            return
+          }
+          const command = editor.chain().focus()
+          if (!selectionInTable) command.setTextSelection(tablePos + 4)
+          if (action === 'row') command.deleteRow().run()
+          else if (action === 'column') command.deleteColumn().run()
+          else command.deleteTable().run()
+          deleteFeedback.hidden = true
+        })
+        deleteToolbar.appendChild(button)
+      }
+      deleteToolbar.appendChild(deleteFeedback)
+      tableView.dom.appendChild(deleteToolbar)
+
+      return Object.assign(tableView, {
+        stopEvent: (event: Event) => event.target instanceof Element && Boolean(event.target.closest('.cms-table-control, .cms-table-delete-toolbar')),
+      })
+    }
+  },
+})
+
 const imageInput = ref<HTMLInputElement | null>(null)
 const imageDialog = ref<HTMLDialogElement | null>(null)
 const pendingImageFile = ref<File | null>(null)
@@ -43,6 +166,14 @@ const pendingImageUrl = ref('')
 const imageAlt = ref('')
 const imageError = ref('')
 const drafts = shallowRef<ArticleBodyImageDraft[]>([...props.images])
+const editorRoot = ref<HTMLElement | null>(null)
+const isFullscreen = ref(false)
+const fullscreenError = ref('')
+const linkDialog = ref<HTMLDialogElement | null>(null)
+const linkUrl = ref('')
+const linkText = ref('')
+const linkError = ref('')
+const linkSelection = ref<{ from: number, to: number, editing: boolean } | null>(null)
 
 function syncImages(html: string) {
   const body = new DOMParser().parseFromString(html, 'text/html').body
@@ -64,18 +195,23 @@ const editor = useEditor({
   extensions: [
     StarterKit.configure({
       blockquote: false,
-      bulletList: false,
       code: false,
       codeBlock: false,
       heading: { levels: [2, 3] },
       horizontalRule: false,
-      link: false,
-      listItem: false,
-      orderedList: false,
+      link: {
+        openOnClick: false,
+        autolink: false,
+        linkOnPaste: false,
+        HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' },
+      },
       strike: false,
       underline: false,
     }),
+    TableKit.configure({ table: false }),
+    BodyTable,
     BodyImage.configure({ allowBase64: false }),
+    TextAlignment,
     Placeholder.configure({ placeholder: 'Mulai tulis artikel di sini...' }),
   ],
   editorProps: {
@@ -98,6 +234,99 @@ const editor = useEditor({
     syncImages(html)
   },
 })
+
+function syncFullscreen() {
+  isFullscreen.value = document.fullscreenElement === editorRoot.value
+}
+
+async function toggleFullscreen() {
+  if (!editorRoot.value) return
+  fullscreenError.value = ''
+  try {
+    if (document.fullscreenElement === editorRoot.value)
+      await document.exitFullscreen()
+    else {
+      await editorRoot.value.requestFullscreen()
+      editor.value?.commands.focus()
+    }
+  } catch {
+    fullscreenError.value = 'Layar penuh tidak tersedia di browser ini.'
+  }
+}
+
+onMounted(() => document.addEventListener('fullscreenchange', syncFullscreen))
+
+function setTextAlignment(value: 'left' | 'center' | 'right' | 'justify') {
+  if (!editor.value) return
+  const { from, to } = editor.value.state.selection
+  const transaction = editor.value.state.tr
+  editor.value.state.doc.nodesBetween(from, to, (node, position) => {
+    if (['paragraph', 'heading'].includes(node.type.name) && node.attrs.textAlign !== value)
+      transaction.setNodeMarkup(position, undefined, { ...node.attrs, textAlign: value })
+  })
+  if (transaction.docChanged) editor.value.view.dispatch(transaction)
+  editor.value.commands.focus()
+}
+
+function linkHref(value: string) {
+  const trimmed = value.trim()
+  if (!trimmed || /\s/.test(trimmed) || trimmed.startsWith('//')) return null
+  const href = /^[a-z][a-z\d+.-]*:/i.test(trimmed) || trimmed.startsWith('/')
+    ? trimmed
+    : `https://${trimmed}`
+  if (href.startsWith('/')) return href
+  try {
+    const url = new URL(href)
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname ? href : null
+  } catch {
+    return null
+  }
+}
+
+function openLinkDialog() {
+  if (!editor.value) return
+  const { from, to } = editor.value.state.selection
+  const editing = editor.value.isActive('link')
+  linkSelection.value = { from, to, editing }
+  linkText.value = from === to ? '' : editor.value.state.doc.textBetween(from, to, ' ')
+  linkUrl.value = editing ? String(editor.value.getAttributes('link').href || '') : ''
+  linkError.value = ''
+  linkDialog.value?.showModal()
+}
+
+function closeLinkDialog() {
+  linkDialog.value?.close()
+  linkSelection.value = null
+  linkError.value = ''
+}
+
+function saveLink() {
+  if (!editor.value || !linkSelection.value) return
+  const href = linkHref(linkUrl.value)
+  if (!href) {
+    linkError.value = 'Masukkan URL http atau https, atau path yang diawali /.'
+    return
+  }
+  const { from, to, editing } = linkSelection.value
+  if (from === to && !editing && !linkText.value.trim()) {
+    linkError.value = 'Teks tautan wajib diisi.'
+    return
+  }
+  const chain = editor.value.chain().focus().setTextSelection({ from, to })
+  if (from !== to) chain.setLink({ href }).run()
+  else if (editing) chain.extendMarkRange('link').setLink({ href }).run()
+  else chain.insertContent({ type: 'text', text: linkText.value.trim(), marks: [{ type: 'link', attrs: { href } }] }).run()
+  closeLinkDialog()
+}
+
+function removeLink() {
+  if (!editor.value || !linkSelection.value) return
+  const { from, to } = linkSelection.value
+  const chain = editor.value.chain().focus().setTextSelection({ from, to })
+  if (from === to) chain.extendMarkRange('link')
+  chain.unsetLink().run()
+  closeLinkDialog()
+}
 
 function openImagePicker() {
   imageError.value = ''
@@ -179,13 +408,14 @@ watch(() => props.images, (value) => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('fullscreenchange', syncFullscreen)
   resetPendingImage()
   drafts.value.forEach(image => URL.revokeObjectURL(image.previewUrl))
 })
 </script>
 
 <template>
-  <div>
+  <div ref="editorRoot" class="cms-article-editor">
     <div role="toolbar" aria-label="Format isi artikel" class="flex flex-wrap items-center gap-1 border-b border-border-200 px-3 py-2 text-[12px] text-text-tertiary sm:px-5">
       <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('paragraph') }" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().setParagraph().run()">Paragraf</button>
       <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('heading', { level: 2 }) }" class="min-h-9 rounded px-2 font-semibold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
@@ -193,10 +423,22 @@ onBeforeUnmount(() => {
       <span class="mx-1 h-5 w-px bg-border-200" aria-hidden="true" />
       <button type="button" aria-label="Tebal" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('bold') }" class="min-h-9 min-w-9 rounded font-bold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleBold().run()">B</button>
       <button type="button" aria-label="Miring" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('italic') }" class="min-h-9 min-w-9 rounded italic hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleItalic().run()">I</button>
+      <button type="button" :aria-pressed="editor?.isActive('link')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('link') }" class="flex min-h-9 items-center gap-1 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @mousedown.prevent @click="openLinkDialog"><Link2 :size="15" aria-hidden="true" /> Link</button>
+      <span class="mx-1 h-5 w-px bg-border-200" aria-hidden="true" />
+      <button v-for="alignment in textAlignments" :key="alignment.value" type="button" :aria-label="alignment.label" :title="alignment.label" :aria-pressed="editor?.isActive({ textAlign: alignment.value })" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive({ textAlign: alignment.value }) }" class="flex size-9 items-center justify-center rounded hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="setTextAlignment(alignment.value)"><component :is="alignment.icon" :size="16" aria-hidden="true" /></button>
+      <span class="mx-1 h-5 w-px bg-border-200" aria-hidden="true" />
+      <button type="button" :aria-pressed="editor?.isActive('bulletList')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('bulletList') }" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleBulletList().run()">Bullet</button>
+      <button type="button" :aria-pressed="editor?.isActive('orderedList')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('orderedList') }" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleOrderedList().run()">Nomor</button>
+      <button type="button" title="Sisipkan tabel 3 × 3" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()">Tabel</button>
       <button type="button" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().setHardBreak().run()">Baris baru</button>
       <button type="button" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="openImagePicker">Gambar</button>
+      <button type="button" :aria-label="isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'" :aria-pressed="isFullscreen" :title="isFullscreen ? 'Keluar layar penuh (Esc)' : 'Layar penuh'" class="ml-auto flex size-9 items-center justify-center rounded text-primary-500 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="toggleFullscreen">
+        <Minimize2 v-if="isFullscreen" :size="16" aria-hidden="true" />
+        <Maximize2 v-else :size="16" aria-hidden="true" />
+      </button>
       <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" @change="selectImage">
     </div>
+    <p v-if="fullscreenError" role="alert" class="border-b border-border-200 px-5 py-2 text-[11px] text-error-600">{{ fullscreenError }}</p>
     <p v-if="imageError" role="alert" class="border-b border-border-200 px-5 py-2 text-[11px] text-error-600">{{ imageError }}</p>
     <EditorContent :editor="editor" class="article-editor min-h-[300px] px-5 py-5 text-[13px] leading-[1.75] text-text-secondary lg:min-h-[410px]" />
 
@@ -227,13 +469,68 @@ onBeforeUnmount(() => {
         </div>
       </form>
     </dialog>
+
+    <dialog ref="linkDialog" aria-labelledby="body-link-title" class="m-auto w-[min(92vw,440px)] rounded-xl border border-border-200 bg-bg-0 p-0 shadow-xl backdrop:bg-black/40" @cancel.prevent="closeLinkDialog">
+      <form class="p-5" @submit.prevent="saveLink">
+        <h3 id="body-link-title" class="text-base font-semibold text-primary-500">{{ linkSelection?.editing ? 'Ubah tautan' : 'Sisipkan tautan' }}</h3>
+        <p v-if="linkSelection && linkSelection.from !== linkSelection.to" class="mt-2 text-[11px] text-text-disable">Tautan akan dipasang pada teks yang dipilih.</p>
+        <div v-if="linkSelection && linkSelection.from === linkSelection.to && !linkSelection.editing" class="mt-4">
+          <label for="body-link-text" class="block text-[11px] font-semibold text-text-tertiary">Teks tautan</label>
+          <input id="body-link-text" v-model="linkText" type="text" maxlength="300" placeholder="Teks yang tampil di artikel" class="mt-2 w-full rounded-lg border border-border-200 bg-bg-0 px-3 py-2.5 text-[12px] text-text-secondary outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100">
+        </div>
+        <label for="body-link-url" class="mt-4 block text-[11px] font-semibold text-text-tertiary">Alamat URL</label>
+        <input id="body-link-url" v-model="linkUrl" type="text" inputmode="url" placeholder="https://contoh.com" class="mt-2 w-full rounded-lg border border-border-200 bg-bg-0 px-3 py-2.5 text-[12px] text-text-secondary outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100" :aria-invalid="!!linkError" :aria-describedby="linkError ? 'body-link-help body-link-error' : 'body-link-help'">
+        <p id="body-link-help" class="mt-1 text-[10px] text-text-disable">Gunakan alamat website atau path internal yang diawali /.</p>
+        <p v-if="linkError" id="body-link-error" class="mt-1 text-[11px] text-error-600">{{ linkError }}</p>
+        <div class="mt-5 flex flex-wrap justify-end gap-2">
+          <button v-if="linkSelection?.editing" type="button" class="mr-auto min-h-10 rounded-lg border border-error-600 px-3 text-[12px] text-error-700" @click="removeLink">Hapus tautan</button>
+          <button type="button" class="min-h-10 rounded-lg border border-border-200 px-4 text-[12px] text-text-secondary" @click="closeLinkDialog">Batal</button>
+          <button type="submit" class="min-h-10 rounded-lg bg-primary-500 px-4 text-[12px] font-semibold text-white">Simpan</button>
+        </div>
+      </form>
+    </dialog>
   </div>
 </template>
 
 <style scoped>
+.cms-article-editor:fullscreen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 1rem;
+  overflow: hidden;
+  background: var(--color-bg-0);
+}
+
+.cms-article-editor:fullscreen > [role="toolbar"] {
+  flex: none;
+  border: 1px solid var(--color-border-200);
+  border-radius: 0.5rem 0.5rem 0 0;
+}
+
+.cms-article-editor:fullscreen > .article-editor {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--color-border-200);
+  border-top: 0;
+  border-radius: 0 0 0.5rem 0.5rem;
+}
+
+.cms-article-editor:fullscreen > .article-editor :deep(.ProseMirror) {
+  min-height: 100%;
+}
+
 .article-editor :deep(.ProseMirror) {
   min-height: inherit;
+  overflow-x: auto;
   outline: none;
+}
+
+.article-editor :deep(a) {
+  color: var(--color-primary-500);
+  text-decoration: underline;
 }
 
 .article-editor :deep(p.is-editor-empty:first-child::before) {
@@ -258,6 +555,125 @@ onBeforeUnmount(() => {
 
 .article-editor :deep(p) {
   margin: 0.45rem 0;
+}
+
+.article-editor :deep(ul) {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+
+.article-editor :deep(ol) {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+
+.article-editor :deep(table) {
+  width: max-content;
+  border-collapse: collapse;
+}
+
+.article-editor :deep(.cms-table-wrapper) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: max-content;
+  margin: 1rem 0;
+}
+
+.article-editor :deep(.cms-table-line) {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.article-editor :deep(.cms-table-control) {
+  border: 1px dashed var(--color-border-200);
+  border-radius: 0.25rem;
+  background: var(--color-bg-100);
+  color: var(--color-text-secondary);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.article-editor :deep(.cms-table-control:hover),
+.article-editor :deep(.cms-table-control:focus-visible),
+.article-editor :deep(.cms-table-delete-toolbar button:hover),
+.article-editor :deep(.cms-table-delete-toolbar button:focus-visible) {
+  border-color: var(--color-primary-500);
+  color: var(--color-primary-500);
+}
+
+.article-editor :deep(.cms-table-control:focus-visible),
+.article-editor :deep(.cms-table-delete-toolbar button:focus-visible) {
+  outline: 2px solid var(--color-primary-500);
+  outline-offset: 2px;
+}
+
+.article-editor :deep(.cms-table-add-column) {
+  flex: none;
+  width: 28px;
+}
+
+.article-editor :deep(.cms-table-add-row) {
+  width: calc(100% - 32px);
+  height: 28px;
+  margin-top: 4px;
+}
+
+.article-editor :deep(.cms-table-delete-toolbar) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  width: calc(100% - 32px);
+  contain: inline-size;
+  margin-top: 0.25rem;
+  font-size: 11px;
+}
+
+.article-editor :deep(.cms-table-delete-feedback) {
+  width: 100%;
+  color: var(--color-text-tertiary);
+}
+
+.article-editor :deep(.cms-table-delete-feedback[hidden]) {
+  display: none;
+}
+
+.article-editor :deep(.cms-table-delete-toolbar button) {
+  min-height: 28px;
+  padding: 0 0.375rem;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.article-editor :deep(.cms-table-delete-toolbar .cms-table-delete-table) {
+  color: var(--color-error-700);
+}
+
+.article-editor :deep(th),
+.article-editor :deep(td) {
+  min-width: 4.5rem;
+  border: 1px solid var(--color-border-200);
+  padding: 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.article-editor :deep(th) {
+  background: var(--color-bg-100);
+  font-weight: 600;
+}
+
+@media (min-width: 640px) {
+  .article-editor :deep(th),
+  .article-editor :deep(td) {
+    min-width: 6rem;
+  }
 }
 
 .article-editor :deep(img) {

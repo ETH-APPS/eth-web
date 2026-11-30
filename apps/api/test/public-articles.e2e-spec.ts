@@ -250,6 +250,20 @@ describe('Public article API', () => {
     expect(
       document.components.schemas.ArticleDetailResponseDto.properties,
     ).toHaveProperty('bodyHtml');
+    const createSchema =
+      document.components.schemas.CreateArticleDto.properties;
+    expect(createSchema).toHaveProperty('seoTitle');
+    expect(createSchema).toHaveProperty('seoDescription');
+    expect(createSchema).toHaveProperty('seoKeywords');
+    expect(document.components.schemas.CreateArticleDto.required).not.toContain(
+      'seoTitle',
+    );
+    expect(
+      document.components.schemas.CreatedArticleResponseDto.properties,
+    ).toHaveProperty('seoKeywords');
+    expect(document.components.schemas.ArticleDetailResponseDto.properties).toHaveProperty('seoTitle');
+    expect(document.components.schemas.ArticleDetailResponseDto.properties).toHaveProperty('seoDescription');
+    expect(document.components.schemas.ArticleDetailResponseDto.properties).toHaveProperty('seoKeywords');
   });
 
   it.each(['/categories', '/tags'])(
@@ -435,6 +449,9 @@ describe('Public article API', () => {
     expect(response.body.data).toMatchObject({
       id: articles[0]!.id,
       bodyHtml: articles[0]!.bodyHtml,
+      seoTitle: null,
+      seoDescription: null,
+      seoKeywords: [],
       keyPoints: articles[0]!.keyPoints,
       publishedAt: articles[0]!.publishedAt.toISOString(),
       updatedAt: articles[0]!.updatedAt.toISOString(),
