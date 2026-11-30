@@ -5,6 +5,15 @@
 Status seluruh layanan dan SHA runtime ada di
 [ringkasan deployment](../deploy/README.md).
 
+**Checkpoint integrasi artikel:** image web staging `6dac0ca92e51` healthy,
+tetapi artikel merespons 502 karena URL API dan koneksi network belum dipasang.
+Compose baru di repository menetapkan `NUXT_API_BASE_URL=http://api:3001` dan
+menambahkan external network `eth-cms-staging_egress` dengan key `article-api`.
+Alias `web-staging` pada `eth-web_default` tetap dipertahankan tanpa alias `web`.
+Web tidak bergabung ke network database dan API tidak bergabung ke gateway.
+Pemasangan/pemulihan VM masih menunggu hasil operator; tabel snapshot di bawah
+mendahului rilis integrasi artikel.
+
 ## Branch kerja dan promosi
 
 Pengembangan fitur dan perbaikan rutin dilakukan langsung di `dev`. Tidak perlu

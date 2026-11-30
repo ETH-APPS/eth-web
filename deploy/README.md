@@ -6,6 +6,36 @@ utama status layanan dan alur rilis. Peta dokumentasi ada di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md), dan detail CMS production
 di [cms-production.md](cms-production.md).
 
+## Checkpoint integrasi artikel — 30 November 2026
+
+Output operator mengonfirmasi web production `4c78e83903cc`, web staging
+`6dac0ca92e51`, serta API/CMS kedua environment `6dac0ca92e51` healthy.
+Helper promosi CMS production yang baru telah dipasang dengan checksum cocok
+dan berhasil mempromosikan artifact staging. Tabel baseline di bawah mendahului
+rilis integrasi artikel ini.
+
+Health gateway ke keempat hostname merespons 200, tetapi `/artikel` dan
+`/api/article-homepage` pada kedua container web merespons 502 dengan
+`Article API unavailable`. Web tidak memiliki `NUXT_API_BASE_URL` dan hanya
+terhubung ke gateway. Default `localhost:3001` menunjuk container web sendiri.
+
+Compose web di repository kini menetapkan `NUXT_API_BASE_URL=http://api:3001`
+dan menyambungkan web ke network API environment yang sesuai:
+`eth-cms-production_egress` atau `eth-cms-staging_egress`. Network tersebut sudah
+dimiliki project CMS dan hanya berisi API sebelum web ditambahkan. Web tetap
+berada di network gateway; database tetap di network internal CMS. Tidak ada
+port baru yang dipublikasikan atau API yang ditambahkan ke network gateway.
+
+**Pemasangan Compose baru dan pemulihan artikel di VM belum diverifikasi.**
+Backup Compose terpasang, validasi kandidat, lalu recreate hanya web dengan
+image existing, staging dahulu dan production setelah hasil staging diperiksa.
+Pertahankan secret Ducking dan origin production. Jangan memakai `compose down`.
+Promosikan patch melalui PR setelah file VM terpasang; helper staging membandingkan
+Compose dengan source, sehingga re-run SHA lama ditolak ketika file baru aktif.
+Perubahan Compose web tidak memicu build CMS staging melalui filter path saat ini;
+bila seluruh tree kandidat berbeda saat promosi CMS berikutnya, dispatch CMS
+staging pada head baru terlebih dahulu sebelum promosi production.
+
 ## Layanan aktif
 
 | Layanan | Branch rilis | Image aktif | Kondisi |
