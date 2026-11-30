@@ -43,6 +43,7 @@ readonly KNOWN_HOSTS='/home/ethapps/.ssh/known_hosts'
 readonly PROJECT_NAME='eth-web'
 readonly TUNNEL_PROJECT_NAME='eth-web-named-tunnel'
 readonly NETWORK_NAME='eth-web_default'
+readonly ARTICLE_NETWORK='eth-cms-production_egress'
 readonly IMAGE_NAME='eth-web-web'
 readonly LOCK_FILE='/run/lock/eth-web-deploy.lock'
 
@@ -91,6 +92,8 @@ unset SIGNING_SECRET_LINES
 [[ -f "$DEPLOY_KEY" ]] || fail "deploy key not found at ${DEPLOY_KEY}"
 [[ -f "$KNOWN_HOSTS" ]] || fail "SSH known_hosts not found at ${KNOWN_HOSTS}"
 docker network inspect "$NETWORK_NAME" >/dev/null
+docker network inspect "$ARTICLE_NETWORK" >/dev/null \
+  || fail 'production article API network is missing; deploy CMS/API production first'
 
 # --- Prevent concurrent deployments ------------------------------------------
 exec 9>"$LOCK_FILE"
@@ -191,6 +194,24 @@ gateway_ok() {
   return 1
 }
 
+article_runtime_matches() {
+  local container_id="$1" api_url expected_network other_network
+  api_url="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container_id" \
+    | sed -n 's/^NUXT_API_BASE_URL=//p')" || return 1
+  expected_network="$(docker inspect --format '{{with index .NetworkSettings.Networks "eth-cms-production_egress"}}connected{{end}}' "$container_id")" || return 1
+  other_network="$(docker inspect --format '{{with index .NetworkSettings.Networks "eth-cms-staging_egress"}}connected{{end}}' "$container_id")" || return 1
+  [[ "$api_url" == 'http://api:3001' && "$expected_network" == connected && -z "$other_network" ]]
+}
+
+article_routes_ok() {
+  local path status
+  for path in /api/article-homepage /artikel; do
+    status="$(curl --fail --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' \
+      --header 'Host: ethcargoindo.com' "http://127.0.0.1:8080${path}")" || return 1
+    [[ "$status" == 200 ]] || { log "article probe failed: ${path} HTTP ${status}"; return 1; }
+  done
+}
+
 
 # ==============================================================================
 # STAGE 2: Verify the current services are healthy and record the version
@@ -262,10 +283,18 @@ else
 fi
 
 # Stop early if the same code and the same runtime config are already live.
+compose "$TARGET_TAG" config --quiet
+TARGET_CONFIG_HASH="$(compose "$TARGET_TAG" config --hash web)"
+readonly TARGET_CONFIG_HASH
+CURRENT_CONFIG_HASH="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$OLD_WEB_ID")"
+readonly CURRENT_CONFIG_HASH
 if [[ "$OLD_IMAGE" == "$TARGET_IMAGE" ]] && \
   [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$TARGET_IMAGE")" == "$TARGET_SHA" ]] && \
   [[ "$CURRENT_SITE_URL" == "$SITE_URL" ]] && \
-  [[ "$CURRENT_SIGNING_SECRET" == "$SIGNING_SECRET" ]]; then
+  [[ "$CURRENT_SIGNING_SECRET" == "$SIGNING_SECRET" ]] && \
+  [[ "$TARGET_CONFIG_HASH" == "web ${CURRENT_CONFIG_HASH}" ]] && \
+  article_runtime_matches "$OLD_WEB_ID"; then
+  article_routes_ok || fail 'existing article routes failed despite a healthy container'
   log "${TARGET_SHA} is already deployed"
   exit 0
 fi
@@ -348,12 +377,14 @@ log 'replacing only web; gateway and named tunnel remain running'
 
 # The compose() helper reads /etc/eth-web/web.compose.yaml on the VM.
 # It validates that configuration before replacing the web container.
-compose "$TARGET_TAG" up --detach --no-build --no-deps web
+compose "$TARGET_TAG" up --detach --no-build --no-deps --force-recreate web
 
 NEW_WEB_ID="$(single_container_id web)"
 readonly NEW_WEB_ID
 wait_healthy "$NEW_WEB_ID" 150 || fail 'new web container did not become healthy'
 gateway_ok || fail 'new web container is not reachable through Caddy'
+article_runtime_matches "$NEW_WEB_ID" || fail 'production web article API URL or network isolation is invalid'
+article_routes_ok || fail 'production article routes failed; the container healthcheck alone is insufficient'
 
 # Make sure the other services were not recreated during the deployment.
 [[ "$(single_container_id gateway)" == "$GATEWAY_ID" ]] || fail 'gateway container changed during deployment'

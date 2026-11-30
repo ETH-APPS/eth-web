@@ -428,8 +428,16 @@ onBeforeUnmount(() => {
 .article-body :deep(ul) { list-style: disc; padding-left: 24px; }
 .article-body :deep(ol) { list-style: decimal; padding-left: 24px; }
 .article-body :deep(li + li) { margin-top: 4px; }
-.article-body :deep(a) { text-decoration: underline; text-underline-offset: 2px; }
-.article-body :deep(a:hover) { color: #144b9b; }
+
+/* Link dari konten API: default primary-500, hover primary-600 */
+.article-body :deep(a) {
+  color: var(--color-primary-500);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.15s;
+}
+.article-body :deep(a:hover) { color: var(--color-primary-600); }
+
 .article-body :deep(img) { max-width: 100%; height: auto; border-radius: 12px; }
 .article-body :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .article-body :deep(th),

@@ -5,6 +5,15 @@
 Status seluruh layanan dan SHA runtime ada di
 [ringkasan deployment](../deploy/README.md).
 
+**Checkpoint integrasi artikel:** image web staging `6dac0ca92e51` tetap dipakai
+saat pemulihan 502 akibat URL API dan koneksi network yang belum dipasang.
+Compose dari `b035bca` sudah dipasang operator, menetapkan `NUXT_API_BASE_URL=http://api:3001` dan
+menambahkan external network `eth-cms-staging_egress` dengan key `article-api`.
+Alias `web-staging` pada `eth-web_default` tetap dipertahankan tanpa alias `web`.
+Web tidak bergabung ke network database dan API tidak bergabung ke gateway.
+Operator mengonfirmasi `/api/article-homepage` dan `/artikel` melalui gateway
+staging HTTP 200 pada 08:13 UTC. Pemulihan production masih menunggu output.
+
 ## Branch kerja dan promosi
 
 Pengembangan fitur dan perbaikan rutin dilakukan langsung di `dev`. Tidak perlu
@@ -36,7 +45,8 @@ ada di riwayat kedua branch dan seluruh source tree harus identik dengan `main`.
 Image/tag tetap milik SHA staging; manifest mencatat SHA production dan artifact
 secara terpisah. Bila source berbeda, deploy dan uji kandidat yang cocok di
 staging dahulu, termasuk dispatch staging bila filter path melewati perubahannya.
-Aktivasi helper baru pada VM masih perlu diverifikasi; push tidak memasangnya.
+Aktivasi helper promosi CMS production sudah diverifikasi operator; push tidak
+memasang pembaruan helper berikutnya secara otomatis.
 Ikuti [runbook aktivasi](../deploy/cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
 Deployment web membangun image dari source branch tujuan.
 
@@ -46,14 +56,15 @@ Deployment web membangun image dari source branch tujuan.
 | --- | --- |
 | Project / service Compose | `eth-web-staging` / `staging-web` |
 | Container | `eth-web-staging-staging-web-1` |
-| Image | `eth-web-staging:cf98975b8b30` |
-| Exact SHA runtime | `cf98975b8b3082be2caf6a175d624b6dedf7794d` |
+| Image | `eth-web-staging:6dac0ca92e51` |
+| Exact SHA runtime | `6dac0ca92e51eb700213d529ecb43d1eb6ae7047` |
 | Network gateway | `eth-web_default` |
 | Alias | Nama container, `staging-web`, `web-staging`; tanpa `web`. |
 | Route Caddy | `staging.ethcargoindo.com` → `web-staging:3000` |
 | Origin aplikasi | `NUXT_PUBLIC_SITE_URL=https://staging.ethcargoindo.com` |
+| API artikel | `NUXT_API_BASE_URL=http://api:3001` melalui `eth-cms-staging_egress`. |
 | Indeks mesin pencari | `X-Robots-Tag: noindex, nofollow` |
-| Sumber artikel | Katalog lokal; belum terhubung API artikel. |
+| Sumber artikel | API staging; endpoint homepage artikel dan halaman `/artikel` HTTP 200. |
 | Secret Ducking | Tidak dipasang; endpoint produk mengembalikan 503 sebelum upstream. |
 
 Nama service `staging-web` mencegah Docker membuat alias implisit `web` yang
@@ -80,6 +91,12 @@ Container baru wajib memiliki alias `web-staging` tanpa `web` pada network
 gateway. Rollback memakai image sebelumnya dengan Compose baru; jangan
 menghidupkan kembali service `web` atau memasang Compose lama.
 
+Helper di repository kini memeriksa URL/network API runtime dan menolak koneksi
+ke API production. Sebelum dianggap sukses, `/api/article-homepage` dan `/artikel`
+harus merespons HTTP 200 melalui gateway dengan Host staging. Pemeriksaan ini
+baru aktif setelah helper root-owned terbaru dipasang di VM. Kegagalan setelah
+swap memicu rollback/cleanup existing, meskipun container berstatus healthy.
+
 ## Verifikasi pemulihan
 
 [Workflow pemulihan](https://github.com/ETH-APPS/eth-web/actions/runs/46351350470)
@@ -102,7 +119,7 @@ serta CMS/API/PostgreSQL staging tetap sama dengan baseline.
 
 Cloudflare Access belum aktif; staging sementara dapat diakses publik dengan
 `noindex`. Backup berkelanjutan dan penerimaan browser/konten CMS production
-belum lengkap. Integrasi artikel publik ke API mengikuti
-[rencana frontend artikel](article-cms/02-frontend-plan.md) setelah kebutuhan CMS
-production dipenuhi. Pekerjaan tersebut dimulai di `dev` dan dipromosikan melalui
-PR yang disetujui pengguna.
+belum lengkap. Artikel publik sudah membaca API dan koneksi staging sudah pulih;
+lanjutkan penerimaan konten/metadata dan pemulihan production berdasarkan
+[rencana frontend artikel](article-cms/02-frontend-plan.md). Pekerjaan berikutnya
+dimulai di `dev` dan dipromosikan melalui PR yang disetujui pengguna.

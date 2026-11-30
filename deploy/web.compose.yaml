@@ -5,8 +5,12 @@ services:
   web:
     image: eth-web-web:${IMAGE_TAG:?IMAGE_TAG must be set}
     environment:
+      NUXT_API_BASE_URL: http://api:3001
       NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:?NUXT_PUBLIC_SITE_URL must be set}
       NUXT_DUCKING_SIGNING_SECRET: ${NUXT_DUCKING_SIGNING_SECRET:?NUXT_DUCKING_SIGNING_SECRET must be set}
+    networks:
+      - default
+      - article-api
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -21,6 +25,9 @@ services:
         max-file: "3"
 
 networks:
+  article-api:
+    external: true
+    name: eth-cms-production_egress
   default:
     external: true
     name: eth-web_default
