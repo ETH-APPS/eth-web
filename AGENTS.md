@@ -4,6 +4,18 @@ Instruksi ini berlaku untuk seluruh repository. Instruksi yang lebih spesifik di
 direktori turunan boleh menambahkan aturan, tetapi tidak boleh mengabaikan aturan
 di bawah ini.
 
+## Alur branch dan persetujuan rilis
+
+- Kerjakan fitur dan perbaikan rutin langsung di `dev`. Buat branch baru hanya
+  jika ada kebutuhan isolasi yang jelas atau pengguna memintanya.
+- Agent boleh commit dan push pekerjaan yang diminta ke `dev`.
+- Promosi ke `staging` harus melalui PR dari `dev`; promosi ke `main` melalui
+  PR dari `staging`. Pengguna melakukan review, approval, dan merge di GitHub.
+- Jangan push langsung atau merge sendiri ke `staging` maupun `main`.
+- Jelaskan dampak deployment dalam PR. Merge ke branch rilis dapat memicu
+  workflow; source tree yang sama tidak berarti SHA image runtime juga sama.
+- Pertahankan perubahan lokal dan worktree lain yang tidak terkait.
+
 ## Required backend context
 
 Before changing any file in `apps/api`:
