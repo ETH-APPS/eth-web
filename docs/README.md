@@ -2,14 +2,18 @@
 
 **Diperbarui 30 November 2026.** Mulai dari dokumen ini untuk mencari konteks.
 Status deployment paling baru diringkas di [deploy/README.md](../deploy/README.md).
-Dokumen fase dan audit menyimpan keputusan/riwayat; checkbox atau snapshot lama
-tidak otomatis menggambarkan kondisi VM sekarang.
+Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
+menggambarkan kondisi VM sekarang.
+
+Pengembangan rutin dilakukan langsung di `dev`. Promosi ke `staging` dan `main`
+melalui PR `dev` → `staging` → `main`, dengan review, approval, dan merge oleh
+pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
 ## Mulai dari mana?
 
 | Kebutuhan | Baca |
 | --- | --- |
-| Melanjutkan insiden web staging atau deployment | [Ringkasan deployment](../deploy/README.md), lalu [rencana web staging](web-staging-plan.md) |
+| Kondisi layanan, alur branch, dan deployment | [Ringkasan deployment](../deploy/README.md), lalu [web staging dan alur branch](web-staging-plan.md) |
 | Mengubah backend/API | [AGENTS.md](../AGENTS.md), [backend guidelines](backend-guidelines.md), [API README](../apps/api/README.md) |
 | Mengubah web publik/UI | [AGENTS.md](../AGENTS.md), [arsitektur frontend](frontend-architecture.md), [responsive guidelines](responsive-guidelines.md) |
 | Mengubah CMS | [CMS README](../apps/cms/README.md), [fase CMS](cms/00-phases.md) |
@@ -46,9 +50,9 @@ tidak otomatis menggambarkan kondisi VM sekarang.
 
 | File | Fungsi |
 | --- | --- |
-| [deploy/README.md](../deploy/README.md) | **Sumber utama status deployment dan handoff terbaru**, alur rilis, lokasi VM, dan prioritas perbaikan. |
+| [deploy/README.md](../deploy/README.md) | **Sumber utama kondisi deployment**, alur approval PR, routing, lokasi VM, dan hasil verifikasi. |
 | [deploy/cms-production.md](../deploy/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
-| [web-staging-plan.md](web-staging-plan.md) | Checklist web staging, konsolidasi branch, dan integrasi artikel; memuat insiden alias gateway. |
+| [web-staging-plan.md](web-staging-plan.md) | Konfigurasi web staging aktif, aturan branch/PR, helper deployment, dan hasil verifikasi alias serta canonical. |
 | [alur-akses-website.md](alur-akses-website.md) | Penjelasan Cloudflare Tunnel, Caddy, DNS, dan akses browser ke VM. |
 | [ducking-product-flow.md](ducking-product-flow.md) | Alur request produk Ducking di Home, kontrak internal, secret, dan pengujian. |
 
@@ -70,12 +74,9 @@ tidak otomatis menggambarkan kondisi VM sekarang.
 | [seo/audit-history.md](seo/audit-history.md) | Bukti audit SEO per area. |
 | [seo/archive/2026-11-audit-notes.md](seo/archive/2026-11-audit-notes.md) | Catatan audit lengkap November 2026; arsip, bukan status live. |
 
-## Perawatan dokumentasi berikutnya
+## Cara membaca status
 
-- Perbarui `apps/web/README.md` yang masih template Nuxt dan rapikan bagian
-  template bawaan di `apps/api/README.md` setelah tugas deployment prioritas selesai.
-- Rekonsiliasi checklist fase lama dengan bukti rilis terbaru. Pertahankan
-  riwayat, tetapi gunakan ringkasan deployment sebagai titik awal operasional.
-- Setelah memperbaiki web staging, catat SHA, alias Docker, hasil canonical,
-  health, serta status koneksi network di `deploy/README.md` dan
-  `web-staging-plan.md`.
+Web staging sudah pulih dari insiden alias Docker `web`. SHA runtime, alias
+aktif, canonical, sitemap, dan hasil health dicatat pada ringkasan deployment.
+Dokumen operasional utama menggunakan uraian kondisi saat ini; dokumen fase CMS,
+artikel, dan audit lama tetap menyimpan catatan historis pengembangan.
