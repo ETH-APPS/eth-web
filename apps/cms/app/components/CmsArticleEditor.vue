@@ -254,7 +254,33 @@ async function toggleFullscreen() {
   }
 }
 
-onMounted(() => document.addEventListener('fullscreenchange', syncFullscreen))
+// Parent dengan overflow hidden/auto yang tidak benar-benar scroll akan memutus position: sticky.
+// Ubah sementara jadi overflow: clip (tetap memotong konten, tapi bukan scroll container).
+const stickyFixes: { el: HTMLElement, overflow: string }[] = []
+
+function releaseStickyBlockers() {
+  let el = editorRoot.value?.parentElement ?? null
+  while (el && el !== document.body) {
+    const style = getComputedStyle(el)
+    const clips = [style.overflowX, style.overflowY].some(value => ['hidden', 'auto', 'scroll'].includes(value))
+    const reallyScrolls = ['auto', 'scroll'].includes(style.overflowY) && el.scrollHeight > el.clientHeight + 1
+    if (clips && !reallyScrolls) {
+      stickyFixes.push({ el, overflow: el.style.overflow })
+      el.style.overflow = 'clip'
+    }
+    el = el.parentElement
+  }
+}
+
+function restoreStickyBlockers() {
+  stickyFixes.forEach(({ el, overflow }) => { el.style.overflow = overflow })
+  stickyFixes.length = 0
+}
+
+onMounted(() => {
+  document.addEventListener('fullscreenchange', syncFullscreen)
+  requestAnimationFrame(releaseStickyBlockers)
+})
 
 function setTextAlignment(value: 'left' | 'center' | 'right' | 'justify') {
   if (!editor.value) return
@@ -409,6 +435,7 @@ watch(() => props.images, (value) => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', syncFullscreen)
+  restoreStickyBlockers()
   resetPendingImage()
   drafts.value.forEach(image => URL.revokeObjectURL(image.previewUrl))
 })
@@ -416,23 +443,30 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="editorRoot" class="cms-article-editor">
-    <div role="toolbar" aria-label="Format isi artikel" class="flex flex-wrap items-center gap-1 border-b border-border-200 px-3 py-2 text-[12px] text-text-tertiary sm:px-5">
-      <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('paragraph') }" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().setParagraph().run()">Paragraf</button>
-      <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('heading', { level: 2 }) }" class="min-h-9 rounded px-2 font-semibold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
-      <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('heading', { level: 3 }) }" class="min-h-9 rounded px-2 font-semibold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleHeading({ level: 3 }).run()">H3</button>
-      <span class="mx-1 h-5 w-px bg-border-200" aria-hidden="true" />
-      <button type="button" aria-label="Tebal" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('bold') }" class="min-h-9 min-w-9 rounded font-bold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleBold().run()">B</button>
-      <button type="button" aria-label="Miring" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('italic') }" class="min-h-9 min-w-9 rounded italic hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleItalic().run()">I</button>
-      <button type="button" :aria-pressed="editor?.isActive('link')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('link') }" class="flex min-h-9 items-center gap-1 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @mousedown.prevent @click="openLinkDialog"><Link2 :size="15" aria-hidden="true" /> Link</button>
-      <span class="mx-1 h-5 w-px bg-border-200" aria-hidden="true" />
-      <button v-for="alignment in textAlignments" :key="alignment.value" type="button" :aria-label="alignment.label" :title="alignment.label" :aria-pressed="editor?.isActive({ textAlign: alignment.value })" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive({ textAlign: alignment.value }) }" class="flex size-9 items-center justify-center rounded hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="setTextAlignment(alignment.value)"><component :is="alignment.icon" :size="16" aria-hidden="true" /></button>
-      <span class="mx-1 h-5 w-px bg-border-200" aria-hidden="true" />
-      <button type="button" :aria-pressed="editor?.isActive('bulletList')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('bulletList') }" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleBulletList().run()">Bullet</button>
-      <button type="button" :aria-pressed="editor?.isActive('orderedList')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('orderedList') }" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleOrderedList().run()">Nomor</button>
-      <button type="button" title="Sisipkan tabel 3 × 3" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()">Tabel</button>
-      <button type="button" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().setHardBreak().run()">Baris baru</button>
-      <button type="button" class="min-h-9 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="openImagePicker">Gambar</button>
-      <button type="button" :aria-label="isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'" :aria-pressed="isFullscreen" :title="isFullscreen ? 'Keluar layar penuh (Esc)' : 'Layar penuh'" class="ml-auto flex size-9 items-center justify-center rounded text-primary-500 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="toggleFullscreen">
+    <!-- Toolbar sticky: tombol format bisa scroll horizontal, tombol layar penuh tetap di kanan -->
+    <div
+      role="toolbar"
+      aria-label="Format isi artikel"
+      class="sticky top-16 z-20 flex items-center gap-1 border-b border-border-200 bg-bg-0 px-3 py-2 text-[12px] text-text-tertiary shadow-sm sm:px-5"
+    >
+      <div class="cms-toolbar-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('paragraph') }" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().setParagraph().run()">Paragraf</button>
+        <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('heading', { level: 2 }) }" class="min-h-9 shrink-0 rounded px-2 font-semibold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
+        <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('heading', { level: 3 }) }" class="min-h-9 shrink-0 rounded px-2 font-semibold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleHeading({ level: 3 }).run()">H3</button>
+        <span class="mx-1 h-5 w-px shrink-0 bg-border-200" aria-hidden="true" />
+        <button type="button" aria-label="Tebal" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('bold') }" class="min-h-9 min-w-9 shrink-0 rounded font-bold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleBold().run()">B</button>
+        <button type="button" aria-label="Miring" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('italic') }" class="min-h-9 min-w-9 shrink-0 rounded italic hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleItalic().run()">I</button>
+        <button type="button" :aria-pressed="editor?.isActive('link')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('link') }" class="flex min-h-9 shrink-0 items-center gap-1 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @mousedown.prevent @click="openLinkDialog"><Link2 :size="15" aria-hidden="true" /> Link</button>
+        <span class="mx-1 h-5 w-px shrink-0 bg-border-200" aria-hidden="true" />
+        <button v-for="alignment in textAlignments" :key="alignment.value" type="button" :aria-label="alignment.label" :title="alignment.label" :aria-pressed="editor?.isActive({ textAlign: alignment.value })" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive({ textAlign: alignment.value }) }" class="flex size-9 shrink-0 items-center justify-center rounded hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="setTextAlignment(alignment.value)"><component :is="alignment.icon" :size="16" aria-hidden="true" /></button>
+        <span class="mx-1 h-5 w-px shrink-0 bg-border-200" aria-hidden="true" />
+        <button type="button" :aria-pressed="editor?.isActive('bulletList')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('bulletList') }" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleBulletList().run()">Bullet</button>
+        <button type="button" :aria-pressed="editor?.isActive('orderedList')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('orderedList') }" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleOrderedList().run()">Nomor</button>
+        <button type="button" title="Sisipkan tabel 3 × 3" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()">Tabel</button>
+        <button type="button" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().setHardBreak().run()">Baris baru</button>
+        <button type="button" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="openImagePicker">Gambar</button>
+      </div>
+      <button type="button" :aria-label="isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'" :aria-pressed="isFullscreen" :title="isFullscreen ? 'Keluar layar penuh (Esc)' : 'Layar penuh'" class="flex size-9 shrink-0 items-center justify-center rounded text-primary-500 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="toggleFullscreen">
         <Minimize2 v-if="isFullscreen" :size="16" aria-hidden="true" />
         <Maximize2 v-else :size="16" aria-hidden="true" />
       </button>
@@ -493,6 +527,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.cms-toolbar-scroll {
+  scrollbar-width: thin;
+}
+
 .cms-article-editor:fullscreen {
   display: flex;
   flex-direction: column;
@@ -504,9 +542,11 @@ onBeforeUnmount(() => {
 }
 
 .cms-article-editor:fullscreen > [role="toolbar"] {
+  position: static;
   flex: none;
   border: 1px solid var(--color-border-200);
   border-radius: 0.5rem 0.5rem 0 0;
+  box-shadow: none;
 }
 
 .cms-article-editor:fullscreen > .article-editor {
