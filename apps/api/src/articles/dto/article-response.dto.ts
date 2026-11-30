@@ -85,6 +85,26 @@ export class CreatedArticleResponseDto {
   @ApiProperty()
   metaDescription!: string;
 
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'SEO title override; use title when null',
+  })
+  seoTitle!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'SEO description override; use metaDescription when null',
+  })
+  seoDescription!: string | null;
+
+  @ApiProperty({
+    type: [String],
+    description: 'SEO keywords, separate from article tags',
+  })
+  seoKeywords!: string[];
+
   @ApiProperty({ format: 'date-time' })
   publishedAt!: string;
 
@@ -160,7 +180,8 @@ export class ArticleListResponseDto {
 
 export class ArticleDetailResponseDto extends CreatedArticleResponseDto {
   @ApiProperty({
-    description: 'Sanitized semantic HTML, including body images',
+    description:
+      'Sanitized semantic HTML, including body images, links, and text alignment',
   })
   bodyHtml!: string;
 

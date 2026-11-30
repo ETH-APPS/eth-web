@@ -181,12 +181,17 @@ dan OpenAPI. Server Nuxt tidak menyalin validasi bisnis artikel ke lapisan baru.
 - [x] Form menyimpan title, slug otomatis yang masih dapat diubah sebelum publish,
   metaDescription, cover dan alt, body editor, keyPoints dinamis, categoryId,
   tagIds, dan bannerId. Penulis berasal dari sesi; bukan pilihan user lain.
+- [x] Form SEO menerima `seoTitle`, `seoDescription`, dan `seoKeywords` opsional.
+  Kolom memakai label bahasa Inggris tanpa pratinjau hasil pencarian;
+  `metaDescription` tetap menjadi ringkasan yang tampil di halaman artikel.
 - [x] Validasi mengikuti DTO backend: title/slug 180, metaDescription 320, cover alt
   300, body HTML 500.000 karakter; minimal satu key point, masing-masing maksimal
   500 karakter; tag boleh kosong. Tidak mengunci key points menjadi tiga.
-- [x] Tiptap menghasilkan hanya `p`, `h2`, `h3`, `strong`, `em`, `br`, dan `img`.
-  Nonaktifkan heading lain, link, list, code, tabel, style, dan mark lain yang
-  tidak diterima API, termasuk hasil paste. Undo/redo boleh bekerja secara lokal.
+- [x] Tiptap menghasilkan `p`, `h2`, `h3`, `strong`, `em`, `br`, `img`, `a`, `ul`, `ol`,
+  `li`, `table`, `tbody`, `tr`, `th`, dan `td`. Link menerima URL HTTP(S) atau
+  path internal; paragraf dan heading mendukung rata kiri/tengah/kanan/justify.
+  Nonaktifkan heading lain, code, style lain, dan mark yang tidak diterima API.
+  Undo/redo boleh bekerja secara lokal.
   Ekstensi gambar mempertahankan ID sementara/media dan alt yang wajib diisi.
 - [x] Pilih banner default bila tersedia, tetapi boleh memilih banner lain.
   Bila tidak ada default, wajib pilih/buat banner. Banner baru hanya meminta
