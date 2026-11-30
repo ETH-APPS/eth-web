@@ -5,8 +5,11 @@ dirilis pada exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07`.
 Production sekarang bersumber dari `main`, bukan `prod`. Web production juga
 dirilis dari `main`. Backup production sebelum cutover sudah diuji restore ke
 PostgreSQL 17 terpisah. Penerimaan login browser/sesi dan create/read konten
-production masih terbuka. Web staging sementara terisolasi dari gateway akibat
-alias Docker `web` bertabrakan dengan production. Gunakan
+production masih terbuka. Web staging sudah pulih pada exact SHA
+`cf98975b8b3082be2caf6a175d624b6dedf7794d`, dengan service `staging-web` dan
+alias `web-staging` tanpa alias `web`. Pengembangan rutin dilakukan di `dev`;
+promosi `dev` → `staging` → `main` melalui PR yang disetujui dan digabungkan
+pengguna di GitHub, tanpa push langsung oleh agent ke branch rilis. Gunakan
 [ringkasan deployment](../../deploy/README.md) untuk kondisi aktif dan prioritas.
 Bagian checkpoint 29 November di bawah dipertahankan sebagai **riwayat**, bukan
 instruksi rilis terbaru.

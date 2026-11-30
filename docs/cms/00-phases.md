@@ -8,7 +8,10 @@ dikerjakan. Centang setelah hasil fase diverifikasi dan catat buktinya.
 **Pembaruan 30 November 2026:** staging dan production CMS/API sudah memakai
 exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07`; sumber rilis production
 sekarang `main`. Teks 28–29 November tentang jalur `prod` di bawah adalah riwayat.
-Penerimaan browser/content production belum lengkap. Lihat
+Pengembangan rutin sekarang langsung di `dev`; promosi `dev` → `staging` →
+`main` melalui PR dengan review, approval, dan merge oleh pengguna di GitHub.
+Instruksi branch fitur pada catatan fase lama tidak berlaku untuk pekerjaan
+rutin berikutnya. Penerimaan browser/content production belum lengkap. Lihat
 [status deployment aktif](../../deploy/README.md).
 
 ## Keputusan yang sudah dikunci
@@ -59,9 +62,9 @@ tersedia di staging/production.
 
 **Penanggung jawab:** agent fondasi. **Hasil:** pemilik proyek tahu lokasi menulis UI.
 
-- [x] Periksa branch dan diff; gunakan branch fitur `codex/` dari basis backend
-  artikel yang sudah ditinjau. Jangan mencampur perubahan marketing yang tidak
-  terkait. Jangan merge/push hanya karena fase lokal selesai.
+- [x] Periksa branch dan diff; pekerjaan rutin berikutnya langsung di `dev`.
+  Pertahankan perubahan lain yang tidak terkait. Promosi ke `staging`/`main`
+  melalui PR yang disetujui dan digabungkan pengguna.
 - [x] Siapkan `apps/cms` dengan versi Nuxt/Vue/Tailwind yang kompatibel dengan
   workspace; package bernama `cms`, development port 3002.
 - [x] Siapkan `packages/ui` sebagai Nuxt Layer, package `@eth/ui`. Pindahkan
