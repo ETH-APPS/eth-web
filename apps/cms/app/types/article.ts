@@ -1,18 +1,21 @@
 export interface ArticleBodyImageDraft {
   id: string
-  file: File
+  file?: File
+  mediaId?: string
   previewUrl: string
   alt: string
 }
 
 export interface ArticleDraft {
+  articleId?: string
   title: string
   slug: string
   metaDescription: string
   seoTitle?: string
   seoDescription?: string
   seoKeywords?: string[]
-  coverFile: File
+  coverFile?: File
+  existingCoverMediaId?: string
   coverImageAlt: string
   bodyHtml: string
   bodyImages: ArticleBodyImageDraft[]

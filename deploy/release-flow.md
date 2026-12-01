@@ -2,9 +2,22 @@
 
 ## Status dan tujuan
 
-Implementasi berada di repository. **Bootstrap launcher baru belum dijalankan
-operator di VM.** Sampai bootstrap selesai, entry point VM masih menjalankan
-helper lama dan dapat menolak rilis dengan `installed helper differs from release`.
+**Status 1 Desember 2026: launcher sudah dipasang dan alur rilis sudah dipakai.**
+Operator mengonfirmasi promosi `dev` → `staging` → `main` pada malam 30 November
+berhasil tanpa masalah. Metadata source PR #9 dan #10 tercatat di
+[ringkasan deployment](README.md#status-rilis-terbaru--1-desember-2026).
+
+Output bootstrap pada 30 November 2026 pukul 14:13 UTC membuktikan:
+
+- Source installer: `02bcd51244e422510e8a844bc02a41314367f84e`; checksum installer
+  cocok sebelum dijalankan.
+- Keempat entry point memiliki checksum
+  `5cd3ff27de25af144861694906901c1b2035d6079da7fe1e164a8238b5d1a14e`
+  dan owner/mode `root:root 755`.
+- Backup entry point lama:
+  `/var/lib/eth-release/bootstrap-backups/20261130T141321Z-158257`.
+- Bootstrap sendiri tidak menjalankan deployment aplikasi; keberhasilan rilis
+  berikutnya dikonfirmasi terpisah oleh operator pada 1 Desember.
 
 Alur lama memerlukan pemasangan manual setiap helper/Compose berubah. Alur baru
 memisahkan launcher root yang stabil dari payload deployment yang mengikuti
@@ -76,8 +89,10 @@ mengambil source dari branch rilis tetap, bukan branch PR atau path pilihan runn
 
 ## Bootstrap satu kali oleh operator
 
-Lakukan sebelum merge kandidat yang memperkenalkan workflow baru. Tidak ada
-deployment aplikasi pada langkah ini.
+**Sudah selesai pada VM existing.** Prosedur berikut disimpan untuk provisioning
+VM baru atau migrasi infrastruktur, bukan langkah yang diulang pada setiap PR.
+Pada migrasi pertama, lakukan sebelum merge kandidat yang memperkenalkan
+workflow baru. Tidak ada deployment aplikasi pada langkah bootstrap.
 
 1. Pastikan run deployment selesai. Fetch `dev` menggunakan deploy key existing
    tanpa pull/reset checkout `/opt/eth-web`; catat exact SHA yang sudah ditinjau.
@@ -113,6 +128,42 @@ tujuan, serta HTTP 200 pada `/api/article-homepage` dan `/artikel`. Verifikasi
 HTTPS publik, login/editor CMS, dan acceptance UI tetap dilakukan setelah
 workflow sukses. Bootstrap tidak menyalin akun atau konten antar-database.
 
+## Kapasitas build dan cache
+
+**Status patch pencegahan 1 Desember 2026:** implementasi berada di payload
+repository; aktivasi VM menunggu promosi patch melalui PR dan hasil rilisnya.
+Launcher existing otomatis mengambil payload versi baru, sehingga perubahan ini
+tidak memerlukan bootstrap launcher lagi. Cleanup manual yang sudah memulihkan
+disk VM dicatat di [ringkasan insiden](README.md#insiden-disk-penuh-dan-pemulihan--1-desember-2026).
+
+Payload CMS staging, web staging, dan web production menjalankan kebijakan yang
+sama sebelum setiap build image yang benar-benar diperlukan:
+
+1. Bersihkan unused build cache dengan target 10 GB. CLI Buildx modern memakai
+   `--max-used-space 10GB --min-free-space 25GB --reserved-space 0`; CLI legacy
+   memakai `--keep-storage 10GB`. Tidak ada fallback ke cleanup tanpa batas bila
+   CLI tidak mendukung kebijakan tersebut; build dihentikan dengan pesan jelas.
+2. Periksa filesystem runner `/opt/actions-runner`, Docker data directory, dan
+   worktree kandidat. Masing-masing harus memiliki minimal 20 GiB serta 500.000
+   inode tersedia sesudah cleanup. Kegagalan membaca kapasitas juga menghentikan
+   build. Artifact rilis existing yang direuse tidak memerlukan build baru.
+3. Jalankan build, lalu bersihkan cache dengan kebijakan yang sama pada hasil
+   sukses maupun gagal. Exit code build gagal dipertahankan. Jika build berhasil
+   tetapi cleanup sesudahnya gagal, deployment dihentikan sebelum application swap.
+
+Cleanup ini memakai `docker builder prune`, bukan image/container/volume prune.
+Image aplikasi, artifact migration, backup, dan volume database dipertahankan.
+Target cache berlaku pada record yang bisa direklamasi; layer yang masih
+direferensikan image atau build aktif tetap dilindungi Docker.
+
+Retensi image rilis dan worktree lama belum diotomatisasi. Jika footprint image
+atau data lain membuat ruang tetap di bawah batas sesudah cleanup cache, build
+berhenti sebelum dimulai. Operator perlu mengkurasi artifact berdasarkan image
+aktif serta kebutuhan rollback/promosi atau menambah storage. Jangan menyimpulkan
+bahwa seluruh image bertanda reclaimable boleh dihapus: image migration staging
+tetap diperlukan untuk promosi walaupun tidak memiliki container running.
+Preflight ini memberi headroom, bukan reservasi kapasitas terhadap proses lain.
+
 ## Verifikasi lokal
 
 ```bash
@@ -120,6 +171,7 @@ bash -n deploy/release-launcher.sh deploy/install-release-launcher.sh
 bash deploy/tests/test-release-launcher.sh
 bash deploy/tests/test-web-staging.sh
 bash deploy/tests/test-web-production.sh
+bash deploy/tests/test-build-storage.sh
 bash deploy/tests/test-cms-production.sh
 git diff --check
 ```
@@ -129,5 +181,14 @@ mencakup empat entry point, dua rilis berurutan dengan payload/Compose berubah,
 rerun, salah SHA/head, protocol lama, source/sintaks/config tidak valid, symlink,
 bundle berubah, lock, payload gagal, dan rollback bootstrap. Regression helper
 memeriksa eksekusi dari bundle root-owned dan SHA production yang tertinggal.
-Uji backup/restore memakai PostgreSQL 17 terpisah. Hasil lokal bukan bukti
-launcher sudah aktif di VM.
+Verifikasi implementasi pada 30 November mencakup 93 skenario sandbox dan satu
+uji backup/restore PostgreSQL 17 terpisah, seluruhnya lulus. Bukti bootstrap VM
+dan konfirmasi rilis operator dicatat terpisah pada bagian status di atas;
+pengujian lokal tidak menggantikan penerimaan fungsional aplikasi.
+
+Patch storage diuji terpisah dengan skenario disk/inode rendah pada runner,
+Docker directory, dan checkout, cache yang berhasil dibersihkan, CLI modern/
+legacy, kapasitas yang tidak dapat dibaca, serta cleanup/build gagal. Regression
+helper memeriksa bahwa kegagalan kapasitas tidak menjalankan build atau mengganti
+container. Kebijakan sengaja self-contained pada tiga payload root-owned;
+pengujian memastikan implementasinya identik dan build tidak melewati wrapper.

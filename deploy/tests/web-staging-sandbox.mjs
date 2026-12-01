@@ -46,6 +46,7 @@ assert.equal(spawnSync('/usr/sbin/useradd', ['--create-home', '--user-group', 'e
 fs.mkdirSync('/home/ethapps/.ssh', { recursive: true })
 for (const file of ['eth-web-deploy', 'known_hosts']) fs.writeFileSync(`/home/ethapps/.ssh/${file}`, 'fake')
 fs.writeFileSync('/test/bin/runuser', '#!/bin/sh\nshift 3\nexec "$@"\n', { mode: 0o755 })
+fs.writeFileSync('/test/bin/df', '#!/bin/sh\nfree=100000000\ncase "$SCENARIO:$1" in insufficient_disk:-Pk|insufficient_inodes:-Pi) free=0 ;; esac\nprintf "Filesystem blocks used available capacity mount\\nsandbox 200000000 100 %s 1%% /\\n" "$free"\n', { mode: 0o755 })
 fs.writeFileSync('/test/bin/git', `#!/usr/local/bin/node
 const fs = require('node:fs');
 const state = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'));
@@ -73,6 +74,11 @@ const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
 const args = process.argv.slice(2);
 const value = flag => args[args.indexOf(flag) + 1];
 const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
+if (args[0] === 'info') { console.log('/test'); process.exit(0); }
+if (args[0] === 'builder' && args[1] === 'prune') {
+  if (args.includes('--help')) console.log('--max-used-space --min-free-space --reserved-space');
+  process.exit(state.scenario === 'cache_prune_failure' && !args.includes('--help') ? 1 : 0);
+}
 if (args[0] === 'network' && args[1] === 'inspect') process.exit(state.scenario === 'missing_article_network' && args.at(-1) === 'eth-cms-staging_egress' ? 1 : 0);
 if (args[0] === 'ps') {
   const filters = args.filter((arg, index) => args[index - 1] === '--filter');

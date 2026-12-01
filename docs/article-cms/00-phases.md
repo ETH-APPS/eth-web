@@ -7,7 +7,15 @@ dashboard, urutan eksekusi terbaru ada di [fase CMS](../cms/00-phases.md), denga
 Kontrak backend tetap ada di [plan API](01-api-plan.md); integrasi website publik
 ada di [plan frontend artikel](02-frontend-plan.md).
 
-Keputusan awal 27 November 2026: rilis CMS login/create lebih dahulu. Alur
+**Checkpoint 1 Desember 2026:** website publik sudah terintegrasi dengan API
+artikel. Launcher VM telah di-bootstrap dan operator mengonfirmasi promosi
+`dev` → `staging` → `main` semalam berhasil tanpa masalah. Status/source rilis
+terbaru ada di [ringkasan deployment](../../deploy/README.md); alur operasional
+aktif ada di [runbook rilis terpadu](../../deploy/release-flow.md). Checklist
+lama di bawah belum seluruhnya direkonsiliasi; migrasi tujuh artikel, metadata,
+sesi, dan responsive UI tetap memerlukan bukti masing-masing sebelum fase ditutup.
+
+Riwayat keputusan awal 27 November 2026: rilis CMS login/create lebih dahulu. Alur
 release diperbarui 29 November menjadi `dev` → `staging` → `prod` untuk CMS/API;
 web masih memakai `main` selama transisi. Migrasi serta konsumsi API oleh web
 publik dimulai pada fase sesudah penerimaan CMS. Nomor fase historis di bawah
@@ -18,7 +26,7 @@ tidak menggantikan urutan pada rencana CMS terbaru.
 Centang task setelah implementasi dan verifikasinya selesai. Centang status fase
 hanya ketika seluruh task dan kriteria selesai pada fase tersebut sudah terpenuhi.
 
-- [ ] Fase 0 — Kontrak API siap; pemetaan frontend belum dikerjakan
+- [ ] Fase 0 — Kontrak API siap; checklist pemetaan frontend perlu direkonsiliasi
 - [x] Fase 1 — Fondasi API dan data pendukung siap
 - [x] Fase 2A — Create artikel CMS API siap
 - [ ] Fase 2B — API artikel/kategori/tag publik selesai; migrasi tujuh artikel belum dikerjakan
@@ -37,12 +45,15 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
 
 ## Aturan branch dan rilis
 
-- Kerjakan perubahan di `dev` atau branch fitur, uji exact candidate di
-  `staging`, lalu promosikan SHA/artifact yang sama ke `prod` untuk CMS/API.
-  Branch `codex/article-cms-plan` menyimpan riwayat pengembangan awal.
-- `main` masih sumber deployment web existing. Workflow/helper web, default
-  branch, dan protection harus dipindahkan secara terkoordinasi sebelum menutup
-  jalur main; pembuatan `prod` tidak otomatis memindahkan pipeline web.
+- Kerjakan perubahan rutin di `dev`; branch baru hanya untuk kebutuhan isolasi
+  atau permintaan pengguna. Promosi melalui PR `dev` → `staging` → `main`, dengan
+  review, approval, dan merge oleh pengguna.
+- `staging` merilis kandidat CMS/API lalu web. `main` mempromosikan artifact
+  CMS/API staging lalu merilis web. Launcher menyelaraskan helper/Compose dengan
+  SHA pemicu. Branch `prod` dan `codex/article-cms-plan` menyimpan riwayat.
+
+### Riwayat checkpoint 29 November dan isolasi environment
+
 - Release CMS/API aktif staging dan production adalah exact SHA `9b1e789`.
   Kedua run Actions sukses, PostgreSQL/API/CMS healthy, serta backup sebelum
   migration dan manifest production tersedia. Workflow production didaftarkan
