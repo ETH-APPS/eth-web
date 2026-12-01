@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { ArticleBanner } from '#shared/types/article'
-import { createBanner as createBannerRequest, listBanners, type CreateBannerInput } from '~/services/api/articles'
+import { createBanner as createBannerRequest, deleteBanner as deleteBannerRequest, listBanners, updateBanner as updateBannerRequest, type CreateBannerInput, type UpdateBannerInput } from '~/services/api/articles'
 
 const bannerKey = ['articles', 'banners'] as const
 
@@ -24,9 +24,41 @@ export function useArticleBanners() {
     },
   })
 
+  const updateMutation = useMutation({
+    mutationFn: ({ id, input }: { id: string, input: UpdateBannerInput }) => updateBannerRequest($api, id, input),
+    onSuccess: async (banner) => {
+      await queryClient.cancelQueries({ queryKey: bannerKey })
+      queryClient.setQueryData<ArticleBanner[]>(bannerKey, values => (
+        (values ?? []).map(item => item.id === banner.id ? banner : item)
+      ))
+      void queryClient.invalidateQueries({ queryKey: bannerKey })
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteBannerRequest($api, id),
+    onSuccess: async (_, id) => {
+      await queryClient.cancelQueries({ queryKey: bannerKey })
+      queryClient.setQueryData<ArticleBanner[]>(bannerKey, values => (
+        (values ?? []).filter(item => item.id !== id)
+      ))
+      void queryClient.invalidateQueries({ queryKey: bannerKey })
+    },
+  })
+
+  function deleteBanner(id: string) {
+    deleteMutation.reset()
+    return deleteMutation.mutateAsync(id)
+  }
+
   function createBanner(input: CreateBannerInput) {
     mutation.reset()
     return mutation.mutateAsync(input)
+  }
+
+  function updateBanner(id: string, input: UpdateBannerInput) {
+    updateMutation.reset()
+    return updateMutation.mutateAsync({ id, input })
   }
 
   return {
@@ -37,5 +69,10 @@ export function useArticleBanners() {
     isCreatingBanner: mutation.isPending,
     bannerError: mutation.error,
     createBanner,
+    isUpdatingBanner: updateMutation.isPending,
+    bannerUpdateError: updateMutation.error,
+    updateBanner,
+    isDeletingBanner: deleteMutation.isPending,
+    deleteBanner,
   }
 }

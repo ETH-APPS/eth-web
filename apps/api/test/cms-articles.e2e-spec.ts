@@ -501,6 +501,76 @@ describe('CMS article create API', () => {
     );
   });
 
+  it('renames and deletes unused categories and tags', async () => {
+    for (const resource of ['categories', 'tags'] as const) {
+      const created = await request(app.getHttpServer())
+        .post(`/cms/${resource}`)
+        .set('Authorization', `Bearer ${cmsToken}`)
+        .send({ name: `Ubah ${resource} ${randomUUID()}` })
+        .expect(201);
+      const id = created.body.data.id as string;
+
+      const renamed = await request(app.getHttpServer())
+        .put(`/cms/${resource}/${id}`)
+        .set('Authorization', `Bearer ${cmsToken}`)
+        .send({ name: `Nama baru ${resource}` })
+        .expect(200);
+      expect(renamed.body.data).toMatchObject({
+        id,
+        name: `Nama baru ${resource}`,
+        slug: expect.stringMatching(/^nama-baru-/),
+      });
+
+      await request(app.getHttpServer())
+        .put(`/cms/${resource}/${randomUUID()}`)
+        .set('Authorization', `Bearer ${cmsToken}`)
+        .send({ name: 'Tidak ada' })
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .delete(`/cms/${resource}/${id}`)
+        .set('Authorization', `Bearer ${cmsToken}`)
+        .expect(204);
+      await request(app.getHttpServer())
+        .delete(`/cms/${resource}/${id}`)
+        .set('Authorization', `Bearer ${cmsToken}`)
+        .expect(404);
+    }
+  });
+
+  it('refuses to delete a tag used by an article', async () => {
+    const tag = await createTag();
+    const category = await createCategory();
+    const cover = await uploadAsset('ARTICLE_COVER');
+    const banner = await createBanner();
+    const article = await prisma.article.create({
+      data: {
+        slug: `tag-in-use-${randomUUID()}`,
+        title: 'Artikel memakai tag',
+        metaDescription: 'Tag ini masih dipakai.',
+        coverMediaId: cover.id,
+        coverImageAlt: 'Cover',
+        bodyHtml: '<p>Isi.</p>',
+        keyPoints: ['Poin'],
+        categoryId: category.id,
+        bannerId: banner.id,
+        authorId: cmsUserId,
+        tags: { create: [{ tagId: tag.id }] },
+      },
+    });
+    await request(app.getHttpServer())
+      .delete(`/cms/tags/${tag.id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('TAG_IN_USE');
+      });
+    expect(
+      await prisma.articleTag.findUnique({ where: { id: tag.id } }),
+    ).not.toBeNull();
+    await prisma.article.delete({ where: { id: article.id } });
+  });
+
   it('creates a reusable banner with its image in the banner object path', async () => {
     const banner = await createBanner();
     expect(banner).toMatchObject({ isDefault: false });
@@ -521,6 +591,104 @@ describe('CMS article create API', () => {
     expect(listed.body.data).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: banner.id })]),
     );
+  });
+
+  it('edits banner text and replaces its image only when a new image is sent', async () => {
+    const banner = await createBanner();
+    const before = await prisma.articleBanner.findUniqueOrThrow({
+      where: { id: banner.id },
+      include: { image: true },
+    });
+    const oldImage = before.image;
+
+    const textOnly = await request(app.getHttpServer())
+      .put(`/cms/banners/${banner.id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .field('title', '  Banner diubah  ')
+      .field('description', 'Deskripsi baru banner.')
+      .expect(200);
+    expect(textOnly.body.data).toMatchObject({
+      id: banner.id,
+      title: 'Banner diubah',
+      description: 'Deskripsi baru banner.',
+      image: { id: banner.image.id },
+    });
+
+    const removedBefore = storage.removed.length;
+    const withImage = await request(app.getHttpServer())
+      .put(`/cms/banners/${banner.id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .field('title', 'Banner dengan gambar baru')
+      .field('description', 'Gambar banner diganti.')
+      .attach('image', image, { filename: 'new.webp', contentType: 'image/webp' })
+      .expect(200);
+    expect(withImage.body.data.image.id).not.toBe(banner.image.id);
+    expect(withImage.body.data.image.url).toMatch(
+      /^https:\/\/cdn\.example\.test\/articles\/test\/banners\/[\w-]+\.webp$/,
+    );
+    expect(await prisma.mediaAsset.findUnique({ where: { id: oldImage.id } })).toBeNull();
+    expect(storage.removed.slice(removedBefore)).toEqual([oldImage.objectKey]);
+
+    await request(app.getHttpServer())
+      .put(`/cms/banners/${randomUUID()}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .field('title', 'Tidak ada')
+      .field('description', 'Tidak ada')
+      .expect(404);
+    await request(app.getHttpServer())
+      .put(`/cms/banners/${banner.id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .field('description', 'Judul kosong')
+      .expect(400);
+    await request(app.getHttpServer())
+      .put(`/cms/banners/${banner.id}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .field('title', 'Tanpa izin')
+      .field('description', 'Tanpa izin')
+      .expect(403);
+  });
+
+  it('deletes an unused banner and refuses banners used by articles', async () => {
+    const unused = await createBanner();
+    await request(app.getHttpServer())
+      .delete(`/cms/banners/${unused.id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(204);
+    expect(
+      await prisma.articleBanner.findUnique({ where: { id: unused.id } }),
+    ).toBeNull();
+    await request(app.getHttpServer())
+      .delete(`/cms/banners/${unused.id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(404);
+
+    const category = await createCategory();
+    const cover = await uploadAsset('ARTICLE_COVER');
+    const used = await createBanner();
+    await prisma.article.create({
+      data: {
+        slug: `banner-in-use-${randomUUID()}`,
+        title: 'Artikel memakai banner',
+        metaDescription: 'Banner ini masih dipakai.',
+        coverMediaId: cover.id,
+        coverImageAlt: 'Cover',
+        bodyHtml: '<p>Isi.</p>',
+        keyPoints: ['Poin'],
+        categoryId: category.id,
+        bannerId: used.id,
+        authorId: cmsUserId,
+      },
+    });
+    await request(app.getHttpServer())
+      .delete(`/cms/banners/${used.id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(409)
+      .expect((response) => {
+        expect(response.body.error.code).toBe('BANNER_IN_USE');
+      });
+    expect(
+      await prisma.articleBanner.findUnique({ where: { id: used.id } }),
+    ).not.toBeNull();
   });
 
   it('removes an uploaded banner object when its database transaction fails', async () => {

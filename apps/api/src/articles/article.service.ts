@@ -259,6 +259,75 @@ export class ArticleService {
     }
   }
 
+  async updateBanner(
+    updatedById: string,
+    bannerId: string,
+    input: CreateBannerDto,
+    file: Express.Multer.File | undefined,
+  ) {
+    const existing = await this.prisma.articleBanner.findUnique({
+      where: { id: bannerId },
+      include: { image: true },
+    });
+    if (!existing) throw new NotFoundException('Article banner not found');
+
+    const uploaded = file
+      ? await this.media.uploadImage(MediaKind.BANNER_ILLUSTRATION, file)
+      : undefined;
+    try {
+      const banner = await this.prisma.$transaction(async (transaction) => {
+        const image = uploaded
+          ? await transaction.mediaAsset.create({
+              data: {
+                ...uploaded,
+                kind: MediaKind.BANNER_ILLUSTRATION,
+                uploadedById: updatedById,
+              },
+            })
+          : undefined;
+        const updated = await transaction.articleBanner.update({
+          where: { id: bannerId },
+          data: {
+            title: input.title.trim(),
+            description: input.description.trim(),
+            ...(image ? { imageMediaId: image.id } : {}),
+          },
+          include: { image: true },
+        });
+        if (image) {
+          await transaction.mediaAsset.delete({
+            where: { id: existing.imageMediaId },
+          });
+        }
+        return updated;
+      });
+      if (uploaded) await this.media.discard(existing.image.objectKey);
+      return toBannerResponse(banner);
+    } catch (error) {
+      if (uploaded) await this.media.discard(uploaded.objectKey);
+      throw error;
+    }
+  }
+
+  async deleteBanner(bannerId: string) {
+    try {
+      await this.prisma.articleBanner.delete({ where: { id: bannerId } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Article banner not found');
+        }
+        if (error.code === 'P2003') {
+          throw new ConflictException({
+            code: 'BANNER_IN_USE',
+            message: 'Banner is still used by one or more articles',
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
   async createArticle(authorId: string, input: CreateArticleDto) {
     const prepared = await this.prepareArticleFields(authorId, input);
     try {
@@ -468,6 +537,49 @@ export class ArticleService {
           throw new ConflictException({
             code: 'CATEGORY_CONFLICT',
             message: 'Category already exists',
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
+  async updateTag(tagId: string, input: UpdateTaxonomyDto) {
+    const data = this.buildTaxonomyIdentity(input.name);
+    try {
+      const value = await this.prisma.articleTag.update({
+        where: { id: tagId },
+        data,
+      });
+      return toTaxonomyResponse(value);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Tag not found');
+        }
+        if (error.code === 'P2002') {
+          throw new ConflictException({
+            code: 'TAG_CONFLICT',
+            message: 'Tag already exists',
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
+  async deleteTag(tagId: string) {
+    try {
+      await this.prisma.articleTag.delete({ where: { id: tagId } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Tag not found');
+        }
+        if (error.code === 'P2003') {
+          throw new ConflictException({
+            code: 'TAG_IN_USE',
+            message: 'Tag is still used by one or more articles',
           });
         }
       }
