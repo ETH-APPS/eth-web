@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import axios from 'axios'
+import { Pencil, Trash2 } from 'lucide-vue-next'
+
 definePageMeta({ layout: 'dashboard' })
 useHead({ title: 'Artikel | ETH Cargo CMS' })
 
@@ -15,9 +18,18 @@ const {
   isFetching,
   error,
 } = useArticles()
+const { remove, isDeleting } = useCreateArticle()
+
+type ArticleItem = (typeof articles.value)[number]
 
 const searchInput = ref(search.value)
 const categoryInput = ref(category.value)
+const deleteDialog = useTemplateRef<HTMLDialogElement>('deleteDialog')
+const deleteTarget = shallowRef<ArticleItem>()
+const deleteError = ref('')
+const listMessage = ref('')
+
+const actionClass = 'inline-flex items-center justify-center rounded-lg text-text-tertiary transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500'
 
 function submitFilters() {
   applyFilters({ search: searchInput.value, category: categoryInput.value })
@@ -38,6 +50,52 @@ function formatDate(value: string) {
   }).format(new Date(value))
 }
 
+function firstName(name: string) {
+  return name.trim().split(/\s+/)[0]
+}
+
+function askDelete(article: ArticleItem) {
+  listMessage.value = ''
+  deleteError.value = ''
+  deleteTarget.value = article
+  deleteDialog.value?.showModal()
+}
+
+function closeDeleteDialog() {
+  deleteDialog.value?.close()
+  deleteTarget.value = undefined
+  deleteError.value = ''
+}
+
+function cancelDeleteDialog() {
+  if (!isDeleting.value)
+    closeDeleteDialog()
+}
+
+async function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target || isDeleting.value) return
+  deleteError.value = ''
+
+  try {
+    await remove(target.id)
+    listMessage.value = `Artikel “${target.title}” berhasil dihapus.`
+  }
+  catch (err) {
+    const status = axios.isAxiosError(err) ? err.response?.status : undefined
+    if (status !== 404) {
+      deleteError.value = 'Artikel gagal dihapus. Coba lagi.'
+      return
+    }
+    listMessage.value = 'Artikel sudah tidak ada. Daftar diperbarui.'
+  }
+
+  closeDeleteDialog()
+  await refresh()
+  if (!articles.value.length && page.value > 1)
+    page.value--
+}
+
 const firstItem = computed(() => pagination.value.total ? ((pagination.value.page - 1) * pagination.value.limit) + 1 : 0)
 const lastItem = computed(() => Math.min(pagination.value.page * pagination.value.limit, pagination.value.total))
 </script>
@@ -54,6 +112,8 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
         <span aria-hidden="true" class="text-lg leading-none">+</span> Tulis artikel
       </NuxtLink>
     </header>
+
+    <p v-if="listMessage" role="status" class="rounded-lg border border-border-200 bg-bg-100 px-4 py-3 text-[12px] text-green-800">{{ listMessage }}</p>
 
     <section class="grid grid-cols-1 overflow-hidden rounded-xl border border-border-200 bg-bg-0 sm:grid-cols-2" aria-label="Ringkasan artikel">
       <div class="border-b border-border-200 px-5 py-4 sm:border-r sm:border-b-0 sm:px-6">
@@ -123,11 +183,18 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
             </div>
             <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-[11px]">
               <div><dt class="text-text-disable">Kategori</dt><dd class="mt-1 font-medium text-text-secondary">{{ article.category.name }}</dd></div>
-              <div><dt class="text-text-disable">Penulis</dt><dd class="mt-1 font-medium text-text-secondary">{{ article.author.name }}</dd></div>
+              <div><dt class="text-text-disable">Penulis</dt><dd class="mt-1 font-medium text-text-secondary" :title="article.author.name">{{ firstName(article.author.name) }}</dd></div>
               <div><dt class="text-text-disable">Diperbarui</dt><dd class="mt-1 text-text-tertiary">{{ formatDate(article.updatedAt) }}</dd></div>
               <div><dt class="text-text-disable">Status</dt><dd class="mt-1"><span class="rounded-full bg-[#edf8f2] px-2.5 py-1 font-medium text-[#25864d]">Terbit</span></dd></div>
             </dl>
-            <NuxtLink :to="`/articles/${article.slug}/edit`" class="mt-4 inline-flex min-h-9 items-center rounded-lg border border-primary-500 px-3 text-[11px] font-semibold text-primary-500 hover:bg-primary-50">Edit artikel</NuxtLink>
+            <div class="mt-3 flex justify-end gap-1">
+              <NuxtLink :to="`/articles/${article.slug}/edit`" :aria-label="`Ubah artikel ${article.title}`" title="Ubah" :class="[actionClass, 'size-11']">
+                <Pencil :size="16" aria-hidden="true" />
+              </NuxtLink>
+              <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-11']" @click="askDelete(article)">
+                <Trash2 :size="16" aria-hidden="true" />
+              </button>
+            </div>
           </li>
         </ul>
 
@@ -136,11 +203,11 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
             <thead class="border-b border-border-200 bg-bg-100 text-[10px] font-semibold uppercase tracking-[0.08em] text-text-disable">
               <tr>
                 <th class="px-6 py-3">Artikel</th>
-                <th class="px-5 py-3">Kategori</th>
+                <th class="w-44 px-5 py-3 text-center">Kategori</th>
                 <th class="px-5 py-3">Penulis</th>
                 <th class="px-5 py-3">Diperbarui</th>
                 <th class="px-6 py-3">Status</th>
-                <th class="px-6 py-3"><span class="sr-only">Aksi</span></th>
+                <th class="w-px py-3 pr-6 pl-2"><span class="sr-only">Aksi</span></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-border-200">
@@ -154,11 +221,20 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
                     </div>
                   </div>
                 </td>
-                <td class="px-5 py-3"><span class="rounded-full bg-bg-100 px-2.5 py-1 text-[10px] text-text-tertiary">{{ article.category.name }}</span></td>
-                <td class="px-5 py-3 text-[11px] text-text-tertiary">{{ article.author.name }}</td>
+                <td class="px-5 py-3 text-center"><span class="inline-block rounded-full bg-primary-50 px-3 py-1.5 text-[11px] font-medium leading-tight text-primary-500">{{ article.category.name }}</span></td>
+                <td class="px-5 py-3 text-[11px] text-text-tertiary" :title="article.author.name">{{ firstName(article.author.name) }}</td>
                 <td class="whitespace-nowrap px-5 py-3 text-[11px] text-text-tertiary">{{ formatDate(article.updatedAt) }}</td>
                 <td class="px-6 py-3"><span class="rounded-full bg-[#edf8f2] px-2.5 py-1 text-[10px] font-medium text-[#25864d]">Terbit</span></td>
-                <td class="px-6 py-3 text-right"><NuxtLink :to="`/articles/${article.slug}/edit`" class="inline-flex min-h-8 items-center rounded-lg border border-primary-500 px-3 text-[11px] font-semibold text-primary-500 hover:bg-primary-50">Edit</NuxtLink></td>
+                <td class="py-2 pr-6 pl-2">
+                  <div class="flex items-center justify-end gap-0.5">
+                    <NuxtLink :to="`/articles/${article.slug}/edit`" :aria-label="`Ubah artikel ${article.title}`" title="Ubah" :class="[actionClass, 'size-9']">
+                      <Pencil :size="16" aria-hidden="true" />
+                    </NuxtLink>
+                    <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-9']" @click="askDelete(article)">
+                      <Trash2 :size="16" aria-hidden="true" />
+                    </button>
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -174,5 +250,19 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
         </footer>
       </template>
     </section>
+
+    <dialog ref="deleteDialog" aria-labelledby="delete-article-title" class="m-auto w-[min(92vw,440px)] rounded-xl border border-border-200 bg-bg-0 p-0 shadow-xl backdrop:bg-black/40" @cancel.prevent="cancelDeleteDialog">
+      <div class="p-5 sm:p-6">
+        <h2 id="delete-article-title" class="text-[16px] font-semibold text-text-secondary">Hapus artikel?</h2>
+        <p class="mt-2 wrap-anywhere text-[13px] text-text-tertiary">Artikel “{{ deleteTarget?.title }}” akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.</p>
+        <p v-if="deleteError" role="alert" class="mt-3 text-[12px] text-primary-700">{{ deleteError }}</p>
+        <div class="mt-6 flex justify-end gap-2">
+          <button type="button" :disabled="isDeleting" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-semibold text-text-secondary hover:text-primary-600 disabled:opacity-60" @click="closeDeleteDialog">Batal</button>
+          <button type="button" :disabled="isDeleting" class="min-h-11 rounded-lg bg-primary-500 px-4 text-[12px] font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-wait disabled:opacity-60" @click="confirmDelete">
+            {{ isDeleting ? 'Menghapus...' : 'Ya, hapus' }}
+          </button>
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>
