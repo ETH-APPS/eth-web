@@ -259,6 +259,84 @@ export class ArticleService {
   }
 
   async createArticle(authorId: string, input: CreateArticleDto) {
+    const prepared = await this.prepareArticleFields(authorId, input);
+    try {
+      const article = await this.prisma.article.create({
+        data: {
+          ...prepared.fields,
+          tags: {
+            create: prepared.tagIds.map((tagId) => ({ tagId })),
+          },
+        },
+        include: articleInclude,
+      });
+      return toArticleResponse(article);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException({
+          code: 'ARTICLE_SLUG_CONFLICT',
+          message: 'Article slug is already in use',
+        });
+      }
+      throw error;
+    }
+  }
+
+  async updateArticle(
+    authorId: string,
+    articleId: string,
+    input: CreateArticleDto,
+  ) {
+    const prepared = await this.prepareArticleFields(authorId, input);
+    await this.findOwnedArticleOrThrow(authorId, articleId);
+    try {
+      const article = await this.prisma.article.update({
+        where: { id: articleId },
+        data: {
+          ...prepared.fields,
+          tags: {
+            deleteMany: {},
+            create: prepared.tagIds.map((tagId) => ({ tagId })),
+          },
+        },
+        include: articleInclude,
+      });
+      return toArticleResponse(article);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException({
+          code: 'ARTICLE_SLUG_CONFLICT',
+          message: 'Article slug is already in use',
+        });
+      }
+      throw error;
+    }
+  }
+
+  async deleteArticle(authorId: string, articleId: string) {
+    await this.findOwnedArticleOrThrow(authorId, articleId);
+    await this.prisma.article.delete({ where: { id: articleId } });
+  }
+
+  private async findOwnedArticleOrThrow(authorId: string, articleId: string) {
+    const article = await this.prisma.article.findFirst({
+      where: { id: articleId, authorId },
+      select: { id: true },
+    });
+    if (!article) throw new NotFoundException('Article not found');
+    return article;
+  }
+
+  private async prepareArticleFields(
+    authorId: string,
+    input: CreateArticleDto,
+  ) {
     const title = input.title.trim();
     const keyPoints = input.keyPoints.map((point) => point.trim());
     const seoTitle = input.seoTitle?.trim();
@@ -330,41 +408,24 @@ export class ArticleService {
     }
 
     const bodyHtml = await this.sanitizeBody(authorId, input.bodyHtml);
-    try {
-      const article = await this.prisma.article.create({
-        data: {
-          slug: input.slug,
-          title,
-          metaDescription: input.metaDescription.trim(),
-          seoTitle,
-          seoDescription,
-          seoKeywords: seoKeywords ?? [],
-          coverMediaId: cover.id,
-          coverImageAlt: input.coverImageAlt.trim(),
-          bodyHtml,
-          keyPoints,
-          categoryId: category.id,
-          bannerId: selectedBanner.id,
-          authorId,
-          tags: {
-            create: tags.map((tag) => ({ tagId: tag.id })),
-          },
-        },
-        include: articleInclude,
-      });
-      return toArticleResponse(article);
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-        throw new ConflictException({
-          code: 'ARTICLE_SLUG_CONFLICT',
-          message: 'Article slug is already in use',
-        });
-      }
-      throw error;
-    }
+    return {
+      tagIds: tags.map((tag) => tag.id),
+      fields: {
+        slug: input.slug,
+        title,
+        metaDescription: input.metaDescription.trim(),
+        seoTitle: seoTitle ?? null,
+        seoDescription: seoDescription ?? null,
+        seoKeywords: seoKeywords ?? [],
+        coverMediaId: cover.id,
+        coverImageAlt: input.coverImageAlt.trim(),
+        bodyHtml,
+        keyPoints,
+        categoryId: category.id,
+        bannerId: selectedBanner.id,
+        authorId,
+      },
+    };
   }
 
   private async createTaxonomy(type: 'category' | 'tag', rawName: string) {

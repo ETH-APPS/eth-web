@@ -1,9 +1,14 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -14,6 +19,7 @@ import {
   ApiBody,
   ApiConflictResponse,
   ApiConsumes,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOperation,
   ApiPayloadTooLargeResponse,
@@ -216,5 +222,40 @@ export class ArticleController {
     @Body() input: CreateArticleDto,
   ) {
     return this.articles.createArticle(user.id, input);
+  }
+
+  @Put('cms/articles/:id')
+  @CmsAccess()
+  @ApiTags('Articles')
+  @ApiOperation({
+    summary:
+      'Replace an article you authored (full payload, same rules as create)',
+  })
+  @ApiDataResponse(200, CreatedArticleResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  updateArticle(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: CreateArticleDto,
+  ) {
+    return this.articles.updateArticle(user.id, id, input);
+  }
+
+  @Delete('cms/articles/:id')
+  @CmsAccess()
+  @ApiTags('Articles')
+  @ApiOperation({
+    summary: 'Delete an article you authored; uploaded media files are kept',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteArticle(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.articles.deleteArticle(user.id, id);
   }
 }

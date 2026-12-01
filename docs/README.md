@@ -1,6 +1,6 @@
 # Peta dokumentasi ETH Cargo
 
-**Diperbarui 30 November 2026.** Mulai dari dokumen ini untuk mencari konteks.
+**Diperbarui 1 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
 Status deployment paling baru diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
 menggambarkan kondisi VM sekarang.
@@ -77,7 +77,9 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
 ## Cara membaca status
 
-Web staging sudah pulih dari insiden alias Docker `web`. SHA runtime, alias
-aktif, canonical, sitemap, dan hasil health dicatat pada ringkasan deployment.
+Launcher sudah dipasang di VM dan operator mengonfirmasi rilis terpadu
+`dev` → `staging` → `main` semalam berhasil. Source rilis, bukti bootstrap, dan
+snapshot runtime lama dibedakan pada ringkasan deployment; keberhasilan pipeline
+tidak otomatis menutup seluruh checklist konten, sesi, atau responsive UI.
 Dokumen operasional utama menggunakan uraian kondisi saat ini; dokumen fase CMS,
 artikel, dan audit lama tetap menyimpan catatan historis pengembangan.

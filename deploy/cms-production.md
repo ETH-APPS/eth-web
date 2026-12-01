@@ -1,27 +1,28 @@
 # Bootstrap dan promosi CMS/API production
 
-**Status terbaru, 30 November 2026:** rilis CMS/API production sekarang berasal
-dari `main`. Exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07` telah
-dirilis; API/CMS/PostgreSQL production dilaporkan healthy, health/login HTTPS
-HTTP 200, dan manifest/backup release tercatat. Backup terpisah
-`20261130T021623Z-before-main-cutover.dump` berhasil di-restore ke PostgreSQL
-17 terisolasi dengan tabel akun, izin, dan profil berisi data. Penerimaan login
-browser, sesi, serta upload/create/read konten production masih perlu dicatat.
-Lihat [ringkasan deployment](README.md) sebelum menjalankan prosedur VM.
+**Status terbaru, 1 Desember 2026:** launcher sudah dipasang pada keempat entry
+point VM. Operator mengonfirmasi promosi `dev` → `staging` → `main` semalam
+berhasil tanpa masalah. Rilis CMS/API production tetap berasal dari `main` dan
+memakai ulang artifact staging, kemudian workflow melanjutkan deployment web.
+Source PR #9/#10 serta batas bukti runtime ada di [ringkasan deployment](README.md).
 
-**Rilis berikutnya:** ikuti [alur rilis terpadu](release-flow.md). Sesudah
-bootstrap launcher, payload helper/Compose disinkronkan otomatis dari exact SHA
+**Rilis berikutnya:** ikuti [alur rilis terpadu](release-flow.md). Bootstrap pada
+VM existing sudah selesai; payload helper/Compose disinkronkan otomatis dari exact SHA
 rilis dan CMS dijalankan sebelum web. Pemasangan helper langsung ke entry point
 pada bagian riwayat di bawah adalah prosedur legacy, bukan prosedur setelah
 bootstrap launcher.
 
 ## Aktivasi perbaikan promosi merge PR
 
+Bagian ini menyimpan riwayat perbaikan sebelum launcher. Instalasi langsung
+helper ke entry point dan nama workflow CMS terpisah pada langkah di bawah
+tidak dipakai untuk rilis rutin setelah migrasi launcher.
+
 **Aktivasi terverifikasi operator, 30 November 2026:** helper baru memiliki
 checksum `cea846ae7592b8258406c9fc7f8a19e6bc0ece72f3963cda86ae005e18df656c`
 dan mode `root:root 755`. CMS/API production kemudian terkonfirmasi healthy
-dengan image `6dac0ca92e51`, sama dengan staging. Snapshot rilis `642a600` pada
-pembukaan dokumen mendahului aktivasi ini. Penerimaan artikel web dicatat di
+dengan image `6dac0ca92e51`, sama dengan staging. Snapshot `642a600` dan
+`6dac0ca92e51` mendahului rilis launcher terakhir. Penerimaan artikel web dicatat di
 [ringkasan deployment](README.md).
 
 Helper baru menerima exact SHA pemicu `main`, lalu membaca label revision dari

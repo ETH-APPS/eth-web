@@ -2,9 +2,22 @@
 
 ## Status dan tujuan
 
-Implementasi berada di repository. **Bootstrap launcher baru belum dijalankan
-operator di VM.** Sampai bootstrap selesai, entry point VM masih menjalankan
-helper lama dan dapat menolak rilis dengan `installed helper differs from release`.
+**Status 1 Desember 2026: launcher sudah dipasang dan alur rilis sudah dipakai.**
+Operator mengonfirmasi promosi `dev` → `staging` → `main` pada malam 30 November
+berhasil tanpa masalah. Metadata source PR #9 dan #10 tercatat di
+[ringkasan deployment](README.md#status-rilis-terbaru--1-desember-2026).
+
+Output bootstrap pada 30 November 2026 pukul 14:13 UTC membuktikan:
+
+- Source installer: `02bcd51244e422510e8a844bc02a41314367f84e`; checksum installer
+  cocok sebelum dijalankan.
+- Keempat entry point memiliki checksum
+  `5cd3ff27de25af144861694906901c1b2035d6079da7fe1e164a8238b5d1a14e`
+  dan owner/mode `root:root 755`.
+- Backup entry point lama:
+  `/var/lib/eth-release/bootstrap-backups/20261130T141321Z-158257`.
+- Bootstrap sendiri tidak menjalankan deployment aplikasi; keberhasilan rilis
+  berikutnya dikonfirmasi terpisah oleh operator pada 1 Desember.
 
 Alur lama memerlukan pemasangan manual setiap helper/Compose berubah. Alur baru
 memisahkan launcher root yang stabil dari payload deployment yang mengikuti
@@ -76,8 +89,10 @@ mengambil source dari branch rilis tetap, bukan branch PR atau path pilihan runn
 
 ## Bootstrap satu kali oleh operator
 
-Lakukan sebelum merge kandidat yang memperkenalkan workflow baru. Tidak ada
-deployment aplikasi pada langkah ini.
+**Sudah selesai pada VM existing.** Prosedur berikut disimpan untuk provisioning
+VM baru atau migrasi infrastruktur, bukan langkah yang diulang pada setiap PR.
+Pada migrasi pertama, lakukan sebelum merge kandidat yang memperkenalkan
+workflow baru. Tidak ada deployment aplikasi pada langkah bootstrap.
 
 1. Pastikan run deployment selesai. Fetch `dev` menggunakan deploy key existing
    tanpa pull/reset checkout `/opt/eth-web`; catat exact SHA yang sudah ditinjau.
@@ -129,5 +144,7 @@ mencakup empat entry point, dua rilis berurutan dengan payload/Compose berubah,
 rerun, salah SHA/head, protocol lama, source/sintaks/config tidak valid, symlink,
 bundle berubah, lock, payload gagal, dan rollback bootstrap. Regression helper
 memeriksa eksekusi dari bundle root-owned dan SHA production yang tertinggal.
-Uji backup/restore memakai PostgreSQL 17 terpisah. Hasil lokal bukan bukti
-launcher sudah aktif di VM.
+Verifikasi implementasi pada 30 November mencakup 93 skenario sandbox dan satu
+uji backup/restore PostgreSQL 17 terpisah, seluruhnya lulus. Bukti bootstrap VM
+dan konfirmasi rilis operator dicatat terpisah pada bagian status di atas;
+pengujian lokal tidak menggantikan penerimaan fungsional aplikasi.

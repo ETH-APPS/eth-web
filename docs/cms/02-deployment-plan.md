@@ -1,18 +1,21 @@
 # Deployment CMS, API, dan database
 
-**Status terbaru, 30 November 2026:** CMS/API staging dan production telah
-dirilis pada exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07`.
-Production sekarang bersumber dari `main`, bukan `prod`. Web production juga
-dirilis dari `main`. Backup production sebelum cutover sudah diuji restore ke
-PostgreSQL 17 terpisah. Penerimaan login browser/sesi dan create/read konten
-production masih terbuka. Web staging sudah pulih pada exact SHA
-`cf98975b8b3082be2caf6a175d624b6dedf7794d`, dengan service `staging-web` dan
-alias `web-staging` tanpa alias `web`. Pengembangan rutin dilakukan di `dev`;
-promosi `dev` → `staging` → `main` melalui PR yang disetujui dan digabungkan
-pengguna di GitHub, tanpa push langsung oleh agent ke branch rilis. Gunakan
-[ringkasan deployment](../../deploy/README.md) untuk kondisi aktif dan prioritas.
-Bagian checkpoint 29 November di bawah dipertahankan sebagai **riwayat**, bukan
-instruksi rilis terbaru.
+**Status terbaru, 1 Desember 2026:** bootstrap launcher VM telah selesai dan
+operator mengonfirmasi promosi `dev` → `staging` → `main` semalam berhasil tanpa
+masalah. Satu workflow per environment menjalankan CMS/API dahulu, lalu web,
+dengan helper dan Compose dari exact SHA rilis. Production bersumber dari `main`
+dan mempromosikan artifact CMS/API yang telah diuji di staging.
+
+Gunakan [ringkasan deployment](../../deploy/README.md) untuk source rilis PR
+#9/#10, bukti operator, serta snapshot runtime, dan [alur rilis terpadu](../../deploy/release-flow.md)
+untuk prosedur aktif. Pemasangan launcher tidak diulang pada PR rutin. Backup
+PostgreSQL 17 pernah diuji restore terpisah; penerimaan sesi/konten production,
+migrasi artikel lama, dan backup berkelanjutan tetap mengikuti bukti khususnya.
+Keberhasilan pipeline tidak otomatis menutup seluruh checklist tersebut.
+
+Pengembangan rutin dilakukan di `dev`; review, approval, dan merge promosi PR
+dilakukan pengguna di GitHub. Checkpoint 29–30 November di bawah menyimpan
+**riwayat** sebelum launcher, bukan instruksi rilis terbaru.
 
 Rencana dan catatan operasional. Disepakati 27 November 2026; status diperbarui
 29 November 2026 berdasarkan log Actions, output VM, dan screenshot operator.

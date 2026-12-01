@@ -1,22 +1,25 @@
 # Web staging dan alur branch
 
-**Kondisi per 30 November 2026.** Web staging aktif di
-`https://staging.ethcargoindo.com` dan sudah pulih dari tabrakan alias Docker.
-Status seluruh layanan dan SHA runtime ada di
+**Diperbarui 1 Desember 2026.** Operator mengonfirmasi rilis terpadu
+`dev` → `staging` → `main` semalam berhasil tanpa masalah. Web staging berada di
+`https://staging.ethcargoindo.com`. Status seluruh layanan, source rilis, dan
+snapshot runtime ada di
 [ringkasan deployment](../deploy/README.md).
 
-Alur rilis berikutnya memakai [launcher dan workflow terpadu](../deploy/release-flow.md).
-Bootstrap launcher sekali diperlukan di VM; setelah itu payload helper dan
-Compose otomatis mengikuti exact SHA rilis.
+Alur rilis memakai [launcher dan workflow terpadu](../deploy/release-flow.md).
+Bootstrap launcher sudah selesai pada VM existing. Payload helper dan Compose
+otomatis mengikuti exact SHA rilis; pemasangan manual per PR tidak diperlukan.
 
-**Checkpoint integrasi artikel:** image web staging `6dac0ca92e51` tetap dipakai
-saat pemulihan 502 akibat URL API dan koneksi network yang belum dipasang.
-Compose dari `b035bca` sudah dipasang operator, menetapkan `NUXT_API_BASE_URL=http://api:3001` dan
+**Riwayat pemulihan artikel, 30 November sebelum migrasi launcher:** image web
+staging `6dac0ca92e51` tetap dipakai saat pemulihan 502 akibat URL API dan
+koneksi network yang belum dipasang. Compose dari `b035bca` sudah dipasang
+operator, menetapkan `NUXT_API_BASE_URL=http://api:3001` dan
 menambahkan external network `eth-cms-staging_egress` dengan key `article-api`.
 Alias `web-staging` pada `eth-web_default` tetap dipertahankan tanpa alias `web`.
 Web tidak bergabung ke network database dan API tidak bergabung ke gateway.
 Operator mengonfirmasi `/api/article-homepage` dan `/artikel` melalui gateway
-staging HTTP 200 pada 08:13 UTC. Pemulihan production masih menunggu output.
+staging HTTP 200 pada 08:13 UTC. Status setelah migrasi sudah diperbarui melalui
+konfirmasi keberhasilan rilis kedua environment pada 1 Desember.
 
 ## Branch kerja dan promosi
 
@@ -50,19 +53,19 @@ Image/tag tetap milik SHA staging; manifest mencatat SHA production dan artifact
 secara terpisah. Bila source berbeda, deploy dan uji kandidat yang cocok di
 staging dahulu. Workflow terpadu membangun kandidat CMS setiap push, termasuk
 perubahan yang hanya menyentuh web/dokumentasi.
-Aktivasi helper promosi CMS production sudah diverifikasi operator; push tidak
-memasang pembaruan helper berikutnya secara otomatis.
-Ikuti [runbook aktivasi](../deploy/cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
+Sesudah bootstrap, launcher menyinkronkan payload helper dan Compose dari SHA
+pemicu secara otomatis. Pemasangan helper legacy dijelaskan sebagai riwayat di
+[runbook CMS](../deploy/cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
 Deployment web membangun image dari source branch tujuan.
 
 ## Konfigurasi web staging
 
-| Bagian | Konfigurasi aktif |
+| Bagian | Konfigurasi / snapshot |
 | --- | --- |
 | Project / service Compose | `eth-web-staging` / `staging-web` |
 | Container | `eth-web-staging-staging-web-1` |
-| Image | `eth-web-staging:6dac0ca92e51` |
-| Exact SHA runtime | `6dac0ca92e51eb700213d529ecb43d1eb6ae7047` |
+| Image sebelum migrasi launcher | `eth-web-staging:6dac0ca92e51`; bukan snapshot rilis terakhir. |
+| Exact SHA runtime sebelum migrasi | `6dac0ca92e51eb700213d529ecb43d1eb6ae7047` |
 | Network gateway | `eth-web_default` |
 | Alias | Nama container, `staging-web`, `web-staging`; tanpa `web`. |
 | Route Caddy | `staging.ethcargoindo.com` → `web-staging:3000` |
@@ -101,14 +104,16 @@ menghidupkan kembali service `web` atau memasang Compose lama.
 Helper di repository kini memeriksa URL/network API runtime dan menolak koneksi
 ke API production. Sebelum dianggap sukses, `/api/article-homepage` dan `/artikel`
 harus merespons HTTP 200 melalui gateway dengan Host staging. Pemeriksaan ini
-baru aktif setelah launcher di-bootstrap dan rilis compatible dijalankan. Kegagalan setelah
-swap memicu rollback/cleanup existing, meskipun container berstatus healthy.
+telah ikut dirilis melalui alur launcher yang dilaporkan berhasil oleh operator.
+Kegagalan setelah swap memicu rollback/cleanup existing, meskipun container
+berstatus healthy.
 
-## Verifikasi pemulihan
+## Riwayat verifikasi pemulihan alias Docker
 
 [Workflow pemulihan](https://github.com/ETH-APPS/eth-web/actions/runs/46351350470)
-untuk SHA runtime di atas selesai sukses. Container baru healthy dan revision
-image sesuai exact SHA. File VM cocok byte per byte dengan source, Bash/Compose
+untuk SHA `cf98975b8b3082be2caf6a175d624b6dedf7794d` selesai sukses.
+Snapshot ini mendahului integrasi artikel dan migrasi launcher. Container baru
+healthy dan revision image sesuai exact SHA. File VM cocok byte per byte dengan source, Bash/Compose
 valid, dan seluruh pengujian helper lokal lulus.
 
 HTTPS staging untuk health, Home, artikel `airwaybill-adalah`, dan sitemap
@@ -126,7 +131,8 @@ serta CMS/API/PostgreSQL staging tetap sama dengan baseline.
 
 Cloudflare Access belum aktif; staging sementara dapat diakses publik dengan
 `noindex`. Backup berkelanjutan dan penerimaan browser/konten CMS production
-belum lengkap. Artikel publik sudah membaca API dan koneksi staging sudah pulih;
-lanjutkan penerimaan konten/metadata dan pemulihan production berdasarkan
+belum lengkap. Artikel publik sudah membaca API dan rilis pipeline kedua
+environment sudah dikonfirmasi berhasil; lanjutkan penerimaan konten/metadata
+berdasarkan
 [rencana frontend artikel](article-cms/02-frontend-plan.md). Pekerjaan berikutnya
 dimulai di `dev` dan dipromosikan melalui PR yang disetujui pengguna.
