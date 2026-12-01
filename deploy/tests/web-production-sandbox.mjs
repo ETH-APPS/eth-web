@@ -24,6 +24,7 @@ const initial = {
     tunnel: { id: 'tunnel', project: 'eth-web-named-tunnel', service: 'cloudflared' },
   },
 }
+if (['build_upgrade', 'build_no_space'].includes(scenario)) delete initial.images[`eth-web-web:${tag}`]
 fs.mkdirSync('/test/bin', { recursive: true })
 fs.writeFileSync('/test/state.json', JSON.stringify(initial))
 let helper = fs.readFileSync('/work/deploy/deploy-web.sh', 'utf8')
@@ -39,6 +40,7 @@ assert.equal(spawnSync('/usr/sbin/useradd', ['--create-home', '--user-group', 'e
 fs.mkdirSync('/home/ethapps/.ssh', { recursive: true })
 for (const file of ['eth-web-deploy', 'known_hosts']) fs.writeFileSync(`/home/ethapps/.ssh/${file}`, 'fake')
 fs.writeFileSync('/test/bin/runuser', '#!/bin/sh\nshift 3\nexec "$@"\n', { mode: 0o755 })
+fs.writeFileSync('/test/bin/df', '#!/bin/sh\nfree=100000000\nif test "$SCENARIO:$1" = build_no_space:-Pk; then free=0; fi\nprintf "Filesystem blocks used available capacity mount\\nsandbox 200000000 100 %s 1%% /\\n" "$free"\n', { mode: 0o755 })
 fs.writeFileSync('/test/bin/git', `#!/usr/local/bin/node
 const fs = require('node:fs');
 const state = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'));
@@ -60,6 +62,14 @@ const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 const args = process.argv.slice(2);
 const value = flag => args[args.indexOf(flag) + 1];
 const save = () => fs.writeFileSync(file, JSON.stringify(state));
+if (args[0] === 'info') { console.log('/test'); process.exit(0); }
+if (args[0] === 'builder' && args[1] === 'prune') {
+  if (args.includes('--help')) console.log('--max-used-space --min-free-space --reserved-space');
+  process.exit(0);
+}
+if (args[0] === 'build') {
+  state.mutations.push('build'); state.images[value('--tag')] = state.sha; save(); process.exit(0);
+}
 if (args[0] === 'network' && args[1] === 'inspect') process.exit(state.scenario === 'missing_article_network' && args.at(-1) === 'eth-cms-production_egress' ? 1 : 0);
 if (args[0] === 'ps') {
   const filters = args.filter((arg, i) => args[i - 1] === '--filter');
@@ -124,7 +134,7 @@ const output = result.stdout + result.stderr
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
 assert(!output.includes(secret), 'secret leaked to output')
 for (const id of ['gateway', 'tunnel']) assert.deepEqual(final.containers[id], initial.containers[id])
-const success = ['upgrade', 'already_deployed', 'same_missing_api_url', 'same_wrong_network', 'same_config_changed'].includes(scenario)
+const success = ['upgrade', 'build_upgrade', 'already_deployed', 'same_missing_api_url', 'same_wrong_network', 'same_config_changed'].includes(scenario)
 if (success) {
   assert.equal(result.status, 0, output)
   assert.deepEqual(final.probes, ['/api/article-homepage', '/artikel'])
@@ -132,10 +142,10 @@ if (success) {
   assert.equal(final.containers.web.api, true)
   assert.equal(final.containers.web.network, true)
   assert.equal(final.containers.web.cross, false)
-  assert.deepEqual(final.mutations, scenario === 'already_deployed' ? [] : ['up-' + tag])
+  assert.deepEqual(final.mutations, scenario === 'already_deployed' ? [] : scenario === 'build_upgrade' ? ['build', 'up-' + tag] : ['up-' + tag])
 } else {
   assert.notEqual(result.status, 0, output)
-  if (['same_articles_fail', 'missing_article_network', 'moved_revision'].includes(scenario)) {
+  if (['same_articles_fail', 'missing_article_network', 'moved_revision', 'build_no_space'].includes(scenario)) {
     assert.deepEqual(final.mutations, [])
     assert.deepEqual(final.containers.web, initial.containers.web)
   } else {

@@ -108,6 +108,47 @@ flock -n 9 || fail 'another web deployment is already running'
 
 # Run git as the unprivileged "ethapps" user with a clean environment and a
 # strict, key-only SSH configuration (SSH over port 443 via ssh.github.com).
+# Self-contained because launchers only admit the pinned helper and Compose.
+prune_build_cache() {
+  local help
+  help="$(docker builder prune --help)" || return 1
+  log 'limiting unused build cache to 10GB'
+  if [[ "$help" == *--max-used-space* && "$help" == *--min-free-space* && "$help" == *--reserved-space* ]]; then
+    docker builder prune --all --force --max-used-space 10GB \
+      --min-free-space 25GB --reserved-space 0 >/dev/null
+  elif [[ "$help" == *--keep-storage* ]]; then
+    docker builder prune --all --force --keep-storage 10GB >/dev/null
+  else
+    log 'Docker CLI does not support bounded cache cleanup'
+    return 1
+  fi
+}
+
+build_with_capacity() {
+  local docker_root directory free_kib free_inodes build_status=0 cleanup_status=0
+  prune_build_cache || fail 'build cache cleanup failed; build was not started'
+  docker_root="$(docker info --format '{{.DockerRootDir}}')" \
+    || fail 'cannot determine Docker data directory'
+  [[ -n "$docker_root" && -d "$docker_root" ]] || fail 'Docker data directory is unavailable'
+  for directory in /opt/actions-runner "$docker_root" "$RELEASE_DIR"; do
+    free_kib="$(df -Pk "$directory" | awk 'NR == 2 { print $4 }')" \
+      || fail "cannot read free disk space at $directory"
+    free_inodes="$(df -Pi "$directory" | awk 'NR == 2 { print $4 }')" \
+      || fail "cannot read free inodes at $directory"
+    [[ "$free_kib" =~ ^[0-9]+$ && "$free_inodes" =~ ^[0-9]+$ ]] \
+      || fail "invalid filesystem capacity at $directory"
+    (( free_kib >= 20 * 1024 * 1024 )) \
+      || fail "insufficient disk at $directory: need 20GiB free after cache cleanup; curate old release images/worktrees or expand storage"
+    (( free_inodes >= 500000 )) \
+      || fail "insufficient inodes at $directory: need 500000 free before build"
+  done
+  docker build "$@" || build_status=$?
+  prune_build_cache || cleanup_status=$?
+  if (( cleanup_status != 0 )); then log 'post-build cache cleanup failed'; fi
+  if (( build_status != 0 )); then return "$build_status"; fi
+  (( cleanup_status == 0 )) || fail 'image built but cache maintenance failed; deployment stopped'
+}
+
 git_as_ethapps() {
   local workdir="$1"
   shift
@@ -357,7 +398,7 @@ if docker image inspect "$TARGET_IMAGE" >/dev/null 2>&1 && \
   log "reusing existing image ${TARGET_IMAGE}"
 else
   log "building ${TARGET_IMAGE}; the running site remains online during the build"
-  docker build \
+  build_with_capacity \
     --label "org.opencontainers.image.revision=${TARGET_SHA}" \
     --tag "$TARGET_IMAGE" \
     --file "${RELEASE_DIR}/apps/web/Dockerfile" \
