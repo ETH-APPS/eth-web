@@ -5,7 +5,7 @@ import { cmsAccessToken } from './auth'
 
 const MAX_MULTIPART_BYTES = 6 * 1024 * 1024
 
-export async function forwardCmsMultipart<T>(event: H3Event, path: string) {
+export async function forwardCmsMultipart<T>(event: H3Event, path: string, method: 'post' | 'put' = 'post') {
   assertSameOrigin(event)
   const contentType = getHeader(event, 'content-type') ?? ''
   if (!contentType.startsWith('multipart/form-data;'))
@@ -23,7 +23,7 @@ export async function forwardCmsMultipart<T>(event: H3Event, path: string) {
 
   const token = await cmsAccessToken(event)
   try {
-    const response = await backendApi(event).post<ApiEnvelope<T>>(path, body, {
+    const response = await backendApi(event)[method]<ApiEnvelope<T>>(path, body, {
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': contentType,

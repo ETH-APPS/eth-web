@@ -18,6 +18,7 @@ import {
 } from './article-response.mapper.js';
 import type { CreateArticleDto } from './dto/create-article.dto.js';
 import type { CreateBannerDto } from './dto/create-banner.dto.js';
+import type { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
 import type { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
 import type {
   ArticleHomepageQueryDto,
@@ -258,6 +259,75 @@ export class ArticleService {
     }
   }
 
+  async updateBanner(
+    updatedById: string,
+    bannerId: string,
+    input: CreateBannerDto,
+    file: Express.Multer.File | undefined,
+  ) {
+    const existing = await this.prisma.articleBanner.findUnique({
+      where: { id: bannerId },
+      include: { image: true },
+    });
+    if (!existing) throw new NotFoundException('Article banner not found');
+
+    const uploaded = file
+      ? await this.media.uploadImage(MediaKind.BANNER_ILLUSTRATION, file)
+      : undefined;
+    try {
+      const banner = await this.prisma.$transaction(async (transaction) => {
+        const image = uploaded
+          ? await transaction.mediaAsset.create({
+              data: {
+                ...uploaded,
+                kind: MediaKind.BANNER_ILLUSTRATION,
+                uploadedById: updatedById,
+              },
+            })
+          : undefined;
+        const updated = await transaction.articleBanner.update({
+          where: { id: bannerId },
+          data: {
+            title: input.title.trim(),
+            description: input.description.trim(),
+            ...(image ? { imageMediaId: image.id } : {}),
+          },
+          include: { image: true },
+        });
+        if (image) {
+          await transaction.mediaAsset.delete({
+            where: { id: existing.imageMediaId },
+          });
+        }
+        return updated;
+      });
+      if (uploaded) await this.media.discard(existing.image.objectKey);
+      return toBannerResponse(banner);
+    } catch (error) {
+      if (uploaded) await this.media.discard(uploaded.objectKey);
+      throw error;
+    }
+  }
+
+  async deleteBanner(bannerId: string) {
+    try {
+      await this.prisma.articleBanner.delete({ where: { id: bannerId } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Article banner not found');
+        }
+        if (error.code === 'P2003') {
+          throw new ConflictException({
+            code: 'BANNER_IN_USE',
+            message: 'Banner is still used by one or more articles',
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
   async createArticle(authorId: string, input: CreateArticleDto) {
     const prepared = await this.prepareArticleFields(authorId, input);
     try {
@@ -429,24 +499,12 @@ export class ArticleService {
   }
 
   private async createTaxonomy(type: 'category' | 'tag', rawName: string) {
-    const name = rawName.normalize('NFKC').trim().replace(/\s+/g, ' ');
-    const normalizedName = name.toLocaleLowerCase('id-ID');
-    const slug = name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLocaleLowerCase('id-ID')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-    if (!slug) throw fieldValidationException({ name: ['INVALID_FORMAT'] });
+    const data = this.buildTaxonomyIdentity(rawName);
     try {
       const value =
         type === 'category'
-          ? await this.prisma.articleCategory.create({
-              data: { name, normalizedName, slug },
-            })
-          : await this.prisma.articleTag.create({
-              data: { name, normalizedName, slug },
-            });
+          ? await this.prisma.articleCategory.create({ data })
+          : await this.prisma.articleTag.create({ data });
       return toTaxonomyResponse(value);
     } catch (error) {
       if (
@@ -457,6 +515,92 @@ export class ArticleService {
           code: `${type.toUpperCase()}_CONFLICT`,
           message: `${type === 'category' ? 'Category' : 'Tag'} already exists`,
         });
+      }
+      throw error;
+    }
+  }
+
+  async updateCategory(categoryId: string, input: UpdateTaxonomyDto) {
+    const data = this.buildTaxonomyIdentity(input.name);
+    try {
+      const value = await this.prisma.articleCategory.update({
+        where: { id: categoryId },
+        data,
+      });
+      return toTaxonomyResponse(value);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Category not found');
+        }
+        if (error.code === 'P2002') {
+          throw new ConflictException({
+            code: 'CATEGORY_CONFLICT',
+            message: 'Category already exists',
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
+  async updateTag(tagId: string, input: UpdateTaxonomyDto) {
+    const data = this.buildTaxonomyIdentity(input.name);
+    try {
+      const value = await this.prisma.articleTag.update({
+        where: { id: tagId },
+        data,
+      });
+      return toTaxonomyResponse(value);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Tag not found');
+        }
+        if (error.code === 'P2002') {
+          throw new ConflictException({
+            code: 'TAG_CONFLICT',
+            message: 'Tag already exists',
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
+  async deleteTag(tagId: string) {
+    try {
+      await this.prisma.articleTag.delete({ where: { id: tagId } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Tag not found');
+        }
+        if (error.code === 'P2003') {
+          throw new ConflictException({
+            code: 'TAG_IN_USE',
+            message: 'Tag is still used by one or more articles',
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
+  async deleteCategory(categoryId: string) {
+    try {
+      await this.prisma.articleCategory.delete({ where: { id: categoryId } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Category not found');
+        }
+        if (error.code === 'P2003') {
+          throw new ConflictException({
+            code: 'CATEGORY_IN_USE',
+            message: 'Category is still used by one or more articles',
+          });
+        }
       }
       throw error;
     }
@@ -596,4 +740,17 @@ export class ArticleService {
     }
     return bodyHtml;
   }
+
+  private buildTaxonomyIdentity(rawName: string) {
+  const name = rawName.normalize('NFKC').trim().replace(/\s+/g, ' ');
+  const normalizedName = name.toLocaleLowerCase('id-ID');
+  const slug = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('id-ID')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  if (!slug) throw fieldValidationException({ name: ['INVALID_FORMAT'] });
+  return { name, normalizedName, slug };
+}
 }
