@@ -32,6 +32,71 @@ mengambil helper dan Compose dari exact SHA pemicu secara otomatis, lalu
 menjalankan CMS/API sebelum web. Bootstrap tidak perlu diulang pada PR rutin.
 Pemasangan helper manual pada catatan di bawah adalah riwayat alur legacy.
 
+## Insiden disk penuh dan pemulihan — 1 Desember 2026
+
+Rilis staging `3ecbab49352e892e8e0dfc3b2badb2b384e1ac78` gagal saat export image
+migration. Runner juga gagal menulis `_diag/Worker_20261201-030337-utc.log`
+dengan `No space left on device`. Root filesystem 98 GB mencapai 100% dengan
+ruang tersedia 0; inode baru terpakai 44%. PostgreSQL staging restart berulang
+dan API staging unhealthy, sementara container production tetap healthy.
+
+Operator memegang lock deployment lalu membersihkan hanya unused build cache
+dengan `docker builder prune --all --force`. Docker melaporkan cache 51,76 GB
+dibersihkan; sesudahnya root filesystem terpakai 54 GB (58%) dengan ruang
+tersedia 40 GB. Cache menjadi 0, sedangkan 119 image rilis dan dua volume tetap
+ada. Semua container ber-healthcheck kembali healthy, termasuk PostgreSQL/API
+staging; Named Tunnel tetap running. Tidak dilakukan reset database atau
+penghapusan volume.
+
+Snapshot setelah pemulihan masih memakai web production `3b9485899fdb`, web
+staging `088027046569`, dan CMS/API kedua environment `088027046569`. Rilis baru
+`3ecbab4` belum dianggap berhasil hanya karena ruang disk sudah pulih; jalankan
+workflow staging pada head terbaru dan periksa hasil CMS/API serta web.
+
+Pencegahan berikutnya sudah disiapkan pada payload build di repository dan
+**belum diverifikasi aktif di VM**: cache cleanup dengan target unused cache
+10 GB sebelum/sesudah build, serta syarat 20 GiB dan 500.000 inode tersedia
+sebelum setiap build image. Detail batas dan aktivasi melalui PR ada di
+[kebijakan kapasitas build](release-flow.md#kapasitas-build-dan-cache).
+
+### PR lanjutan: retensi artifact dan monitoring storage
+
+Patch cache/preflight di atas mengendalikan unused build cache dan menolak build
+saat kapasitas kurang. Patch tersebut tidak membatasi seluruh pemakaian disk:
+image rilis, worktree, log, backup, dan data database tetap bisa bertambah.
+Pemeriksaan sebelum build juga bukan reservasi ruang sepanjang build berjalan.
+
+**Pekerjaan berikut adalah rencana PR lanjutan, belum diimplementasikan.**
+Tujuannya menjaga pertumbuhan storage tanpa menghilangkan kandidat promosi,
+kemampuan rollback, atau data aplikasi.
+
+- [ ] Tetapkan kebijakan retensi yang eksplisit dan dapat dikonfigurasi untuk
+  image serta worktree rilis lama: jumlah/umur rilis yang disimpan dan batas
+  kapasitas. Jumlah rilis rollback yang dipertahankan perlu ditentukan sebelum
+  mengaktifkan penghapusan otomatis.
+- [ ] Buat inventaris artifact yang dilindungi: image container running maupun
+  stopped, kandidat rilis yang sedang diproses, artifact CMS/API/migration untuk
+  promosi staging, serta image/source yang diperlukan manifest rollback yang
+  masih disimpan. Status Docker `reclaimable` saja bukan dasar penghapusan.
+- [ ] Sediakan dry-run yang menampilkan daftar dan alasan kandidat cleanup.
+  Penghapusan dibatasi pada image/project ETH yang dikelola deployment; volume
+  database, backup, gateway/tunnel, dan resource lain tidak ikut dibersihkan.
+- [ ] Bersihkan worktree managed yang sudah melewati retensi melalui Git,
+  setelah memastikan tidak aktif, tidak memiliki perubahan lokal, dan tidak
+  dibutuhkan rollback. Pertahankan checkout `/opt/eth-web`, konfigurasi Caddy
+  aktif, serta worktree pengguna yang tidak terkait.
+- [ ] Serialisasi maintenance dengan lock deployment dan hindari cleanup saat
+  build/deploy aktif. Kegagalan cleanup harus tercatat dan tidak dianggap sukses.
+- [ ] Tambahkan monitoring ruang kosong dan inode pada filesystem runner,
+  Docker, dan release; tentukan jadwal, ambang peringatan, dan tujuan notifikasi
+  agar penurunan kapasitas terlihat sebelum build berikutnya.
+
+Kriteria penerimaan PR: dry-run dan cleanup terbukti melindungi artifact aktif,
+promosi, dan rollback; pemeriksaan health CMS/API/web tetap lulus; pengulangan
+cleanup aman; serta pengujian disk/inode rendah dan kegagalan cleanup lulus pada
+lingkungan terisolasi. Catat perubahan kapasitas dari hasil VM saat penerimaan,
+tanpa menganggap disk tidak mungkin penuh kembali setelah fitur ini tersedia.
+
 ## Riwayat integrasi artikel — 30 November 2026
 
 Output operator mengonfirmasi web production `4c78e83903cc`, web staging
