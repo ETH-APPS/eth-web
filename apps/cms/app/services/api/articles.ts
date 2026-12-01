@@ -45,6 +45,15 @@ export async function createTaxonomy(api: AxiosInstance, resource: TaxonomyResou
   return response.data.data
 }
 
+export async function updateTaxonomy(api: AxiosInstance, resource: TaxonomyResource, id: string, name: string) {
+  const response = await api.put<ApiEnvelope<ArticleTaxonomy>>(`/cms/${resource}/${encodeURIComponent(id)}`, { name })
+  return response.data.data
+}
+
+export async function deleteTaxonomy(api: AxiosInstance, resource: TaxonomyResource, id: string) {
+  await api.delete(`/cms/${resource}/${encodeURIComponent(id)}`)
+}
+
 export async function listBanners(api: AxiosInstance) {
   const response = await api.get<ApiEnvelope<ArticleBanner[]>>('/cms/banners')
   return response.data.data
@@ -57,6 +66,23 @@ export async function createBanner(api: AxiosInstance, input: CreateBannerInput)
   form.append('image', input.image)
   const response = await api.post<ApiEnvelope<ArticleBanner>>('/cms/banners', form)
   return response.data.data
+}
+
+export interface UpdateBannerInput extends Omit<CreateBannerInput, 'image'> {
+  image?: File
+}
+
+export async function updateBanner(api: AxiosInstance, id: string, input: UpdateBannerInput) {
+  const form = new FormData()
+  form.append('title', input.title)
+  form.append('description', input.description)
+  if (input.image) form.append('image', input.image)
+  const response = await api.put<ApiEnvelope<ArticleBanner>>(`/cms/banners/${encodeURIComponent(id)}`, form)
+  return response.data.data
+}
+
+export async function deleteBanner(api: AxiosInstance, id: string) {
+  await api.delete(`/cms/banners/${encodeURIComponent(id)}`)
 }
 
 export async function uploadArticleAsset(api: AxiosInstance, file: File, kind: ArticleAssetKind) {

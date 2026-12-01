@@ -40,6 +40,7 @@ import {
 import { CreateArticleDto } from './dto/create-article.dto.js';
 import { CreateBannerDto } from './dto/create-banner.dto.js';
 import { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
+import { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
 import {
   ArticleBannerResponseDto,
   ArticleDetailResponseDto,
@@ -153,6 +154,38 @@ export class ArticleController {
     return this.articles.createCategory(input);
   }
 
+  @Put('cms/categories/:id')
+  @CmsAccess()
+  @ApiTags('Article taxonomy')
+  @ApiOperation({
+    summary:
+      'Rename an article category; the slug is regenerated from the new name',
+  })
+  @ApiDataResponse(200, TaxonomyResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  updateCategory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: UpdateTaxonomyDto,
+  ) {
+    return this.articles.updateCategory(id, input);
+  }
+
+  @Delete('cms/categories/:id')
+  @CmsAccess()
+  @ApiTags('Article taxonomy')
+  @ApiOperation({
+    summary: 'Delete an article category that is not used by any article',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteCategory(@Param('id', ParseUUIDPipe) id: string) {
+    return this.articles.deleteCategory(id);
+  }
+
   @Get('cms/tags')
   @CmsAccess()
   @ApiTags('Article taxonomy')
@@ -171,6 +204,37 @@ export class ArticleController {
   @ApiConflictResponse({ type: ApiErrorResponseDto })
   createTag(@Body() input: CreateTaxonomyDto) {
     return this.articles.createTag(input);
+  }
+
+  @Put('cms/tags/:id')
+  @CmsAccess()
+  @ApiTags('Article taxonomy')
+  @ApiOperation({
+    summary: 'Rename an article tag; the slug is regenerated from the new name',
+  })
+  @ApiDataResponse(200, TaxonomyResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  updateTag(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: UpdateTaxonomyDto,
+  ) {
+    return this.articles.updateTag(id, input);
+  }
+
+  @Delete('cms/tags/:id')
+  @CmsAccess()
+  @ApiTags('Article taxonomy')
+  @ApiOperation({
+    summary: 'Delete an article tag that is not used by any article',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteTag(@Param('id', ParseUUIDPipe) id: string) {
+    return this.articles.deleteTag(id);
   }
 
   @Get('cms/banners')
@@ -208,6 +272,54 @@ export class ArticleController {
     @UploadedFile() image?: Express.Multer.File,
   ) {
     return this.articles.createBanner(user.id, input, image);
+  }
+
+  @Put('cms/banners/:id')
+  @CmsAccess()
+  @ApiTags('Article banners')
+  @UseInterceptors(FileInterceptor('image', uploadOptions))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Replace an article banner text; upload a new image only when image is sent',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['title', 'description'],
+      properties: {
+        title: { type: 'string', maxLength: 180 },
+        description: { type: 'string', maxLength: 1000 },
+        image: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiDataResponse(200, ArticleBannerResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto })
+  updateBanner(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: CreateBannerDto,
+    @UploadedFile() image?: Express.Multer.File,
+  ) {
+    return this.articles.updateBanner(user.id, id, input, image);
+  }
+
+  @Delete('cms/banners/:id')
+  @CmsAccess()
+  @ApiTags('Article banners')
+  @ApiOperation({
+    summary:
+      'Delete an article banner that no article uses; its image object is kept',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteBanner(@Param('id', ParseUUIDPipe) id: string) {
+    return this.articles.deleteBanner(id);
   }
 
   @Post('cms/articles')

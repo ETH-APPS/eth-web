@@ -1,6 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { ArticleTaxonomy } from '#shared/types/article'
-import { createTaxonomy, listTaxonomy, type TaxonomyResource } from '~/services/api/articles'
+import {
+  createTaxonomy,
+  deleteTaxonomy,
+  listTaxonomy,
+  updateTaxonomy,
+  type TaxonomyResource,
+} from '~/services/api/articles'
+
+function sortByName(values: ArticleTaxonomy[]) {
+  return values.sort((left, right) => left.name.localeCompare(right.name))
+}
 
 export function useArticleTaxonomy(resource: TaxonomyResource) {
   const { $api } = useNuxtApp()
@@ -12,21 +22,53 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
     queryFn: () => listTaxonomy($api, resource),
     staleTime: 5 * 60 * 1000,
   })
-  const mutation = useMutation({
+
+  const createMutation = useMutation({
     mutationFn: (name: string) => createTaxonomy($api, resource, name),
     onSuccess: async (item) => {
       await queryClient.cancelQueries({ queryKey })
       queryClient.setQueryData<ArticleTaxonomy[]>(queryKey, values => (
-        [...(values ?? []).filter(value => value.id !== item.id), item]
-          .sort((left, right) => left.name.localeCompare(right.name))
+        sortByName([...(values ?? []).filter(value => value.id !== item.id), item])
       ))
       void queryClient.invalidateQueries({ queryKey })
     },
   })
 
+  const updateMutation = useMutation({
+    mutationFn: (input: { id: string, name: string }) => updateTaxonomy($api, resource, input.id, input.name),
+    onSuccess: async (item) => {
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData<ArticleTaxonomy[]>(queryKey, values => (
+        sortByName((values ?? []).map(value => (value.id === item.id ? item : value)))
+      ))
+      void queryClient.invalidateQueries({ queryKey: ['articles'] })
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteTaxonomy($api, resource, id),
+    onSuccess: async (_data, id) => {
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData<ArticleTaxonomy[]>(queryKey, values => (
+        (values ?? []).filter(value => value.id !== id)
+      ))
+      void queryClient.invalidateQueries({ queryKey: ['articles'] })
+    },
+  })
+
   function create(name: string) {
-    mutation.reset()
-    return mutation.mutateAsync(name)
+    createMutation.reset()
+    return createMutation.mutateAsync(name)
+  }
+
+  function update(id: string, name: string) {
+    updateMutation.reset()
+    return updateMutation.mutateAsync({ id, name })
+  }
+
+  function remove(id: string) {
+    deleteMutation.reset()
+    return deleteMutation.mutateAsync(id)
   }
 
   return {
@@ -34,8 +76,14 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
     isLoading: query.isPending,
     loadError: query.error,
     reload: query.refetch,
-    isCreating: mutation.isPending,
-    createError: mutation.error,
+    isCreating: createMutation.isPending,
+    createError: createMutation.error,
     create,
+    isUpdating: updateMutation.isPending,
+    updateError: updateMutation.error,
+    update,
+    isDeleting: deleteMutation.isPending,
+    deleteError: deleteMutation.error,
+    remove,
   }
 }
