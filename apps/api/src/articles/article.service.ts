@@ -18,6 +18,7 @@ import {
 } from './article-response.mapper.js';
 import type { CreateArticleDto } from './dto/create-article.dto.js';
 import type { CreateBannerDto } from './dto/create-banner.dto.js';
+import type { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
 import type { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
 import type {
   ArticleHomepageQueryDto,
@@ -429,24 +430,12 @@ export class ArticleService {
   }
 
   private async createTaxonomy(type: 'category' | 'tag', rawName: string) {
-    const name = rawName.normalize('NFKC').trim().replace(/\s+/g, ' ');
-    const normalizedName = name.toLocaleLowerCase('id-ID');
-    const slug = name
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLocaleLowerCase('id-ID')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-    if (!slug) throw fieldValidationException({ name: ['INVALID_FORMAT'] });
+    const data = this.buildTaxonomyIdentity(rawName);
     try {
       const value =
         type === 'category'
-          ? await this.prisma.articleCategory.create({
-              data: { name, normalizedName, slug },
-            })
-          : await this.prisma.articleTag.create({
-              data: { name, normalizedName, slug },
-            });
+          ? await this.prisma.articleCategory.create({ data })
+          : await this.prisma.articleTag.create({ data });
       return toTaxonomyResponse(value);
     } catch (error) {
       if (
@@ -457,6 +446,49 @@ export class ArticleService {
           code: `${type.toUpperCase()}_CONFLICT`,
           message: `${type === 'category' ? 'Category' : 'Tag'} already exists`,
         });
+      }
+      throw error;
+    }
+  }
+
+  async updateCategory(categoryId: string, input: UpdateTaxonomyDto) {
+    const data = this.buildTaxonomyIdentity(input.name);
+    try {
+      const value = await this.prisma.articleCategory.update({
+        where: { id: categoryId },
+        data,
+      });
+      return toTaxonomyResponse(value);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Category not found');
+        }
+        if (error.code === 'P2002') {
+          throw new ConflictException({
+            code: 'CATEGORY_CONFLICT',
+            message: 'Category already exists',
+          });
+        }
+      }
+      throw error;
+    }
+  }
+
+  async deleteCategory(categoryId: string) {
+    try {
+      await this.prisma.articleCategory.delete({ where: { id: categoryId } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') {
+          throw new NotFoundException('Category not found');
+        }
+        if (error.code === 'P2003') {
+          throw new ConflictException({
+            code: 'CATEGORY_IN_USE',
+            message: 'Category is still used by one or more articles',
+          });
+        }
       }
       throw error;
     }
@@ -596,4 +628,17 @@ export class ArticleService {
     }
     return bodyHtml;
   }
+
+  private buildTaxonomyIdentity(rawName: string) {
+  const name = rawName.normalize('NFKC').trim().replace(/\s+/g, ' ');
+  const normalizedName = name.toLocaleLowerCase('id-ID');
+  const slug = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('id-ID')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  if (!slug) throw fieldValidationException({ name: ['INVALID_FORMAT'] });
+  return { name, normalizedName, slug };
+}
 }

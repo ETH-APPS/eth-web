@@ -40,6 +40,7 @@ import {
 import { CreateArticleDto } from './dto/create-article.dto.js';
 import { CreateBannerDto } from './dto/create-banner.dto.js';
 import { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
+import { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
 import {
   ArticleBannerResponseDto,
   ArticleDetailResponseDto,
@@ -151,6 +152,38 @@ export class ArticleController {
   @ApiConflictResponse({ type: ApiErrorResponseDto })
   createCategory(@Body() input: CreateTaxonomyDto) {
     return this.articles.createCategory(input);
+  }
+
+  @Put('cms/categories/:id')
+  @CmsAccess()
+  @ApiTags('Article taxonomy')
+  @ApiOperation({
+    summary:
+      'Rename an article category; the slug is regenerated from the new name',
+  })
+  @ApiDataResponse(200, TaxonomyResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  updateCategory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: UpdateTaxonomyDto,
+  ) {
+    return this.articles.updateCategory(id, input);
+  }
+
+  @Delete('cms/categories/:id')
+  @CmsAccess()
+  @ApiTags('Article taxonomy')
+  @ApiOperation({
+    summary: 'Delete an article category that is not used by any article',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteCategory(@Param('id', ParseUUIDPipe) id: string) {
+    return this.articles.deleteCategory(id);
   }
 
   @Get('cms/tags')
