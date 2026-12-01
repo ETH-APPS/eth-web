@@ -5,9 +5,12 @@ Keputusan disepakati 27 November 2026. Mulai dari dokumen ini. Rincian ada di
 Dokumen ini merencanakan pekerjaan; checkbox implementasi bukan bukti sudah
 dikerjakan. Centang setelah hasil fase diverifikasi dan catat buktinya.
 
-**Pembaruan 30 November 2026:** staging dan production CMS/API sudah memakai
-exact SHA `642a60067b1f02569a1f9f784e81b202acea4f07`; sumber rilis production
-sekarang `main`. Teks 28–29 November tentang jalur `prod` di bawah adalah riwayat.
+**Pembaruan 1 Desember 2026:** launcher sudah dipasang di VM dan operator
+mengonfirmasi rilis terpadu `dev` → `staging` → `main` semalam berhasil tanpa
+masalah. CMS/API dijalankan sebelum web dalam satu workflow per environment;
+payload helper dan Compose mengikuti exact SHA secara otomatis. Source rilis
+production adalah `main`. Teks 28–30 November tentang jalur `prod` atau
+pemasangan helper manual di bawah adalah riwayat.
 Pengembangan rutin sekarang langsung di `dev`; promosi `dev` → `staging` →
 `main` melalui PR dengan review, approval, dan merge oleh pengguna di GitHub.
 Instruksi branch fitur pada catatan fase lama tidak berlaku untuk pekerjaan

@@ -1,5 +1,14 @@
 # Frontend artikel publik dari API
 
+**Checkpoint 1 Desember 2026:** integrasi pembaca artikel ke API sudah dirilis.
+Operator mengonfirmasi promosi `dev` → `staging` → `main` semalam berhasil tanpa
+masalah setelah bootstrap launcher VM. URL API dan network per environment
+ikut disinkronkan dalam rilis. Lihat [status deployment](../../deploy/README.md)
+dan [alur rilis terpadu](../../deploy/release-flow.md). Checklist rinci di bawah
+merupakan daftar penerimaan yang masih perlu direkonsiliasi; keberhasilan
+pipeline tidak otomatis membuktikan migrasi tujuh artikel, kesetaraan metadata,
+atau matriks responsive lengkap.
+
 Pembaruan keputusan 27 November 2026. Dashboard CMS berada di `apps/cms`;
 rencana dan checklist-nya sekarang ada di [fase CMS](../cms/00-phases.md) serta
 [frontend CMS](../cms/01-frontend-plan.md). Dokumen ini berfokus pada integrasi
@@ -13,8 +22,8 @@ pertahankan desain existing. Kontrak API tetap mengikuti [plan API](01-api-plan.
 ## Prasyarat dan handoff CMS
 
 - [ ] CMS login/create sudah dirilis dan API production dapat membaca artikel baru.
-- [ ] Perubahan backend/CMS tersedia pada `main`; integrasi web memakai branch
-  fitur baru dari basis tersebut.
+- [x] Perubahan backend/CMS dan integrasi web tersedia pada `main`. Pekerjaan
+  rutin berikutnya dilakukan di `dev` dan dipromosikan melalui PR.
 - [ ] Migrasi tujuh artikel mempertahankan slug, tanggal asli, isi, media, tag,
   key points, penulis, dan banner. Uji lokal/staging sebelum cutover production.
 - [ ] Tetapkan prosedur import HTML lama: beberapa file memuat H4, list, link,
@@ -33,9 +42,10 @@ pertahankan desain existing. Kontrak API tetap mengikuti [plan API](01-api-plan.
   kecil bila perlu; jangan mengimpor source backend atau menyalin aturan bisnis.
 - [ ] Simpan baseline publik 1440px sebelum mengubah komponen; jalankan matriks
   responsive dan pemeriksaan overflow setelah integrasi.
-- [ ] Konfigurasikan akses server web ke API production/staging secara privat.
-  Pilihan network dan konfigurasi web dipasang sebagai bagian rilis integrasi ini,
-  tanpa mengambil alih hostname API layanan lama.
+- [x] Konfigurasikan akses server web ke API production/staging secara privat:
+  `NUXT_API_BASE_URL=http://api:3001` melalui network egress API masing-masing.
+  Konfigurasi ikut alur launcher; rilis kedua environment dilaporkan berhasil.
+  Hostname API layanan lama tetap terpisah.
 
 ## Fase 4 — Pembaca publik dari API
 

@@ -71,3 +71,12 @@ export async function createArticle(api: AxiosInstance, payload: CreateArticlePa
   const response = await api.post<ApiEnvelope<CreatedArticle>>('/cms/articles', payload)
   return response.data.data
 }
+
+export async function updateArticle(api: AxiosInstance, id: string, payload: CreateArticlePayload) {
+  const response = await api.put<ApiEnvelope<CreatedArticle>>(`/cms/articles/${encodeURIComponent(id)}`, payload)
+  return response.data.data
+}
+
+export async function deleteArticle(api: AxiosInstance, id: string) {
+  await api.delete(`/cms/articles/${encodeURIComponent(id)}`)
+}

@@ -127,6 +127,7 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
               <div><dt class="text-text-disable">Diperbarui</dt><dd class="mt-1 text-text-tertiary">{{ formatDate(article.updatedAt) }}</dd></div>
               <div><dt class="text-text-disable">Status</dt><dd class="mt-1"><span class="rounded-full bg-[#edf8f2] px-2.5 py-1 font-medium text-[#25864d]">Terbit</span></dd></div>
             </dl>
+            <NuxtLink :to="`/articles/${article.slug}/edit`" class="mt-4 inline-flex min-h-9 items-center rounded-lg border border-primary-500 px-3 text-[11px] font-semibold text-primary-500 hover:bg-primary-50">Edit artikel</NuxtLink>
           </li>
         </ul>
 
@@ -139,6 +140,7 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
                 <th class="px-5 py-3">Penulis</th>
                 <th class="px-5 py-3">Diperbarui</th>
                 <th class="px-6 py-3">Status</th>
+                <th class="px-6 py-3"><span class="sr-only">Aksi</span></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-border-200">
@@ -156,6 +158,7 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
                 <td class="px-5 py-3 text-[11px] text-text-tertiary">{{ article.author.name }}</td>
                 <td class="whitespace-nowrap px-5 py-3 text-[11px] text-text-tertiary">{{ formatDate(article.updatedAt) }}</td>
                 <td class="px-6 py-3"><span class="rounded-full bg-[#edf8f2] px-2.5 py-1 text-[10px] font-medium text-[#25864d]">Terbit</span></td>
+                <td class="px-6 py-3 text-right"><NuxtLink :to="`/articles/${article.slug}/edit`" class="inline-flex min-h-8 items-center rounded-lg border border-primary-500 px-3 text-[11px] font-semibold text-primary-500 hover:bg-primary-50">Edit</NuxtLink></td>
               </tr>
             </tbody>
           </table>

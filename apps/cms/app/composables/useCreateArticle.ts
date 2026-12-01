@@ -2,7 +2,9 @@ import axios from 'axios'
 import { useMutation } from '@tanstack/vue-query'
 import {
   createArticle,
+  deleteArticle,
   getArticle,
+  updateArticle,
   uploadArticleAsset,
   type ArticleAssetKind,
 } from '~/services/api/articles'
@@ -92,12 +94,14 @@ export function useCreateArticle() {
     retry: false,
     mutationFn: async (draft: ArticleDraft) => {
       stage.value = 'cover'
-      const cover = await uploadAsset(draft.coverFile, 'ARTICLE_COVER')
+      const cover = draft.coverFile
+        ? await uploadAsset(draft.coverFile, 'ARTICLE_COVER')
+        : { id: draft.existingCoverMediaId! }
 
       stage.value = 'body'
       const bodyAssets = await Promise.all(draft.bodyImages.map(async image => ({
         localId: image.id,
-        asset: await uploadAsset(image.file, 'ARTICLE_BODY'),
+        asset: image.file ? await uploadAsset(image.file, 'ARTICLE_BODY') : { id: image.mediaId! },
       })))
       const bodyMediaIds = new Map(bodyAssets.map(item => [item.localId, item.asset.id]))
 
@@ -107,7 +111,7 @@ export function useCreateArticle() {
         metaDescription: draft.metaDescription,
         ...(draft.seoTitle ? { seoTitle: draft.seoTitle } : {}),
         ...(draft.seoDescription ? { seoDescription: draft.seoDescription } : {}),
-        ...(draft.seoKeywords?.length ? { seoKeywords: draft.seoKeywords } : {}),
+        seoKeywords: draft.seoKeywords ?? [],
         coverMediaId: cover.id,
         coverImageAlt: draft.coverImageAlt,
         bodyHtml: bodyWithMediaIds(draft.bodyHtml, bodyMediaIds, draft.bodyImages),
@@ -119,16 +123,20 @@ export function useCreateArticle() {
 
       stage.value = 'article'
       let article: CreatedArticle
-      try {
-        article = await createArticle($api, payload)
-      } catch (error) {
-        const mayHaveReachedApi = !axios.isAxiosError(error) || !error.response || error.response.status >= 500
-        if (!mayHaveReachedApi) throw error
+      if (draft.articleId) {
+        article = await updateArticle($api, draft.articleId, payload)
+      } else {
+        try {
+          article = await createArticle($api, payload)
+        } catch (error) {
+          const mayHaveReachedApi = !axios.isAxiosError(error) || !error.response || error.response.status >= 500
+          if (!mayHaveReachedApi) throw error
 
-        stage.value = 'verify'
-        const recovered = await verifyArticle(draft.slug, draft.title, draft.authorId, draft.bodyImages.length)
-        if (!recovered) throw error
-        article = recovered
+          stage.value = 'verify'
+          const recovered = await verifyArticle(draft.slug, draft.title, draft.authorId, draft.bodyImages.length)
+          if (!recovered) throw error
+          article = recovered
+        }
       }
 
       stage.value = 'verify'
@@ -138,6 +146,11 @@ export function useCreateArticle() {
         : 'Artikel tersimpan, tetapi public read belum dapat diverifikasi. Jangan publish ulang sebelum memeriksa slug ini.'
       return article
     },
+  })
+
+  const deleteMutation = useMutation({
+    retry: false,
+    mutationFn: (id: string) => deleteArticle($api, id),
   })
 
   async function publish(draft: ArticleDraft) {
@@ -154,9 +167,17 @@ export function useCreateArticle() {
     }
   }
 
+  async function remove(id: string) {
+    deleteMutation.reset()
+    await deleteMutation.mutateAsync(id)
+  }
+
   return {
     publish,
+    remove,
     isPublishing: computed(() => mutation.isPending.value),
+    isDeleting: computed(() => deleteMutation.isPending.value),
+    deleteError: computed(() => deleteMutation.error.value),
     publishResult: computed(() => mutation.data.value),
     publishError: computed(() => mutation.error.value),
     publishErrorMessage: computed(() => mutation.error.value ? errorMessage(mutation.error.value) : ''),

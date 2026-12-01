@@ -741,4 +741,101 @@ describe('CMS article create API', () => {
         });
       });
   });
+
+  it('edits and deletes an authored article', async () => {
+    const category = await createCategory();
+    const tag = await createTag();
+    const cover = await uploadAsset('ARTICLE_COVER');
+    const body = await uploadAsset('ARTICLE_BODY');
+    const banner = await createBanner();
+    const slug = `edit-${randomUUID()}`;
+    const input = {
+      title: 'Artikel awal',
+      slug,
+      metaDescription: 'Deskripsi awal artikel.',
+      coverMediaId: cover.id,
+      coverImageAlt: 'Cover awal',
+      bodyHtml: `<p>Isi awal.</p><img data-media-id="${body.id}" alt="Isi">`,
+      keyPoints: ['Poin awal'],
+      categoryId: category.id,
+      tagIds: [tag.id],
+      bannerId: banner.id,
+    };
+    const created = await request(app.getHttpServer())
+      .post('/cms/articles')
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send(input)
+      .expect(201);
+    const id = created.body.data.id as string;
+
+    const updated = await request(app.getHttpServer())
+      .put(`/cms/articles/${id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send({
+        ...input,
+        title: 'Artikel diubah',
+        tagIds: [],
+        keyPoints: ['Poin baru'],
+      })
+      .expect(200);
+    expect(updated.body.data).toMatchObject({
+      id,
+      slug,
+      title: 'Artikel diubah',
+      keyPoints: ['Poin baru'],
+      tags: [],
+    });
+    const stored = await prisma.article.findUniqueOrThrow({
+      where: { id },
+      include: { tags: true },
+    });
+    expect(stored.title).toBe('Artikel diubah');
+    expect(stored.tags).toHaveLength(0);
+
+    await request(app.getHttpServer())
+      .put(`/cms/articles/${id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send({
+        ...input,
+        seoTitle: 'SEO lama',
+        seoKeywords: ['lama'],
+      })
+      .expect(200);
+    const cleared = await request(app.getHttpServer())
+      .put(`/cms/articles/${id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send({ ...input, seoKeywords: [] })
+      .expect(200);
+    expect(cleared.body.data).toMatchObject({
+      seoTitle: null,
+      seoKeywords: [],
+    });
+
+    await request(app.getHttpServer())
+      .put(`/cms/articles/${randomUUID()}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send(input)
+      .expect(404);
+    await request(app.getHttpServer())
+      .put(`/cms/articles/${id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .send({ ...input, slug: 'Slug Salah' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .delete(`/cms/articles/${id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(204);
+    await request(app.getHttpServer())
+      .get(`/articles/${slug}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(`/cms/articles/${id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(`/cms/articles/${id}`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .expect(403);
+  });
 });
