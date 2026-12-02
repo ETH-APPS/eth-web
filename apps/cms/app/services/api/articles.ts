@@ -5,6 +5,12 @@ import type {
   ArticleCard,
   ArticleList,
   ArticleMedia,
+  ArticleAssetKind,
+  CmsMediaKind,
+  CmsMediaItem,
+  CmsMediaList,
+  MediaGalleryStatus,
+  UpdateArticleMedia,
   ArticleTaxonomy,
   CreateArticlePayload,
   PublishArticleDraftPayload,
@@ -16,7 +22,7 @@ import type {
 } from '#shared/types/article'
 
 export type TaxonomyResource = 'categories' | 'tags'
-export type ArticleAssetKind = 'ARTICLE_COVER' | 'ARTICLE_BODY'
+export type { ArticleAssetKind } from '#shared/types/article'
 export interface ArticleListParams {
   page: number
   limit: number
@@ -89,6 +95,20 @@ export async function updateBanner(api: AxiosInstance, id: string, input: Update
 
 export async function deleteBanner(api: AxiosInstance, id: string) {
   await api.delete(`/cms/banners/${encodeURIComponent(id)}`)
+}
+
+export async function listArticleAssets(api: AxiosInstance, params: { page: number, kind?: CmsMediaKind, status?: MediaGalleryStatus }) {
+  const response = await api.get<ApiEnvelope<CmsMediaList>>('/cms/articles/assets', { params })
+  return response.data.data
+}
+
+export async function updateArticleAsset(api: AxiosInstance, id: string, input: UpdateArticleMedia) {
+  const response = await api.patch<ApiEnvelope<CmsMediaItem>>(`/cms/articles/assets/${encodeURIComponent(id)}`, input)
+  return response.data.data
+}
+
+export async function deleteArticleAsset(api: AxiosInstance, id: string) {
+  await api.delete(`/cms/articles/assets/${encodeURIComponent(id)}`)
 }
 
 export async function uploadArticleAsset(api: AxiosInstance, file: File, kind: ArticleAssetKind) {
