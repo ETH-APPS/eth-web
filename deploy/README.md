@@ -34,6 +34,14 @@ Pemasangan helper manual pada catatan di bawah adalah riwayat alur legacy.
 
 ## Insiden disk penuh dan pemulihan — 1 Desember 2026
 
+**Pembaruan 2 Desember:** operator mengonfirmasi root filesystem kini 79%
+terpakai dengan sekitar 21 GB tersedia; Docker menyimpan 136 image. Web
+production memakai `bed99619a079`, web staging serta CMS/API kedua environment
+memakai `b4bd932646d9`, seluruh layanan ber-healthcheck sehat. Image migration
+aktif juga tersedia. Implementasi lifecycle storage tahap pertama sudah tersedia
+di `dev`, **belum dipasang/diaktifkan di VM**. Snapshot lengkap, aturan retensi,
+dan prosedur dry-run ada di [runbook lifecycle storage](storage-lifecycle.md).
+
 Rilis staging `3ecbab49352e892e8e0dfc3b2badb2b384e1ac78` gagal saat export image
 migration. Runner juga gagal menulis `_diag/Worker_20261201-030337-utc.log`
 dengan `No space left on device`. Root filesystem 98 GB mencapai 100% dengan
@@ -66,7 +74,11 @@ saat kapasitas kurang. Patch tersebut tidak membatasi seluruh pemakaian disk:
 image rilis, worktree, log, backup, dan data database tetap bisa bertambah.
 Pemeriksaan sebelum build juga bukan reservasi ruang sepanjang build berjalan.
 
-**Pekerjaan berikut adalah rencana PR lanjutan, belum diimplementasikan.**
+**Pembaruan implementasi 2 Desember:** tool retensi image/worktree dengan dry-run,
+proteksi artifact/manifest, lock deployment, serta pemeriksaan kapasitas tersedia
+di repository. Pemasangan dan penerimaan VM masih menunggu; checklist berikut
+belum dianggap selesai hanya dari pengujian lokal. Notifikasi eksternal serta
+retensi backup/log/bundle tidak termasuk tahap pertama.
 Tujuannya menjaga pertumbuhan storage tanpa menghilangkan kandidat promosi,
 kemampuan rollback, atau data aplikasi.
 

@@ -156,7 +156,10 @@ Image aplikasi, artifact migration, backup, dan volume database dipertahankan.
 Target cache berlaku pada record yang bisa direklamasi; layer yang masih
 direferensikan image atau build aktif tetap dilindungi Docker.
 
-Retensi image rilis dan worktree lama belum diotomatisasi. Jika footprint image
+Retensi image rilis dan worktree lama belum aktif di VM. Implementasi tahap pertama
+dan prosedur penerimaan ada di [lifecycle storage](storage-lifecycle.md); pemasangan
+baru memakai dry-run sampai operator mengaktifkan policy setelah pemeriksaan.
+Jika footprint image
 atau data lain membuat ruang tetap di bawah batas sesudah cleanup cache, build
 berhenti sebelum dimulai. Operator perlu mengkurasi artifact berdasarkan image
 aktif serta kebutuhan rollback/promosi atau menambah storage. Jangan menyimpulkan
@@ -173,6 +176,7 @@ bash deploy/tests/test-web-staging.sh
 bash deploy/tests/test-web-production.sh
 bash deploy/tests/test-build-storage.sh
 bash deploy/tests/test-cms-production.sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/tests -p 'test_storage_lifecycle.py' -v
 git diff --check
 ```
 

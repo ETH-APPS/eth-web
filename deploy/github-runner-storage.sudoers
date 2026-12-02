@@ -1,0 +1,2 @@
+# Runner can request maintenance; only the root-owned policy can enable deletion.
+github-runner ALL=(root) NOPASSWD: /usr/local/sbin/maintain-eth-storage ""
