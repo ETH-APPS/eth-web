@@ -44,11 +44,22 @@ export function useCreateArticle() {
   const fieldErrors = ref<Record<string, string[]>>({})
   const verificationWarning = ref('')
   const uploadedAssets = new WeakMap<File, ArticleMedia>()
+  const draftMutation = useMutation({
+    retry: false,
+    mutationFn: ({ id, version }: { id: string, version: number }) => publishArticleDraft($api, id, version),
+  })
+
   async function publishDraft(id: string, version: number) {
     mutation.reset()
+    draftMutation.reset()
     fieldErrors.value = {}
-    try { return await publishArticleDraft($api, id, version) }
-    catch (error) { fieldErrors.value = errorDetail(error)?.fields ?? {}; throw error }
+    verificationWarning.value = ''
+    try {
+      return await draftMutation.mutateAsync({ id, version })
+    } catch (error) {
+      fieldErrors.value = errorDetail(error)?.fields ?? {}
+      throw error
+    }
   }
 
   async function uploadAsset(file: File, kind: ArticleAssetKind) {
@@ -183,12 +194,15 @@ export function useCreateArticle() {
     publish,
     publishDraft,
     remove,
-    isPublishing: computed(() => mutation.isPending.value),
+    isPublishing: computed(() => mutation.isPending.value || draftMutation.isPending.value),
     isDeleting: computed(() => deleteMutation.isPending.value),
     deleteError: computed(() => deleteMutation.error.value),
-    publishResult: computed(() => mutation.data.value),
-    publishError: computed(() => mutation.error.value),
-    publishErrorMessage: computed(() => mutation.error.value ? errorMessage(mutation.error.value) : ''),
+    publishResult: computed(() => mutation.data.value ?? draftMutation.data.value),
+    publishError: computed(() => mutation.error.value ?? draftMutation.error.value),
+    publishErrorMessage: computed(() => {
+      const error = mutation.error.value ?? draftMutation.error.value
+      return error ? errorMessage(error) : ''
+    }),
     fieldErrors,
     verificationWarning: readonly(verificationWarning),
     stage: readonly(stage),

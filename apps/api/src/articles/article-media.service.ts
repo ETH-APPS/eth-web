@@ -67,10 +67,11 @@ export class ArticleMediaService {
 
     let metadata: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
     try {
-      metadata = await sharp(file.buffer, {
+      const image = sharp(file.buffer, {
         failOn: 'error',
         limitInputPixels: 40_000_000,
-      }).metadata();
+      });
+      metadata = await image.metadata();
     } catch {
       throw fieldValidationException({ [field]: ['INVALID_IMAGE'] });
     }
@@ -84,6 +85,16 @@ export class ArticleMediaService {
       !metadata.height
     ) {
       throw fieldValidationException({ [field]: ['UNSUPPORTED_FORMAT'] });
+    }
+
+    try {
+      // Metadata alone can accept a truncated file whose pixels cannot be decoded.
+      await sharp(file.buffer, {
+        failOn: 'error',
+        limitInputPixels: 40_000_000,
+      }).stats();
+    } catch {
+      throw fieldValidationException({ [field]: ['INVALID_IMAGE'] });
     }
 
     const folder =

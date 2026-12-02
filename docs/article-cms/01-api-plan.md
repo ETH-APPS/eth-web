@@ -12,6 +12,34 @@ di `apps/cms`. Urutan rilis mengikuti [fase CMS](../cms/00-phases.md) dan
 dahulu melalui staging dan `main`; konsumsi API oleh website publik menyusul.
 Dokumen ini tetap menjadi sumber kontrak backend, bukan lokasi duplikasi rencana UI.
 
+## Pembaruan manajemen artikel — 2 Desember 2026
+
+API kini menyediakan edit/hapus artikel, draft baru/revisi, serta daftar CMS
+berpagination. Kontrak aktif dan dampak migration revisi dicatat di
+[README API](../../apps/api/README.md#manajemen-artikel-dan-draft) serta OpenAPI.
+Bagian fase create MVP di bawah menyimpan cakupan awal; kalimat yang menyebut
+edit/hapus/draft belum tersedia tidak menggantikan kontrak manajemen terbaru.
+Status deployment tetap mengikuti [ringkasan deployment](../../deploy/README.md),
+bukan checklist deployment API historis di bagian bawah dokumen ini.
+
+Perbaikan audit menjaga slug artikel terbit tetap, menolak publish draft revisi
+bila artikel asal berubah, memvalidasi nilai sesudah trim dan ID media HTML,
+memeriksa decode gambar, serta menyelaraskan batas request dengan HTML 500.000
+karakter. Statistik dan kartu daftar CMS memakai filter/snapshot yang sama;
+filter penulis tetap tidak membuka akses ke artikel akun lain.
+
+Satu `ArticleModule` dan `ArticleController` tetap dipakai. `ArticleDraftService`
+memiliki lifecycle draft, `ArticleCmsService` memiliki query daftar CMS,
+`ArticleBodyService` memiliki sanitasi HTML/media isi, sedangkan
+`ArticleMediaService` dan `ArticleObjectStorage` menangani upload serta storage.
+Mapping kartu draft dan respons tetap berupa fungsi dalam mapper fitur.
+
+Verifikasi perbaikan: 98 tes API pada 7 suite lulus, termasuk 25 kasus regresi
+manajemen artikel. Seluruh committed migration diterapkan ke database PostgreSQL
+sementara yang terpisah lalu database dihapus sesudah tes; Spaces memakai fake.
+Lint, build, type-check, format file berubah, dan diff check lulus. Ini verifikasi
+lokal, bukan bukti migration atau aplikasi sudah dirilis ke VM.
+
 ## Standardisasi validasi dan error
 
 Ikuti [konvensi validasi dan error backend](../backend-guidelines.md#validation-and-error-conventions).
