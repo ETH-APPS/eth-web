@@ -80,7 +80,7 @@ const {
   remove,
   isDeleting,
   deleteError,
-  isPublishing,
+  isPublishing: isPublishingArticle,
   publishResult,
   publishErrorMessage,
   fieldErrors,
@@ -90,6 +90,8 @@ const { $api } = useNuxtApp()
 const draftId = ref(props.draft?.id ?? '')
 const draftVersion = ref(props.draft?.version ?? 0)
 const saveState = ref<'idle' | 'saving' | 'saved' | 'failed' | 'conflict'>('idle')
+const isPreparingDraftPublish = ref(false)
+const isPublishing = computed(() => isPreparingDraftPublish.value || isPublishingArticle.value)
 let allowLeave = false
 
 function isApiError(error: unknown): ApiErrorDetail | undefined {
@@ -323,7 +325,7 @@ function draftPayloadSnapshot(): SaveArticleDraftPayload {
     title: title.value || null, slug: slug.value || null, metaDescription: metaDescription.value || null,
     seoTitle: seoTitle.value || null, seoDescription: seoDescription.value || null, seoKeywords: seoKeywords.value,
     coverMediaId: coverMediaId.value || null, coverImageAlt: coverAlt.value || null, bodyHtml: bodyHtml.value || null,
-    keyPoints: keyPoints.value.map(point => point.value).filter(Boolean), categoryId: categoryId.value || null,
+    keyPoints: keyPoints.value.map(point => point.value.trim()).filter(Boolean), categoryId: categoryId.value || null,
     tagIds: selectedTagIds.value, bannerId: bannerId.value || null,
   }
   for (const image of normalizedBody.querySelectorAll('img')) {
@@ -337,7 +339,7 @@ function draftPayloadSnapshot(): SaveArticleDraftPayload {
     title: title.value || null, slug: slug.value || null, metaDescription: metaDescription.value || null,
     seoTitle: seoTitle.value || null, seoDescription: seoDescription.value || null,
     seoKeywords: seoKeywords.value, coverMediaId: coverMediaId.value || null, coverImageAlt: coverAlt.value || null,
-    bodyHtml: normalizedBody.innerHTML || null, keyPoints: keyPoints.value.map(point => point.value).filter(Boolean),
+    bodyHtml: normalizedBody.innerHTML || null, keyPoints: keyPoints.value.map(point => point.value.trim()).filter(Boolean),
     categoryId: categoryId.value || null, tagIds: selectedTagIds.value, bannerId: bannerId.value || null,
   }
 }
@@ -386,6 +388,7 @@ async function performSave(): Promise<boolean> {
 }
 
 async function saveDraftAndExit() {
+  if (isPublishing.value) return
   const saved = await performSave()
   if (!saved) return
   allowLeave = true
@@ -401,6 +404,7 @@ async function reloadServerDraft() {
 const deleteErrorMessage = computed(() => deleteError.value ? 'Artikel gagal dihapus. Coba lagi.' : '')
 
 async function handleDelete() {
+  if (isPublishing.value || saveState.value === 'saving') return
   if (props.mode === 'draft' && draftId.value) {
     if (!window.confirm(`Hapus draft “${title.value || 'Tanpa judul'}”? Tindakan ini tidak dapat dibatalkan.`)) return
     try {
@@ -423,35 +427,31 @@ async function handleDelete() {
 }
 
 async function handlePublish() {
-  if (isPublishing.value || publishResult.value) return
+  if (isPublishing.value || saveState.value === 'saving' || publishResult.value) return
+  if (!validate()) {
+    notice.value = 'Periksa kembali kolom yang ditandai sebelum menerbitkan artikel.'
+    return
+  }
   if (props.mode === 'draft') {
     if (saveState.value === 'conflict') return
-    if (!draftId.value) {
-      await performSave()
-      if (!draftId.value || saveState.value === 'failed' || (saveState.value as string) === 'conflict') return
-    }
-    if (coverFile.value) {
-      try {
-        await performSave()
-        if (!coverMediaId.value || saveState.value === 'failed') return
-      } catch {
-        saveState.value = 'failed'
-        notice.value = 'Gambar cover gagal diunggah. Draft belum dipublikasikan; coba lagi.'
+    isPreparingDraftPublish.value = true
+    notice.value = ''
+    fieldErrors.value = {}
+    try {
+      // Publish the version that contains the current form, including new body images.
+      if (!await performSave()) {
+        applyApiFieldErrors()
         return
       }
-    }
-    if (saveState.value === 'failed') return
-    notice.value = ''
-    try {
       const article = await publishDraft(draftId.value, draftVersion.value)
       emit('saved', article)
       allowLeave = true
       await navigateTo('/articles')
-    } catch { applyApiFieldErrors() }
-    return
-  }
-  if (!validate()) {
-    notice.value = 'Periksa kembali kolom yang ditandai sebelum menerbitkan artikel.'
+    } catch {
+      applyApiFieldErrors()
+    } finally {
+      isPreparingDraftPublish.value = false
+    }
     return
   }
   if (!coverFile.value && !coverMediaId.value) return
@@ -494,10 +494,10 @@ async function handlePublish() {
         <p class="mt-1 text-[12px] text-text-disable">Susun konten dan periksa tampilannya sebelum dipublikasikan.</p>
       </div>
       <div class="flex w-full flex-wrap gap-2 sm:w-auto">
-        <button v-if="mode !== 'edit'" type="button" :disabled="saveState === 'saving' || saveState === 'saved'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
+        <button v-if="mode !== 'edit'" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
         <button v-if="saveState === 'conflict'" type="button" class="min-h-11 rounded-lg border border-error-600 px-3 text-[11px] text-error-700" @click="reloadServerDraft">Muat ulang versi server</button>
         <button type="button" class="min-h-11 rounded-lg border border-primary-500 px-4 text-[12px] font-semibold text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openPreview">Pratinjau</button>
-        <button v-if="(mode === 'edit' && initial) || mode === 'draft'" type="button" :disabled="isDeleting" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
+        <button v-if="(mode === 'edit' && initial) || mode === 'draft'" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
       </div>
     </div>
 

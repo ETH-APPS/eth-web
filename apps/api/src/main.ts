@@ -1,3 +1,5 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { configureHttp } from './http/configure-http.js';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { configureLogging } from './logging/configure-logging.js';
@@ -5,12 +7,13 @@ import { apiLogging } from './logging/logger.js';
 import { setupApiDocs } from './openapi/setup-api-docs.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
     abortOnError: false,
   });
   try {
     await configureLogging(app);
+    configureHttp(app);
     setupApiDocs(app);
     await app.listen(process.env.PORT ?? 3001);
     apiLogging.logger.info(

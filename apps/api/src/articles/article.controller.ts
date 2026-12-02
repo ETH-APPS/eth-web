@@ -30,6 +30,9 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { MediaKind } from '../generated/prisma/client.js';
 import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
+import { ArticleDraftService } from './article-draft.service.js';
+import { ArticleCmsService } from './article-cms.service.js';
+import { CmsArticleListResponseDto } from './dto/cms-article-response.dto.js';
 import { ArticleService } from './article.service.js';
 import { CmsAccess } from './cms-access.decorator.js';
 import { ArticleAssetUploadDto } from './dto/article-asset-upload.dto.js';
@@ -64,7 +67,11 @@ const uploadOptions = { limits: { fileSize: 5 * 1024 * 1024, files: 1 } };
 
 @Controller()
 export class ArticleController {
-  constructor(private readonly articles: ArticleService) {}
+  constructor(
+    private readonly articles: ArticleService,
+    private readonly drafts: ArticleDraftService,
+    private readonly cms: ArticleCmsService,
+  ) {}
 
   @Get('article-homepage')
   @ApiTags('Articles')
@@ -350,7 +357,7 @@ export class ArticleController {
   @ApiTags('Articles')
   @ApiOperation({
     summary:
-      'Replace an article you authored (full payload, same rules as create)',
+      'Replace an article you authored (full payload, same rules as create; the published slug is immutable)',
   })
   @ApiDataResponse(200, CreatedArticleResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -367,9 +374,18 @@ export class ArticleController {
   @Get('cms/articles')
   @CmsAccess()
   @ApiTags('Articles')
-  @ApiOperation({ summary: 'List published articles and drafts for the CMS with statistics' })
-  listCmsArticles(@CurrentUser() user: AuthUser, @Query() query: ArticleQueryDto) {
-    return this.articles.listCmsArticles(user.id, query);
+  @ApiOperation({
+    summary: 'List your published articles and drafts',
+    description:
+      'Search title or tag name literally, ignoring case. Category, tag and author slug filters combine with AND. Ordered by updatedAt DESC, id DESC, status DESC. Statistics use the same filters as items; all reads use one database snapshot.',
+  })
+  @ApiDataResponse(200, CmsArticleListResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  listCmsArticles(
+    @CurrentUser() user: AuthUser,
+    @Query() query: ArticleQueryDto,
+  ) {
+    return this.cms.list(user.id, query);
   }
 
   @Delete('cms/articles/:id')
@@ -401,7 +417,7 @@ export class ArticleController {
     @CurrentUser() user: AuthUser,
     @Body() input: SaveArticleDraftDto,
   ) {
-    return this.articles.createDraft(user.id, input);
+    return this.drafts.createDraft(user.id, input);
   }
 
   @Get('cms/article-drafts')
@@ -412,7 +428,7 @@ export class ArticleController {
   })
   @ApiDataResponse(200, ArticleDraftSummaryResponseDto, true)
   listDrafts(@CurrentUser() user: AuthUser) {
-    return this.articles.listDrafts(user.id);
+    return this.drafts.listDrafts(user.id);
   }
 
   @Get('cms/article-drafts/:id')
@@ -425,7 +441,7 @@ export class ArticleController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.articles.getDraft(user.id, id);
+    return this.drafts.getDraft(user.id, id);
   }
 
   @Put('cms/article-drafts/:id')
@@ -444,7 +460,7 @@ export class ArticleController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() input: UpdateArticleDraftDto,
   ) {
-    return this.articles.updateDraft(user.id, id, input);
+    return this.drafts.updateDraft(user.id, id, input);
   }
 
   @Delete('cms/article-drafts/:id')
@@ -458,7 +474,7 @@ export class ArticleController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.articles.deleteDraft(user.id, id);
+    return this.drafts.deleteDraft(user.id, id);
   }
 
   @Post('cms/article-drafts/:id/publish')
@@ -478,7 +494,7 @@ export class ArticleController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() input: PublishArticleDraftDto,
   ) {
-    return this.articles.publishDraft(user.id, id, input.version);
+    return this.drafts.publishDraft(user.id, id, input.version);
   }
 
   @Post('cms/articles/:id/draft')
@@ -495,6 +511,6 @@ export class ArticleController {
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.articles.createDraftFromArticle(user.id, id);
+    return this.drafts.createDraftFromArticle(user.id, id);
   }
 }

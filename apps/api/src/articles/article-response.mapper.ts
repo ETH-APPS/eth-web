@@ -1,6 +1,8 @@
 import type {
   ArticleBanner,
   ArticleCategory,
+  ArticleDraft,
+  ArticleTag,
   MediaAsset,
   Prisma,
 } from '../generated/prisma/client.js';
@@ -123,5 +125,100 @@ export function toArticleResponse(article: ArticleWithRelations) {
       bio: profile.bio,
       linkedinUrl: profile.linkedinUrl,
     },
+  };
+}
+
+export function draftPayloadObject(
+  payload: Prisma.JsonValue,
+): Record<string, unknown> {
+  return payload && typeof payload === 'object' && !Array.isArray(payload)
+    ? { ...payload }
+    : {};
+}
+
+export function toDraftResponse(draft: ArticleDraft) {
+  return {
+    id: draft.id,
+    articleId: draft.articleId,
+    title: draft.title,
+    payload: draftPayloadObject(draft.payload),
+    version: draft.version,
+    createdAt: draft.createdAt,
+    updatedAt: draft.updatedAt,
+  };
+}
+
+export type CmsDraftCard = Pick<
+  ArticleDraft,
+  | 'id'
+  | 'articleId'
+  | 'title'
+  | 'payload'
+  | 'version'
+  | 'createdAt'
+  | 'updatedAt'
+>;
+
+type DraftCardReferences = {
+  media: Map<string, MediaAsset>;
+  categories: Map<string, ArticleCategory>;
+  tags: Map<string, ArticleTag>;
+  banners: Map<string, ArticleBanner & { image: MediaAsset }>;
+  author: {
+    id: string;
+    firstName: string;
+    lastName: string | null;
+    authorProfile: { slug: string } | null;
+  };
+};
+
+export function toCmsDraftCardResponse(
+  draft: CmsDraftCard,
+  references: DraftCardReferences,
+) {
+  const payload = draftPayloadObject(draft.payload);
+  const cover =
+    typeof payload.coverMediaId === 'string'
+      ? references.media.get(payload.coverMediaId)
+      : undefined;
+  const category =
+    typeof payload.categoryId === 'string'
+      ? references.categories.get(payload.categoryId)
+      : undefined;
+  const banner =
+    typeof payload.bannerId === 'string'
+      ? references.banners.get(payload.bannerId)
+      : undefined;
+  const tagIds = Array.isArray(payload.tagIds)
+    ? payload.tagIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  return {
+    id: draft.id,
+    articleId: draft.articleId,
+    title: draft.title,
+    slug: typeof payload.slug === 'string' ? payload.slug : '',
+    updatedAt: draft.updatedAt,
+    publishedAt: null,
+    cover: cover ? toMediaResponse(cover) : null,
+    coverImageAlt:
+      typeof payload.coverImageAlt === 'string' ? payload.coverImageAlt : '',
+    category: category ? toTaxonomyResponse(category) : null,
+    tags: tagIds
+      .flatMap((id) => {
+        const tag = references.tags.get(id);
+        return tag ? [toTaxonomyResponse(tag)] : [];
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'id-ID')),
+    banner: banner ? toBannerResponse(banner) : null,
+    author: {
+      id: references.author.id,
+      name: [references.author.firstName, references.author.lastName]
+        .filter(Boolean)
+        .join(' '),
+      slug: references.author.authorProfile?.slug ?? '',
+    },
+    version: draft.version,
+    createdAt: draft.createdAt,
+    status: 'DRAFT' as const,
   };
 }
