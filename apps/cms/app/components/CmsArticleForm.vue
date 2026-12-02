@@ -1,36 +1,48 @@
 <script setup lang="ts">
 import type { ArticleBodyImageDraft } from '~/types/article'
-import type { CreatedArticle, PublishedArticle } from '#shared/types/article'
+import type { ArticleDraft as ArticleDraftRecord, CreatedArticle, PublishedArticle, SaveArticleDraftPayload } from '#shared/types/article'
+import { createArticleDraft, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
+import type { ApiErrorDetail, ApiErrorResponse } from '#shared/types/api'
+import { Send } from 'lucide-vue-next'
 
 const props = defineProps<{
-  mode: 'create' | 'edit'
+  mode: 'create' | 'edit' | 'draft'
   initial?: PublishedArticle
+  draft?: ArticleDraftRecord
 }>()
 
 const emit = defineEmits<{ saved: [article: CreatedArticle] }>()
 
 const initial = props.initial
-const title = ref(initial?.title ?? '')
-const slug = ref(initial?.slug ?? '')
+const draftPayload = props.draft?.payload
+const title = ref(initial?.title ?? draftPayload?.title ?? '')
+const slug = ref(initial?.slug ?? draftPayload?.slug ?? '')
 const slugEdited = ref(false)
-const metaDescription = ref(initial?.metaDescription ?? '')
-const seoTitle = ref(initial?.seoTitle ?? '')
-const seoDescription = ref(initial?.seoDescription ?? '')
-const seoKeywordsInput = ref(initial?.seoKeywords.join(', ') ?? '')
+const metaDescription = ref(initial?.metaDescription ?? draftPayload?.metaDescription ?? '')
+const seoTitle = ref(initial?.seoTitle ?? draftPayload?.seoTitle ?? '')
+const seoDescription = ref(initial?.seoDescription ?? draftPayload?.seoDescription ?? '')
+const seoKeywordsInput = ref(initial?.seoKeywords.join(', ') ?? draftPayload?.seoKeywords?.join(', ') ?? '')
 const coverFile = ref<File | null>(null)
-const coverPreview = ref(initial?.cover.url ?? '')
-const coverMediaId = ref(initial?.cover.id ?? '')
-const coverAlt = ref(initial?.coverImageAlt ?? '')
-const bodyHtml = ref(initial?.bodyHtml ?? '')
-const bodyImages = ref<ArticleBodyImageDraft[]>([])
-const categoryId = ref(initial?.category.id ?? '')
+const coverPreview = ref(initial?.cover.url ?? draftPayload?.cover?.url ?? '')
+const coverMediaId = ref(initial?.cover.id ?? draftPayload?.coverMediaId ?? '')
+const coverAlt = ref(initial?.coverImageAlt ?? draftPayload?.coverImageAlt ?? '')
+const bodyHtml = ref(initial?.bodyHtml ?? draftPayload?.bodyHtml ?? '')
+const bodyImages = ref<ArticleBodyImageDraft[]>(draftPayload?.bodyHtml && typeof DOMParser !== 'undefined'
+  ? [...new DOMParser().parseFromString(draftPayload.bodyHtml, 'text/html').body.querySelectorAll('img[data-media-id]')].map((image, index) => ({
+      id: `draft-image-${index}`,
+      mediaId: image.getAttribute('data-media-id') ?? undefined,
+      previewUrl: image.getAttribute('src') ?? '',
+      alt: image.getAttribute('alt') ?? '',
+    }))
+  : [])
+const categoryId = ref(initial?.category.id ?? draftPayload?.categoryId ?? '')
 const newCategory = ref('')
 const addingCategory = ref(false)
-const selectedTagIds = ref<string[]>(initial?.tags.map(tag => tag.id) ?? [])
+const selectedTagIds = ref<string[]>(initial?.tags.map(tag => tag.id) ?? draftPayload?.tagIds ?? [])
 const tagToAdd = ref('')
 const newTag = ref('')
 const addingTag = ref(false)
-const bannerId = ref('')
+const bannerId = ref(initial?.banner.id ?? draftPayload?.bannerId ?? '')
 const bannerDialog = ref<HTMLDialogElement | null>(null)
 const bannerTitle = ref('')
 const bannerDescription = ref('')
@@ -38,7 +50,7 @@ const bannerFile = ref<File | null>(null)
 const bannerPreview = ref('')
 const bannerInput = ref<HTMLInputElement | null>(null)
 const bannerErrors = reactive({ title: '', description: '', image: '' })
-const initialPoints = initial?.keyPoints.length ? initial.keyPoints : ['', '', '']
+const initialPoints = initial?.keyPoints.length ? initial.keyPoints : draftPayload?.keyPoints?.length ? draftPayload.keyPoints : ['', '', '']
 const keyPoints = ref(initialPoints.map((value, index) => ({ id: index + 1, value })))
 let nextPointId = initialPoints.length + 1
 const coverInput = ref<HTMLInputElement | null>(null)
@@ -64,6 +76,7 @@ const {
 } = useArticleOptions()
 const {
   publish,
+  publishDraft,
   remove,
   isDeleting,
   deleteError,
@@ -72,8 +85,18 @@ const {
   publishErrorMessage,
   fieldErrors,
   verificationWarning,
-  stage: publishStage,
 } = useCreateArticle()
+const { $api } = useNuxtApp()
+const draftId = ref(props.draft?.id ?? '')
+const draftVersion = ref(props.draft?.version ?? 0)
+const saveState = ref<'idle' | 'saving' | 'saved' | 'failed' | 'conflict'>('idle')
+let allowLeave = false
+
+function isApiError(error: unknown): ApiErrorDetail | undefined {
+  if (typeof error !== 'object' || error === null || !('response' in error)) return undefined
+  const response = (error as { response?: { data?: ApiErrorResponse } }).response
+  return response?.data?.data?.error ?? response?.data?.error
+}
 
 const inputClass = 'mt-2 w-full rounded-lg border border-border-200 bg-bg-0 px-3 py-2.5 text-[12px] text-text-secondary outline-none transition-colors placeholder:text-text-disable focus:border-primary-500 focus:ring-2 focus:ring-primary-100'
 const labelClass = 'block text-[11px] font-semibold text-text-tertiary'
@@ -95,14 +118,6 @@ const isDirty = computed(() => Boolean(
   || selectedTagIds.value.length
   || keyPoints.value.some(point => point.value),
 ))
-const publishLabel = computed(() => ({
-  cover: 'Mengunggah sampul...',
-  body: 'Mengunggah gambar isi...',
-  article: 'Menerbitkan artikel...',
-  verify: 'Memverifikasi artikel...',
-  idle: 'Terbitkan artikel',
-}[publishStage.value]))
-
 function toSlug(value: string) {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 180)
 }
@@ -153,7 +168,7 @@ function warnBeforeUnload(event: BeforeUnloadEvent) {
 onMounted(() => window.addEventListener('beforeunload', warnBeforeUnload))
 
 onBeforeRouteLeave(() => {
-  if (!isDirty.value || publishResult.value) return true
+  if (allowLeave || !isDirty.value || publishResult.value) return true
   return window.confirm('Perubahan artikel belum diterbitkan. Tetap tinggalkan halaman?')
 })
 
@@ -302,12 +317,105 @@ function applyApiFieldErrors() {
   if (fieldErrors.value.keyPoints?.length) errors.keyPoints = 'Poin utama tidak valid.'
 }
 
+function draftPayloadSnapshot(): SaveArticleDraftPayload {
+  const normalizedBody = typeof DOMParser === 'undefined' ? null : new DOMParser().parseFromString(bodyHtml.value, 'text/html').body
+  if (!normalizedBody) return {
+    title: title.value || null, slug: slug.value || null, metaDescription: metaDescription.value || null,
+    seoTitle: seoTitle.value || null, seoDescription: seoDescription.value || null, seoKeywords: seoKeywords.value,
+    coverMediaId: coverMediaId.value || null, coverImageAlt: coverAlt.value || null, bodyHtml: bodyHtml.value || null,
+    keyPoints: keyPoints.value.map(point => point.value).filter(Boolean), categoryId: categoryId.value || null,
+    tagIds: selectedTagIds.value, bannerId: bannerId.value || null,
+  }
+  for (const image of normalizedBody.querySelectorAll('img')) {
+    if (image.dataset.localImageId) {
+      const draftImage = bodyImages.value.find(item => item.id === image.dataset.localImageId)
+      if (draftImage?.mediaId) image.dataset.mediaId = draftImage.mediaId
+    }
+    image.removeAttribute('data-local-image-id')
+  }
+  return {
+    title: title.value || null, slug: slug.value || null, metaDescription: metaDescription.value || null,
+    seoTitle: seoTitle.value || null, seoDescription: seoDescription.value || null,
+    seoKeywords: seoKeywords.value, coverMediaId: coverMediaId.value || null, coverImageAlt: coverAlt.value || null,
+    bodyHtml: normalizedBody.innerHTML || null, keyPoints: keyPoints.value.map(point => point.value).filter(Boolean),
+    categoryId: categoryId.value || null, tagIds: selectedTagIds.value, bannerId: bannerId.value || null,
+  }
+}
+
+
+async function performSave(): Promise<boolean> {
+  if (saveState.value === 'conflict') return false
+  if (saveState.value === 'saving') return false
+  saveState.value = 'saving'
+  try {
+    if (coverFile.value) {
+      const uploadedCover = await uploadArticleAsset($api, coverFile.value, 'ARTICLE_COVER')
+      coverMediaId.value = uploadedCover.id
+      coverPreview.value = uploadedCover.url
+      coverFile.value = null
+    }
+    for (const image of bodyImages.value) {
+      if (!image.file || image.mediaId) continue
+      const uploadedBodyImage = await uploadArticleAsset($api, image.file, 'ARTICLE_BODY')
+      image.mediaId = uploadedBodyImage.id
+      image.previewUrl = uploadedBodyImage.url
+      image.file = undefined
+    }
+    const payload = draftPayloadSnapshot()
+    const result = draftId.value
+      ? await updateArticleDraft($api, draftId.value, { ...payload, version: draftVersion.value })
+      : await createArticleDraft($api, payload)
+    draftId.value = result.id
+    draftVersion.value = result.version
+    saveState.value = 'saved'
+    return true
+  } catch (error) {
+    const detail = isApiError(error)
+    if (detail) {
+      saveState.value = detail.code === 'ARTICLE_DRAFT_VERSION_CONFLICT' ? 'conflict' : 'failed'
+      if (detail.fields) fieldErrors.value = detail.fields
+      notice.value = detail.code === 'ARTICLE_DRAFT_VERSION_CONFLICT'
+        ? 'Draft ini diubah di tempat lain. Muat ulang versi server sebelum menyimpan kembali.'
+        : detail.message
+    } else {
+      saveState.value = 'failed'
+      notice.value = 'Draft gagal disimpan. Periksa koneksi lalu coba lagi.'
+    }
+    return false
+  }
+}
+
+async function saveDraftAndExit() {
+  const saved = await performSave()
+  if (!saved) return
+  allowLeave = true
+  await navigateTo('/articles')
+}
+
+async function reloadServerDraft() {
+  if (!draftId.value) return
+  allowLeave = true
+  await navigateTo(`/articles/${draftId.value}/edit?draft=1`, { replace: true })
+}
+
 const deleteErrorMessage = computed(() => deleteError.value ? 'Artikel gagal dihapus. Coba lagi.' : '')
 
 async function handleDelete() {
+  if (props.mode === 'draft' && draftId.value) {
+    if (!window.confirm(`Hapus draft “${title.value || 'Tanpa judul'}”? Tindakan ini tidak dapat dibatalkan.`)) return
+    try {
+      await deleteArticleDraft($api, draftId.value)
+      allowLeave = true
+      await navigateTo('/articles')
+    } catch {
+      notice.value = 'Draft gagal dihapus. Coba lagi.'
+    }
+    return
+  }
   if (!initial || !window.confirm(`Hapus artikel "${initial.title}"? Tindakan ini tidak dapat dibatalkan.`)) return
   try {
     await remove(initial.id)
+    allowLeave = true
     await navigateTo('/articles')
   } catch {
     notice.value = deleteErrorMessage.value
@@ -316,6 +424,32 @@ async function handleDelete() {
 
 async function handlePublish() {
   if (isPublishing.value || publishResult.value) return
+  if (props.mode === 'draft') {
+    if (saveState.value === 'conflict') return
+    if (!draftId.value) {
+      await performSave()
+      if (!draftId.value || saveState.value === 'failed' || (saveState.value as string) === 'conflict') return
+    }
+    if (coverFile.value) {
+      try {
+        await performSave()
+        if (!coverMediaId.value || saveState.value === 'failed') return
+      } catch {
+        saveState.value = 'failed'
+        notice.value = 'Gambar cover gagal diunggah. Draft belum dipublikasikan; coba lagi.'
+        return
+      }
+    }
+    if (saveState.value === 'failed') return
+    notice.value = ''
+    try {
+      const article = await publishDraft(draftId.value, draftVersion.value)
+      emit('saved', article)
+      allowLeave = true
+      await navigateTo('/articles')
+    } catch { applyApiFieldErrors() }
+    return
+  }
   if (!validate()) {
     notice.value = 'Periksa kembali kolom yang ditandai sebelum menerbitkan artikel.'
     return
@@ -355,15 +489,15 @@ async function handlePublish() {
   <form id="article-create-form" class="mx-auto w-full max-w-[1400px]" novalidate @submit.prevent="handlePublish">
     <div class="mb-7 flex flex-wrap items-end justify-between gap-5">
       <div>
-        <p class="text-[10px] font-semibold uppercase tracking-[0.17em] text-primary-500">{{ mode === 'edit' ? 'ARTIKEL / EDIT' : 'ARTIKEL / BARU' }}</p>
-        <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.04em] text-black sm:text-[32px]">{{ mode === 'edit' ? 'Edit artikel' : 'Tulis artikel' }}</h1>
+        <p class="text-[10px] font-semibold uppercase tracking-[0.17em] text-primary-500">{{ mode === 'edit' ? 'ARTIKEL / EDIT' : mode === 'draft' ? 'ARTIKEL / DRAFT' : 'ARTIKEL / BARU' }}</p>
+        <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.04em] text-black sm:text-[32px]">{{ mode === 'edit' ? 'Edit artikel' : mode === 'draft' ? 'Edit draft artikel' : 'Tulis artikel' }}</h1>
         <p class="mt-1 text-[12px] text-text-disable">Susun konten dan periksa tampilannya sebelum dipublikasikan.</p>
       </div>
       <div class="flex w-full flex-wrap gap-2 sm:w-auto">
-        <button type="button" disabled title="Draft belum didukung oleh CMS" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-text-disable disabled:cursor-not-allowed">Simpan draft</button>
+        <button v-if="mode !== 'edit'" type="button" :disabled="saveState === 'saving' || saveState === 'saved'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
+        <button v-if="saveState === 'conflict'" type="button" class="min-h-11 rounded-lg border border-error-600 px-3 text-[11px] text-error-700" @click="reloadServerDraft">Muat ulang versi server</button>
         <button type="button" class="min-h-11 rounded-lg border border-primary-500 px-4 text-[12px] font-semibold text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openPreview">Pratinjau</button>
-        <button v-if="mode === 'edit' && initial" type="button" :disabled="isDeleting" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : 'Hapus artikel' }}</button>
-        <button type="submit" :disabled="isPublishing || !!publishResult" class="min-h-11 rounded-lg bg-primary-500 px-4 text-[12px] font-semibold text-bg-0 transition-colors hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-60">{{ publishResult ? 'Artikel diterbitkan' : publishLabel }}</button>
+        <button v-if="(mode === 'edit' && initial) || mode === 'draft'" type="button" :disabled="isDeleting" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
       </div>
     </div>
 
@@ -587,6 +721,16 @@ async function handlePublish() {
         </div>
       </form>
     </dialog>
+    <button
+      v-if="!publishResult"
+      type="submit"
+      :disabled="isPublishing"
+      title="Terbitkan artikel"
+      aria-label="Terbitkan artikel"
+      class="fixed right-6 bottom-6 z-30 flex size-14 items-center justify-center rounded-full bg-primary-500 text-white shadow-lg transition-colors hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      <Send :size="22" :stroke-width="1.9" aria-hidden="true" />
+    </button>
   </form>
 </template>
 

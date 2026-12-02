@@ -162,7 +162,7 @@ onBeforeUnmount(() => {
         </ol>
       </nav>
 
-      <div class="mx-auto mt-8 grid max-w-[1080px] grid-cols-1 items-start gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <div class="mx-auto mt-8 grid max-w-[1080px] grid-cols-1 items-start gap-12 lg:grid-cols-[300px_minmax(0,1fr)]">
         <aside class="hidden lg:sticky lg:top-[90px] lg:flex lg:max-h-[calc(100dvh-106px)] lg:flex-col">
           <nav aria-labelledby="article-toc-title" class="rounded-2xl border border-border-200 bg-white p-4 shadow-md lg:flex lg:min-h-[178px] lg:flex-col">
             <h2 id="article-toc-title" class="text-[20px] font-medium text-primary-500">

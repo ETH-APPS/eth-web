@@ -2,12 +2,15 @@ import type { AxiosInstance } from 'axios'
 import type { ApiEnvelope } from '#shared/types/api'
 import type {
   ArticleBanner,
+  ArticleCard,
   ArticleList,
   ArticleMedia,
   ArticleTaxonomy,
   CreateArticlePayload,
   CreatedArticle,
   PublishedArticle,
+  ArticleDraft,
+  SaveArticleDraftPayload,
 } from '#shared/types/article'
 
 export type TaxonomyResource = 'categories' | 'tags'
@@ -25,13 +28,14 @@ export interface CreateBannerInput {
   image: File
 }
 
-export async function listArticles(api: AxiosInstance, params: ArticleListParams) {
-  const response = await api.get<ApiEnvelope<ArticleList>>('/articles', { params })
-  return response.data.data
-}
 
 export async function getArticle(api: AxiosInstance, slug: string) {
   const response = await api.get<ApiEnvelope<PublishedArticle>>(`/articles/${encodeURIComponent(slug)}`)
+  return response.data.data
+}
+
+export async function getCmsDraft(api: AxiosInstance, id: string) {
+  const response = await api.get<ApiEnvelope<ArticleDraft>>(`/cms/article-drafts/${encodeURIComponent(id)}`)
   return response.data.data
 }
 
@@ -105,4 +109,53 @@ export async function updateArticle(api: AxiosInstance, id: string, payload: Cre
 
 export async function deleteArticle(api: AxiosInstance, id: string) {
   await api.delete(`/cms/articles/${encodeURIComponent(id)}`)
+}
+
+export async function createArticleDraft(api: AxiosInstance, payload: SaveArticleDraftPayload) {
+  const response = await api.post<ApiEnvelope<ArticleDraft>>('/cms/article-drafts', payload)
+  return response.data.data
+}
+
+export async function updateArticleDraft(api: AxiosInstance, id: string, payload: SaveArticleDraftPayload & { version: number }) {
+  const response = await api.put<ApiEnvelope<ArticleDraft>>(`/cms/article-drafts/${encodeURIComponent(id)}`, payload)
+  return response.data.data
+}
+
+export async function deleteArticleDraft(api: AxiosInstance, id: string) {
+  await api.delete(`/cms/article-drafts/${encodeURIComponent(id)}`)
+}
+
+export async function publishArticleDraft(api: AxiosInstance, id: string, version: number) {
+  const response = await api.post<ApiEnvelope<CreatedArticle>>(`/cms/article-drafts/${encodeURIComponent(id)}/publish`, { version })
+  return response.data.data
+}
+
+export async function createArticleRevisionDraft(api: AxiosInstance, articleId: string) {
+  const response = await api.post<ApiEnvelope<ArticleDraft>>(`/cms/articles/${encodeURIComponent(articleId)}/draft`)
+  return response.data.data
+}
+
+export interface CmsArticleList {
+  items: Array<(ArticleCard & { status: 'PUBLISHED' }) | (ArticleDraft & {
+    status: 'DRAFT'
+    slug: string
+    publishedAt: null
+    cover: ArticleMedia | null
+    coverImageAlt: string
+    category: ArticleTaxonomy | null
+    tags: ArticleTaxonomy[]
+    banner: ArticleBanner | null
+    author: { id: string; name: string; slug: string }
+  })>
+  pagination: ArticleList['pagination']
+  stats: {
+    draft: number
+    published: number
+    categories: Array<{ id: string; name: string; published: number; drafts: number }>
+  }
+}
+
+export async function listCmsArticles(api: AxiosInstance, params: ArticleListParams) {
+  const response = await api.get<ApiEnvelope<CmsArticleList>>('/cms/articles', { params })
+  return response.data.data
 }
