@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-vue-next'
+import { Pencil, Plus, Search, Trash2 } from 'lucide-vue-next'
 import type { ArticleBanner } from '#shared/types/article'
 
 definePageMeta({ layout: 'dashboard' })
@@ -8,8 +8,6 @@ useHead({ title: 'Banner | ETH Cargo CMS' })
 
 const { banners, isLoading, loadError, reloadBanners, isDeletingBanner, deleteBanner } = useArticleBanners()
 const search = ref('')
-const previewBanner = shallowRef<ArticleBanner>()
-const previewDialog = useTemplateRef<HTMLDialogElement>('previewDialog')
 const deleteDialog = useTemplateRef<HTMLDialogElement>('deleteDialog')
 const deleteTarget = shallowRef<ArticleBanner>()
 const deleteError = ref('')
@@ -19,11 +17,6 @@ const searchTerm = computed(() => search.value.trim().toLocaleLowerCase('id'))
 const visibleBanners = computed(() => (
   banners.value.filter(banner => banner.title.toLocaleLowerCase('id').includes(searchTerm.value))
 ))
-
-function openPreview(banner: ArticleBanner) {
-  previewBanner.value = banner
-  previewDialog.value?.showModal()
-}
 
 function askDelete(banner: ArticleBanner) {
   listMessage.value = ''
@@ -100,44 +93,29 @@ async function confirmDelete() {
       <p v-else-if="!banners.length" class="px-5 py-10 text-center text-[13px] text-text-tertiary">Belum ada banner. Pilih Buat banner untuk menambahkan banner pertama.</p>
       <p v-else-if="!visibleBanners.length" role="status" class="px-5 py-10 text-center text-[13px] text-text-tertiary">Tidak ada banner yang cocok dengan pencarian.</p>
 
-      <table v-else class="w-full table-fixed border-collapse text-left">
-        <thead class="border-b border-border-200 bg-bg-100 text-[10px] font-semibold tracking-[0.08em] text-text-tertiary uppercase">
-          <tr>
-            <th scope="col" class="px-4 py-3 sm:px-6">Banner</th>
-            <th scope="col" class="w-16 px-2 py-3 text-right sm:w-36 sm:px-6"><span class="sr-only sm:not-sr-only">Pratinjau</span></th>
-            <th scope="col" class="w-16 px-2 py-3 text-right sm:w-28 sm:px-6"><span class="sr-only">Aksi</span></th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-border-200">
-          <tr v-for="banner in visibleBanners" :key="banner.id">
-            <td class="px-4 py-3 sm:px-6">
-              <div class="flex min-w-0 items-center gap-3">
-                <img :src="banner.image.url" alt="" width="80" height="56" loading="lazy" class="h-11 w-12 shrink-0 rounded-md bg-bg-100 object-contain sm:h-14 sm:w-20">
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <p class="wrap-anywhere text-[13px] font-semibold text-text-secondary">{{ banner.title }}</p>
-                    <span v-if="banner.isDefault" class="rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-medium text-green-800">Default</span>
-                  </div>
-                  <p class="mt-0.5 line-clamp-2 wrap-anywhere text-[11px] leading-relaxed text-text-tertiary">{{ banner.description }}</p>
-                </div>
+      <ul v-else class="divide-y divide-border-200">
+        <li v-for="banner in visibleBanners" :key="banner.id" class="space-y-4 px-4 py-5 sm:px-6">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p class="wrap-anywhere text-[13px] font-semibold text-text-secondary">{{ banner.title }}</p>
+                <span v-if="banner.isDefault" class="rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-medium text-green-800">Default</span>
               </div>
-            </td>
-            <td class="px-2 py-2 text-right sm:px-6">
-              <div class="flex items-center justify-end gap-1">
-                <button type="button" :aria-label="`Pratinjau ${banner.title}`" title="Pratinjau" class="inline-flex size-11 items-center justify-center rounded-lg text-text-tertiary transition-colors hover:bg-bg-100 hover:text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openPreview(banner)">
-                  <Eye :size="16" aria-hidden="true" />
-                </button>
-                <NuxtLink :to="`/articles/banners/${banner.id}/edit`" :aria-label="`Ubah banner ${banner.title}`" title="Ubah" class="inline-flex size-11 items-center justify-center rounded-lg text-text-tertiary transition-colors hover:bg-bg-100 hover:text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
-                  <Pencil :size="16" aria-hidden="true" />
-                </NuxtLink>
-                <button type="button" :aria-label="`Hapus banner ${banner.title}`" title="Hapus" class="inline-flex size-11 items-center justify-center rounded-lg text-text-tertiary transition-colors hover:bg-bg-100 hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="askDelete(banner)">
-                  <Trash2 :size="16" aria-hidden="true" />
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              <p class="mt-0.5 line-clamp-2 wrap-anywhere text-[11px] leading-relaxed text-text-tertiary">{{ banner.description }}</p>
+            </div>
+            <div class="flex shrink-0 items-center gap-1">
+              <NuxtLink :to="`/articles/banners/${banner.id}/edit`" :aria-label="`Ubah banner ${banner.title}`" title="Ubah" class="inline-flex size-11 items-center justify-center rounded-lg text-text-tertiary transition-colors hover:bg-bg-100 hover:text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
+                <Pencil :size="16" aria-hidden="true" />
+              </NuxtLink>
+              <button type="button" :aria-label="`Hapus banner ${banner.title}`" title="Hapus" class="inline-flex size-11 items-center justify-center rounded-lg text-text-tertiary transition-colors hover:bg-bg-100 hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="askDelete(banner)">
+                <Trash2 :size="16" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <CmsBannerPreview :title="banner.title" :description="banner.description" :image="banner.image" />
+        </li>
+      </ul>
     </section>
 
     <dialog ref="deleteDialog" aria-labelledby="delete-banner-title" class="m-auto w-[min(92vw,440px)] rounded-xl border border-border-200 bg-bg-0 p-0 shadow-xl backdrop:bg-black/40" @cancel.prevent="closeDeleteDialog">
@@ -151,18 +129,6 @@ async function confirmDelete() {
             {{ isDeletingBanner ? 'Menghapus...' : 'Ya, hapus' }}
           </button>
         </div>
-      </div>
-    </dialog>
-
-    <dialog ref="previewDialog" aria-labelledby="saved-banner-dialog-title" class="m-auto max-h-[calc(100dvh-2rem)] w-[min(94vw,820px)] overflow-y-auto rounded-xl border border-border-200 bg-bg-0 p-0 shadow-xl backdrop:bg-black/40" @close="previewBanner = undefined">
-      <div class="flex items-center justify-between gap-3 border-b border-border-200 px-4 py-2 sm:px-6">
-        <h2 id="saved-banner-dialog-title" class="text-[16px] font-semibold text-text-secondary">Pratinjau banner</h2>
-        <button type="button" aria-label="Tutup pratinjau" class="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-text-tertiary hover:text-primary-600 focus-visible:outline-2 focus-visible:outline-primary-500" autofocus @click="previewDialog?.close()">
-          <X :size="18" aria-hidden="true" />
-        </button>
-      </div>
-      <div v-if="previewBanner" class="p-3 sm:p-6">
-        <CmsBannerPreview :title="previewBanner.title" :description="previewBanner.description" :image="previewBanner.image" />
       </div>
     </dialog>
   </div>
