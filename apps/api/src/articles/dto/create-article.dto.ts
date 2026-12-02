@@ -1,4 +1,8 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ApiProperty,
+  ApiPropertyOptional,
+  IntersectionType,
+} from '@nestjs/swagger';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -11,6 +15,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { ArticleScheduleDto } from './article-schedule.dto.js';
 
 export class CreateArticleDto {
   @ApiProperty({ maxLength: 180 })
@@ -111,3 +116,8 @@ export class CreateArticleDto {
   @IsUUID('4')
   bannerId?: string;
 }
+
+export class PublishNewArticleDto extends IntersectionType(
+  CreateArticleDto,
+  ArticleScheduleDto,
+) {}

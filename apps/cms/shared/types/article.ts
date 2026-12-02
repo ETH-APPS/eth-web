@@ -100,6 +100,9 @@ export interface CreateArticlePayload {
   bannerId?: string
 }
 
+export type PublishNewArticlePayload = CreateArticlePayload & { scheduledAt?: string }
+export type PublishArticleDraftPayload = { version: number; scheduledAt?: string }
+
 export interface SaveArticleDraftPayload {
   title: string | null
   slug: string | null

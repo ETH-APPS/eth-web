@@ -78,11 +78,18 @@ pengelompokan dari API, dan pratinjau artikel. Kategori/tag baru langsung disimp
 melalui API; banner existing dapat dipilih atau banner baru dibuat bersama
 gambarnya. Isi artikel memakai Tiptap terbatas pada paragraf, H2, H3, bold,
 italic, line break, dan gambar dengan alt text.
-Tombol draft belum aktif karena API draft belum tersedia. Tombol terbitkan
+Form bisa menyimpan draft. Tombol terbitkan
 memvalidasi form, mengunggah cover/body, mengganti gambar lokal dengan media ID,
 menerbitkan artikel, lalu memverifikasi hasil melalui public read API. Upload yang
 sudah berhasil disimpan selama halaman tetap terbuka agar retry tidak mengulang
 file yang sama.
+
+Untuk artikel baru (termasuk draft baru), pilih **Jadwalkan** pada **Waktu terbit**,
+isi tanggal dan jam dalam **WIB**, lalu klik **Jadwalkan artikel**. Upload dan
+validasi dilakukan saat itu juga. Daftar CMS menampilkan label **Terjadwal**
+dan jam tayang. Sebelum tayang, jadwal dapat dibatalkan dengan menghapus artikel
+terjadwal; pengubahan jam dan penjadwalan revisi artikel live tidak termasuk versi ini.
+Editor tidak perlu tetap membuka CMS agar artikel tayang.
 Halaman dashboard dan manajemen lain masih placeholder. Sidebar dan header
 berasal dari `app/layouts/dashboard.vue` untuk seluruh halaman dashboard.
 

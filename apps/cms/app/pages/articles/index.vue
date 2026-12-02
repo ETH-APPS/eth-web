@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatArticleSchedule } from '~/utils/article-schedule'
 import axios from 'axios'
 import { Pencil, Trash2 } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -35,6 +36,11 @@ const deleteError = ref('')
 const listMessage = ref('')
 
 const actionClass = 'inline-flex items-center justify-center rounded-lg text-text-tertiary transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500'
+const articleStatus = {
+  PUBLISHED: { label: 'Terbit', css: 'bg-[#edf8f2] text-[#25864d]' },
+  DRAFT: { label: 'Draft', css: 'bg-primary-50 text-primary-600' },
+  SCHEDULED: { label: 'Terjadwal', css: 'bg-[#fffbeb] text-warning-700' },
+} satisfies Record<ArticleItem['status'], { label: string; css: string }>
 
 function submitFilters() {
   applyFilters({ search: searchInput.value, category: categoryInput.value })
@@ -121,7 +127,7 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
 
     <p v-if="listMessage" role="status" class="rounded-lg border border-border-200 bg-bg-100 px-4 py-3 text-[12px] text-green-800">{{ listMessage }}</p>
 
-  <section class="grid grid-cols-1 overflow-hidden rounded-xl border border-border-200 bg-bg-0 sm:grid-cols-2 lg:grid-cols-3" aria-label="Ringkasan artikel">
+  <section class="grid grid-cols-1 overflow-hidden rounded-xl border border-border-200 bg-bg-0 sm:grid-cols-2 lg:grid-cols-4" aria-label="Ringkasan artikel">
       <div class="border-b border-border-200 px-5 py-4 sm:border-r sm:border-b-0 sm:px-6">
         <p class="text-[11px] text-text-tertiary">Artikel terbit</p>
         <p class="mt-1 text-[24px] font-semibold leading-none text-text-secondary">{{ stats.published }}</p>
@@ -129,6 +135,10 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
       <div class="border-b border-border-200 px-5 py-4 sm:border-r sm:border-b-0 sm:px-6">
         <p class="text-[11px] text-text-tertiary">Draft</p>
         <p class="mt-1 text-[24px] font-semibold leading-none text-primary-500">{{ stats.draft }}</p>
+      </div>
+      <div class="border-b border-border-200 px-5 py-4 sm:border-r sm:border-b-0 sm:px-6">
+        <p class="text-[11px] text-text-tertiary">Artikel terjadwal</p>
+        <p class="mt-1 text-[24px] font-semibold leading-none text-text-secondary">{{ stats.scheduled ?? 0 }}</p>
       </div>
       <div class="px-5 py-4 sm:px-6">
         <p class="text-[11px] text-text-tertiary">Kategori tersedia</p>
@@ -195,12 +205,12 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
             </div>
             <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-[11px]">
               <div><dt class="text-text-disable">Kategori</dt><dd class="mt-1 font-medium text-text-secondary">{{ article.category?.name || '—' }}</dd></div>
-              <div><dt class="text-text-disable">Status</dt><dd class="mt-1"><span :class="article.status === 'PUBLISHED' ? 'rounded-full bg-[#edf8f2] px-2.5 py-1 font-medium text-[#25864d]' : 'rounded-full bg-primary-50 px-2.5 py-1 font-medium text-primary-600'">{{ article.status === 'PUBLISHED' ? 'Terbit' : 'Draft' }}</span></dd></div>
+              <div><dt class="text-text-disable">Status</dt><dd class="mt-1"><span :class="articleStatus[article.status].css" class="inline-block rounded-full px-2.5 py-1 font-medium">{{ articleStatus[article.status].label }}</span><time v-if="article.status === 'SCHEDULED'" :datetime="article.publishedAt" class="mt-1 block text-text-tertiary">{{ formatArticleSchedule(article.publishedAt) }}</time></dd></div>
               <div><dt class="text-text-disable">Penulis</dt><dd class="mt-1 font-medium text-text-secondary" :title="article.author.name">{{ firstName(article.author.name) }}</dd></div>
               <div><dt class="text-text-disable">Diperbarui</dt><dd class="mt-1 text-text-tertiary">{{ formatDate(article.updatedAt) }}</dd></div>
             </dl>
             <div class="mt-3 flex justify-end gap-1">
-                <NuxtLink :to="article.status === 'PUBLISHED' ? `/articles/${article.slug}/edit` : `/articles/${article.id}/edit?draft=1`" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-11']">
+                <NuxtLink v-if="article.status !== 'SCHEDULED'" :to="article.status === 'PUBLISHED' ? `/articles/${article.slug}/edit` : `/articles/${article.id}/edit?draft=1`" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-11']">
                 <Pencil :size="16" aria-hidden="true" />
               </NuxtLink>
               <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-11']" @click="askDelete(article)">
@@ -236,10 +246,10 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
                 <td class="px-5 py-3 text-center"><span v-if="article.category" class="inline-block rounded-full bg-primary-50 px-3 py-1.5 text-[11px] font-medium leading-tight text-primary-500">{{ article.category.name }}</span><span v-else>—</span></td>
                 <td class="px-5 py-3 text-[11px] text-text-tertiary">{{ firstName(article.author.name) }}</td>
                 <td class="whitespace-nowrap px-5 py-3 text-[11px] text-text-tertiary">{{ formatDate(article.updatedAt) }}</td>
-                <td class="px-6 py-3"><span :class="article.status === 'PUBLISHED' ? 'rounded-full bg-[#edf8f2] px-2.5 py-1 text-[10px] font-medium text-[#25864d]' : 'rounded-full bg-primary-50 px-2.5 py-1 text-[10px] font-medium text-primary-600'">{{ article.status === 'PUBLISHED' ? 'Terbit' : 'Draft' }}</span></td>
+                <td class="px-6 py-3"><span :class="articleStatus[article.status].css" class="inline-block rounded-full px-2.5 py-1 text-[10px] font-medium">{{ articleStatus[article.status].label }}</span><time v-if="article.status === 'SCHEDULED'" :datetime="article.publishedAt" class="mt-1 block text-[10px] text-text-tertiary">{{ formatArticleSchedule(article.publishedAt) }}</time></td>
                 <td class="py-2 pr-6 pl-2">
                   <div class="flex items-center justify-end gap-0.5">
-                    <NuxtLink :to="article.status === 'PUBLISHED' ? `/articles/${article.slug}/edit` : `/articles/${article.id}/edit?draft=1`" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-9']">
+                    <NuxtLink v-if="article.status !== 'SCHEDULED'" :to="article.status === 'PUBLISHED' ? `/articles/${article.slug}/edit` : `/articles/${article.id}/edit?draft=1`" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-9']">
                       <Pencil :size="16" aria-hidden="true" />
                     </NuxtLink>
                     <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-9']" @click="askDelete(article)">

@@ -7,7 +7,10 @@ import { plainToInstance } from 'class-transformer';
 import { isUUID, validate } from 'class-validator';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
-import { validationException } from '../http/validation-exception.js';
+import {
+  fieldValidationException,
+  validationException,
+} from '../http/validation-exception.js';
 import { ArticleService, articleRevisionConflict } from './article.service.js';
 import {
   draftPayloadObject,
@@ -17,6 +20,7 @@ import {
   toBannerResponse,
 } from './article-response.mapper.js';
 import { CreateArticleDto } from './dto/create-article.dto.js';
+import type { PublishArticleDraftDto } from './dto/publish-article-draft.dto.js';
 import {
   articleDraftFields,
   type SaveArticleDraftDto,
@@ -232,10 +236,17 @@ export class ArticleDraftService {
    * Validasi penuh + publish. Artikel dibuat/diupdate dan draft dihapus dalam
    * satu transaksi, jadi tidak ada kondisi "artikel terbit tapi draft masih ada".
    */
-  async publishDraft(authorId: string, draftId: string, version: number) {
+  async publishDraft(
+    authorId: string,
+    draftId: string,
+    { version, scheduledAt }: PublishArticleDraftDto,
+  ) {
     const draft = await this.findOwnedDraftOrThrow(authorId, draftId);
     if (draft.version !== version) throw this.draftVersionConflict();
 
+    if (draft.articleId && scheduledAt !== undefined) {
+      throw fieldValidationException({ scheduledAt: ['NEW_ARTICLE_ONLY'] });
+    }
     if (draft.articleId && draft.baseArticleRevision === null) {
       throw articleRevisionConflict();
     }
@@ -255,7 +266,12 @@ export class ArticleDraftService {
             transaction,
             draft.baseArticleRevision ?? undefined,
           )
-        : await this.articles.createArticle(authorId, input, transaction);
+        : await this.articles.createArticle(
+            authorId,
+            input,
+            scheduledAt,
+            transaction,
+          );
       return article;
     });
   }

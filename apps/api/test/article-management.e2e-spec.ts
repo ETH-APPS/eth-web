@@ -314,6 +314,139 @@ describe('Article management regressions', () => {
     expect(await db.article.count({ where: { authorId: ownerId } })).toBe(1);
   });
 
+  it('makes a scheduled article public at its stored time and updates CMS status without a job', async () => {
+    const scheduledAt = new Date(Date.now() + 60_000).toISOString();
+    const server = app.getHttpServer();
+    const result = await request(server)
+      .post('/cms/articles')
+      .set(auth)
+      .send({ ...input, scheduledAt })
+      .expect(201);
+    expect(result.body.data.publishedAt).toBe(scheduledAt);
+    const category = await db.articleCategory.findUniqueOrThrow({
+      where: { id: input.categoryId },
+    });
+    try {
+      for (const isPublic of [false, true]) {
+        vi.setSystemTime(
+          new Date(Date.parse(scheduledAt) - (isPublic ? 0 : 1)),
+        );
+        const list = await request(server)
+          .get('/articles')
+          .query({ category: category.slug })
+          .expect(200);
+        expect(list.body.data.pagination.total).toBe(isPublic ? 1 : 0);
+        const homepage = await request(server)
+          .get('/article-homepage')
+          .expect(200);
+        expect(
+          JSON.stringify(homepage.body.data.categories).includes(category.slug),
+        ).toBe(isPublic);
+        await request(server)
+          .get(`/articles/${input.slug}`)
+          .expect(isPublic ? 200 : 404);
+        const cms = await request(server)
+          .get('/cms/articles')
+          .set(auth)
+          .query({ category: category.slug })
+          .expect(200);
+        expect(cms.body.data.items).toMatchObject([
+          {
+            slug: input.slug,
+            publishedAt: scheduledAt,
+            status: isPublic ? 'PUBLISHED' : 'SCHEDULED',
+          },
+        ]);
+        expect(cms.body.data.stats).toMatchObject({
+          published: isPublic ? 1 : 0,
+          scheduled: isPublic ? 0 : 1,
+          categories: expect.arrayContaining([
+            expect.objectContaining({
+              id: category.id,
+              scheduled: isPublic ? 0 : 1,
+            }),
+          ]),
+        });
+        const other = await request(server)
+          .get('/cms/articles')
+          .set(otherAuth)
+          .query({ category: category.slug })
+          .expect(200);
+        expect(other.body.data.items).toEqual([]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects past, malformed and offset-less scheduling input', async () => {
+    const server = app.getHttpServer();
+    for (const [scheduledAt, code] of [
+      ['2000-01-01T00:00:00Z', 'MUST_BE_FUTURE'],
+      ['2099-01-01T09:00:00', 'INVALID_FORMAT'],
+      ['2099-02-30T09:00:00+07:00', 'INVALID_VALUE'],
+      [null, 'REQUIRED'],
+    ]) {
+      const res = await request(server)
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, scheduledAt })
+        .expect(400);
+      expect(res.body.error.fields.scheduledAt).toContain(code);
+    }
+    expect(await db.article.count({ where: { authorId: ownerId } })).toBe(0);
+  });
+
+  it('schedules new drafts atomically but does not schedule edits or revision drafts', async () => {
+    const server = app.getHttpServer();
+    const scheduledAt = '2099-11-04T09:30:00+07:00';
+    const draft = await createDraft();
+    await request(server)
+      .post(`/cms/article-drafts/${draft.id}/publish`)
+      .set(auth)
+      .send({ version: draft.version, scheduledAt: '2000-01-01T00:00:00Z' })
+      .expect(400);
+    const result = await request(server)
+      .post(`/cms/article-drafts/${draft.id}/publish`)
+      .set(auth)
+      .send({ version: draft.version, scheduledAt })
+      .expect(200);
+    expect(result.body.data.publishedAt).toBe('2099-11-04T02:30:00.000Z');
+    expect(
+      await db.articleDraft.findUnique({ where: { id: draft.id } }),
+    ).toBeNull();
+    await request(server).get(`/articles/${input.slug}`).expect(404);
+
+    const live = await request(server)
+      .post('/cms/articles')
+      .set(auth)
+      .send({ ...input, slug: `${input.slug}-live` })
+      .expect(201);
+    const liveId = live.body.data.id as string;
+    await request(server)
+      .put(`/cms/articles/${liveId}`)
+      .set(auth)
+      .send({ ...input, slug: live.body.data.slug, scheduledAt })
+      .expect(400);
+    const revision = await request(server)
+      .post(`/cms/articles/${liveId}/draft`)
+      .set(auth)
+      .expect(200);
+    const rejected = await request(server)
+      .post(`/cms/article-drafts/${revision.body.data.id}/publish`)
+      .set(auth)
+      .send({ version: revision.body.data.version, scheduledAt })
+      .expect(400);
+    expect(rejected.body.error.fields.scheduledAt).toEqual([
+      'NEW_ARTICLE_ONLY',
+    ]);
+    await request(server)
+      .get(`/cms/article-drafts/${revision.body.data.id}`)
+      .set(auth)
+      .expect(200);
+    await request(server).get(`/articles/${live.body.data.slug}`).expect(200);
+  });
+
   it('rejects stale revision publication and preserves the newer live article', async () => {
     const id = await createArticle();
     const revisions = await Promise.all(
@@ -705,5 +838,15 @@ describe('Article management regressions', () => {
     expect(schemas.CmsDraftCardResponseDto.properties).not.toHaveProperty(
       'payload',
     );
+    expect(schemas.CmsArticleCardResponseDto.properties.status.enum).toContain(
+      'SCHEDULED',
+    );
+    for (const dto of [
+      schemas.PublishNewArticleDto,
+      schemas.PublishArticleDraftDto,
+    ]) {
+      expect(dto.properties.scheduledAt.format).toBe('date-time');
+      expect(dto.required).not.toContain('scheduledAt');
+    }
   });
 });

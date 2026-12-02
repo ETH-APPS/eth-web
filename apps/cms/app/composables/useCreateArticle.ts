@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { useMutation } from '@tanstack/vue-query'
+import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import {
   createArticle,
   deleteArticle,
@@ -15,6 +15,7 @@ import type {
   ArticleMedia,
   CreateArticlePayload,
   CreatedArticle,
+  PublishArticleDraftPayload,
 } from '#shared/types/article'
 
 type PublishStage = 'idle' | 'cover' | 'body' | 'article' | 'verify'
@@ -40,22 +41,25 @@ function errorMessage(error: unknown) {
 
 export function useCreateArticle() {
   const { $api } = useNuxtApp()
+  const queryClient = useQueryClient()
   const stage = ref<PublishStage>('idle')
   const fieldErrors = ref<Record<string, string[]>>({})
   const verificationWarning = ref('')
   const uploadedAssets = new WeakMap<File, ArticleMedia>()
   const draftMutation = useMutation({
     retry: false,
-    mutationFn: ({ id, version }: { id: string, version: number }) => publishArticleDraft($api, id, version),
+    mutationFn: ({ id, ...input }: PublishArticleDraftPayload & { id: string }) => publishArticleDraft($api, id, input),
   })
 
-  async function publishDraft(id: string, version: number) {
+  async function publishDraft(id: string, version: number, scheduledAt?: string) {
     mutation.reset()
     draftMutation.reset()
     fieldErrors.value = {}
     verificationWarning.value = ''
     try {
-      return await draftMutation.mutateAsync({ id, version })
+      const article = await draftMutation.mutateAsync({ id, version, scheduledAt })
+      void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
+      return article
     } catch (error) {
       fieldErrors.value = errorDetail(error)?.fields ?? {}
       throw error
@@ -110,7 +114,7 @@ export function useCreateArticle() {
 
   const mutation = useMutation({
     retry: false,
-    mutationFn: async (draft: ArticleDraft) => {
+    mutationFn: async ({ draft, scheduledAt }: { draft: ArticleDraft; scheduledAt?: string }) => {
       stage.value = 'cover'
       const cover = draft.coverFile
         ? await uploadAsset(draft.coverFile, 'ARTICLE_COVER')
@@ -145,10 +149,11 @@ export function useCreateArticle() {
         article = await updateArticle($api, draft.articleId, payload)
       } else {
         try {
-          article = await createArticle($api, payload)
+          article = await createArticle($api, { ...payload, scheduledAt })
         } catch (error) {
           const mayHaveReachedApi = !axios.isAxiosError(error) || !error.response || error.response.status >= 500
           if (!mayHaveReachedApi) throw error
+          if (scheduledAt) throw new Error('Jadwal belum dapat dikonfirmasi. Periksa daftar artikel sebelum mencoba lagi.')
 
           stage.value = 'verify'
           const recovered = await verifyArticle(draft.slug, draft.title, draft.authorId, draft.bodyImages.length)
@@ -157,6 +162,7 @@ export function useCreateArticle() {
         }
       }
 
+      if (scheduledAt) return article
       stage.value = 'verify'
       const verified = await verifyArticle(article.slug, article.title, draft.authorId, draft.bodyImages.length)
       verificationWarning.value = verified
@@ -171,12 +177,14 @@ export function useCreateArticle() {
     mutationFn: (id: string) => deleteArticle($api, id),
   })
 
-  async function publish(draft: ArticleDraft) {
+  async function publish(draft: ArticleDraft, scheduledAt?: string) {
     mutation.reset()
     fieldErrors.value = {}
     verificationWarning.value = ''
     try {
-      return await mutation.mutateAsync(draft)
+      const article = await mutation.mutateAsync({ draft, scheduledAt })
+      void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
+      return article
     } catch (error) {
       fieldErrors.value = errorDetail(error)?.fields ?? {}
       throw error

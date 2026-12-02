@@ -7,6 +7,8 @@ import type {
   ArticleMedia,
   ArticleTaxonomy,
   CreateArticlePayload,
+  PublishArticleDraftPayload,
+  PublishNewArticlePayload,
   CreatedArticle,
   PublishedArticle,
   ArticleDraft,
@@ -97,7 +99,7 @@ export async function uploadArticleAsset(api: AxiosInstance, file: File, kind: A
   return response.data.data
 }
 
-export async function createArticle(api: AxiosInstance, payload: CreateArticlePayload) {
+export async function createArticle(api: AxiosInstance, payload: PublishNewArticlePayload) {
   const response = await api.post<ApiEnvelope<CreatedArticle>>('/cms/articles', payload)
   return response.data.data
 }
@@ -125,8 +127,8 @@ export async function deleteArticleDraft(api: AxiosInstance, id: string) {
   await api.delete(`/cms/article-drafts/${encodeURIComponent(id)}`)
 }
 
-export async function publishArticleDraft(api: AxiosInstance, id: string, version: number) {
-  const response = await api.post<ApiEnvelope<CreatedArticle>>(`/cms/article-drafts/${encodeURIComponent(id)}/publish`, { version })
+export async function publishArticleDraft(api: AxiosInstance, id: string, input: PublishArticleDraftPayload) {
+  const response = await api.post<ApiEnvelope<CreatedArticle>>(`/cms/article-drafts/${encodeURIComponent(id)}/publish`, input)
   return response.data.data
 }
 
@@ -136,7 +138,7 @@ export async function createArticleRevisionDraft(api: AxiosInstance, articleId: 
 }
 
 export interface CmsArticleList {
-  items: Array<(ArticleCard & { status: 'PUBLISHED' }) | (ArticleDraft & {
+  items: Array<(ArticleCard & { status: 'PUBLISHED' | 'SCHEDULED' }) | (ArticleDraft & {
     status: 'DRAFT'
     slug: string
     publishedAt: null
@@ -151,7 +153,8 @@ export interface CmsArticleList {
   stats: {
     draft: number
     published: number
-    categories: Array<{ id: string; name: string; published: number; drafts: number }>
+    scheduled: number
+    categories: Array<{ id: string; name: string; published: number; drafts: number; scheduled: number }>
   }
 }
 
