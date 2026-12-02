@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily ETH storage review and retention
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Jakarta
+Persistent=true
+Unit=eth-storage-maintenance.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,163 @@
+# Lifecycle storage VM
+
+Implementasi tahap pertama tersedia di `dev`. **Belum dipasang atau diaktifkan
+di VM.** Tahap ini mengatur retensi image/source rilis; build berdasarkan aplikasi
+yang berubah memerlukan pembaruan catatan rilis tersendiri dan belum dikerjakan.
+
+## Kenapa perlu?
+
+Pemeriksaan operator pada 2 Desember 2026 menunjukkan disk root 98 GB terpakai
+73 GB (79%), tersisa sekitar 21 GB. Docker melaporkan 136 image, tujuh image
+dipakai container, ukuran image 46,9 GB, dan build cache 12,93 GB. Angka Docker
+bisa berbagi layer, jadi jangan menjumlahkannya sebagai ukuran disk pasti.
+
+Web production memakai `bed99619a079`; web staging dan CMS/API kedua environment
+memakai `b4bd932646d9`. Seluruh layanan ber-healthcheck sehat. Named Tunnel aktif;
+Quick Tunnel lama masih berupa container stopped. Image migration
+`eth-cms-api-migrate:b4bd932646d9` tersedia dengan revision
+`b4bd932646d9dac02d62bb8fb0fb665996d8eeff` dan ID
+`sha256:97f3c141810a64b149943dcafd1c8395125386203c77a93bcd7fa1349fbcb720`.
+Ini snapshot operator, bukan jaminan kapasitas atau kondisi VM selalu sama.
+
+## Alur sederhana
+
+```text
+Rilis CMS/API dan web berhasil, atau jadwal harian tiba
+  → pastikan tidak ada deployment/maintenance lain berjalan
+  → baca container, image, catatan rilis, dan folder source
+  → tentukan apa yang wajib disimpan
+  → tampilkan calon cleanup dan alasannya
+  → jika penghapusan sudah diaktifkan: arsipkan catatan lama dan hapus kandidat
+  → periksa lagi ruang disk dan inode
+```
+
+Default-nya **dry-run**: menampilkan rencana tanpa menghapus image, worktree,
+atau memindahkan manifest. Tool mengambil lock yang sama dengan deployment agar
+inventarisnya konsisten. Seluruh layanan wajib tersedia dan sehat; informasi yang
+hilang/tidak valid menghentikan cleanup.
+
+## Yang disimpan dan yang boleh dibersihkan
+
+- Semua image yang dirujuk container, termasuk container stopped dan project lain.
+- Artifact API/CMS/migration rilis aktif; image migration tetap dilindungi meskipun
+  tidak memiliki container running.
+- Source kandidat `main`/`staging` yang diketahui checkout VM dan marker
+  `last-successful-sha`. Tool tidak fetch atau mengubah branch.
+- Minimal dua image sebelum versi aktif per keluarga aplikasi. Tiga image terbaru
+  per keluarga juga disimpan sebagai perlindungan tambahan untuk rilis web lama
+  yang belum punya manifest. Ini bukan bukti setiap image historis pernah lolos uji.
+- Tiga revisi artifact terbaru pada manifest production, manifest yang terkait
+  source aktif/kandidat, serta referensi image/source di dalamnya. Referensi
+  `previousImageTag` bisa membuat jumlah yang disimpan lebih banyak dari tiga.
+- Image rilis yang belum berumur 24 jam; retensi dan umur minimum dapat diperbesar.
+
+Hanya tag image `eth-cms-api`, `eth-cms-api-migrate`, `eth-cms-web`, `eth-web-web`,
+dan `eth-web-staging` dengan tag SHA serta label revision yang cocok yang dapat
+menjadi kandidat hapus. Image untagged, label yang tidak bisa dibuktikan, atau
+image yang juga punya tag/digest milik project lain dilewati. Penghapusan memakai
+tag tertentu melalui `docker image rm` tanpa `--force`.
+
+Manifest production yang melewati retensi/umur dan tidak melindungi rilis aktif
+dipindahkan ke `manifests/archive/`. Catatannya tetap ada untuk audit, tetapi
+artifact rilis tersebut tidak lagi dijamin tersedia untuk rollback. Tool membaca
+format manifest lama maupun format promosi merge PR; file asli tidak ditulis ulang.
+Manifest yang masih dalam retensi melindungi image dan source yang dirujuknya.
+
+Worktree hanya boleh dihapus lewat Git dari empat lokasi managed berikut:
+
+```text
+/var/lib/eth-cms-deploy/staging/releases/<sha>
+/var/lib/eth-cms-deploy/production/releases/<sha>
+/var/lib/eth-web-deploy/releases/<sha>
+/var/lib/eth-web-staging-deploy/releases/<sha>
+```
+
+Nama folder harus cocok dengan HEAD detached, tidak terkunci, tidak berisi
+perubahan/untracked/ignored file, melewati umur minimum, dan tidak dibutuhkan
+image/source yang dipertahankan. Symlink ditolak. Checkout `/opt/eth-web`, worktree
+pengguna di lokasi lain, bundle launcher, backup, database/volume, container,
+Caddy, tunnel, dan secret tetap disimpan.
+
+## Pemasangan pertama: satu langkah VM per giliran
+
+Operator memeriksa output setiap langkah sebelum melanjutkan. Tool memerlukan
+Python 3, Docker, Git, `runuser`, `visudo`, dan systemd pada Ubuntu VM. Tidak ada
+package Python tambahan. Source harus sudah di-commit/push dan exact SHA ditinjau
+sebelum installer dijalankan sebagai root.
+
+1. Cek Python dan simpan baseline disk, Docker, serta container. Snapshot awal di
+   atas sudah ada; cek ulang bila ada rilis sesudahnya.
+2. Fetch `dev` yang berisi tool lewat deploy key SSH 443 existing. Jangan pull/reset
+   checkout `/opt/eth-web` karena Caddy aktif memiliki perubahan di sana.
+3. Ambil `deploy/install-storage-lifecycle.sh` dari exact SHA yang ditinjau ke
+   file sementara root-owned. Cocokkan checksum source dan jalankan `bash -n`.
+4. Jalankan installer dengan exact SHA itu. Installer memasang file root-owned,
+   sudoers terbatas, dan timer. Instalasi baru membuat policy `enabled=false`.
+   Policy existing dipertahankan pada instalasi ulang; tidak ada cleanup aplikasi
+   atau deployment dari installer.
+5. Jalankan **dry-run** dan kirim output untuk pemeriksaan:
+
+   ```bash
+   sudo /usr/bin/python3 -I /usr/local/lib/eth-release/storage-lifecycle.py --dry-run
+   ```
+
+6. Pastikan image aktif, migration, dan rollback ada di daftar `KEEP`. Periksa
+   `REMOVE image`, `REMOVE worktree`, dan `ARCHIVE manifest` satu per satu. Tidak
+   ada estimasi penghematan pasti karena layer image dapat berbagi storage.
+7. Setelah rencana diperiksa, operator menjalankan `--apply` secara eksplisit,
+   lalu memeriksa disk, image migration, health container, dan HTTPS web/CMS.
+   `--apply` menghitung ulang rencana saat dijalankan; jika kondisi VM berubah
+   sejak dry-run, periksa dry-run terbaru dahulu.
+8. Setelah penerimaan VM berhasil, ubah `enabled` menjadi `true` pada policy
+   root-owned `/etc/eth-release/storage-policy.json`. Mulai saat itu pemanggilan
+   otomatis menghapus kandidat yang memenuhi policy. Ubah ke `false` untuk
+   kembali ke dry-run.
+
+Policy bawaan: [storage-policy.json](storage-policy.json). `keep_previous` minimal
+dua, umur minimal satu jam, ambang ruang minimal 20 GiB dan 500.000 inode.
+Menurunkan ambang build bukan cara memulihkan storage.
+
+## Otomatis dan cara membaca hasilnya
+
+Sesudah installer dipasang, kedua workflow release memanggil entry point
+`/usr/local/sbin/maintain-eth-storage` setelah CMS/API dan web berhasil. Jika tool
+belum dipasang, langkah mencatat bahwa bootstrap operator masih diperlukan.
+Runner hanya boleh memanggil entry point tanpa argumen; hanya operator root
+yang dapat mengubah policy atau menjalankan override `--apply`.
+
+Timer systemd memanggil entry point yang sama setiap hari pukul **03.15 WIB**,
+termasuk ketika tidak ada rilis. Kebijakan default tetap dry-run. Periksa hasil
+melalui `journalctl -u eth-storage-maintenance.service` dan
+`systemctl status eth-storage-maintenance.timer` di VM.
+
+Tool memeriksa filesystem runner, Docker, repository, dan folder release.
+Kapasitas di bawah ambang menghasilkan peringatan dan exit code 2; lock sibuk,
+inventaris yang tidak dapat dibaca, metadata tidak valid, atau penghapusan gagal
+menghasilkan kegagalan, bukan sukses palsu. Maintenance yang gagal setelah aplikasi
+berhasil dirilis membuat workflow gagal **tanpa membatalkan rilis aplikasi**.
+Belum ada pengiriman notifikasi eksternal; peringatan ada di log Actions/systemd.
+
+Cleanup bukan transaksi: jika terjadi error di tengah, sebagian kandidat mungkin
+sudah dibersihkan. Tool menghentikan operasi, mempertahankan data yang dilindungi,
+dan aman diulang setelah penyebabnya diperiksa. Docker juga menolak penghapusan
+image yang mendapat referensi container baru; tidak ada penghapusan paksa.
+
+Lifecycle ini melengkapi batas build cache dan preflight kapasitas yang sudah ada
+pada helper build. Tool tidak melakukan cache/volume/container prune. Retensi
+backup, log, bundle/audit, pertumbuhan database, dan notifikasi eksternal perlu
+kebijakan tersendiri. Bila kapasitas setelah cleanup tetap kurang, evaluasi data
+yang dipertahankan atau tambah disk; tool tidak menjamin disk tak bisa penuh lagi.
+
+## Verifikasi lokal
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/tests -p 'test_storage_lifecycle.py' -v
+bash -n deploy/install-storage-lifecycle.sh deploy/maintain-eth-storage.sh
+git diff --check
+```
+
+Suite menguji Python asli dengan Docker terisolasi lewat fake command boundary,
+termasuk entry point, lock, kapasitas disk/inode rendah, proteksi aktif/promosi/
+rollback, manifest legacy, symlink, kegagalan inventaris/penghapusan, pengulangan,
+dan perubahan inventaris sebelum apply. Pemeriksaan worktree juga memakai Git
+nyata pada repository sementara. Hasil lokal belum membuktikan penerimaan VM.

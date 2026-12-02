@@ -26,3 +26,11 @@ jobs:
       - name: Release web for the same revision
         shell: bash
         run: printf '%s\n' "$GITHUB_SHA" | sudo -n /usr/local/sbin/deploy-eth-web-staging
+      - name: Review release storage and capacity
+        shell: bash
+        run: |
+          if [[ -x /usr/local/sbin/maintain-eth-storage ]]; then
+            sudo -n /usr/local/sbin/maintain-eth-storage
+          else
+            printf 'Storage lifecycle not installed yet; operator bootstrap required.\n'
+          fi
