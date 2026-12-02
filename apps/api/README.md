@@ -174,6 +174,9 @@ Endpoint CMS:
 | Method | Path | Fungsi |
 | --- | --- | --- |
 | POST | `/cms/articles/assets` | Upload cover atau gambar isi artikel |
+| GET | `/cms/articles/assets` | Daftar aset, opsional `kind`, `page`, `limit`, dan `status` (`ACTIVE` default atau `ARCHIVED`), terbaru lebih dulu |
+| PATCH | `/cms/articles/assets/:id` | Ubah `displayName` (kosong untuk reset) atau `archived` (boolean). Tidak mengubah file maupun URL |
+| DELETE | `/cms/articles/assets/:id` | Hapus record dan objek Spaces jika tidak dipakai artikel, draft, atau banner; `409 MEDIA_IN_USE` jika masih dipakai |
 | GET, POST | `/cms/categories` | Baca atau buat kategori |
 | GET, POST | `/cms/tags` | Baca atau buat tag |
 | GET | `/cms/banners` | Baca banner reusable |

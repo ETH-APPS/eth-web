@@ -1,0 +1,3 @@
+ALTER TABLE "MediaAsset"
+ADD COLUMN "displayName" VARCHAR(120),
+ADD COLUMN "archivedAt" TIMESTAMPTZ(6);

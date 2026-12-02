@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -32,6 +33,13 @@ import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
 import { ArticleDraftService } from './article-draft.service.js';
 import { ArticleCmsService } from './article-cms.service.js';
+import { ArticleMediaService } from './article-media.service.js';
+import {
+  ArticleMediaListItemDto,
+  ArticleMediaListQueryDto,
+  ArticleMediaListResponseDto,
+  UpdateArticleMediaDto,
+} from './dto/article-media-list.dto.js';
 import { CmsArticleListResponseDto } from './dto/cms-article-response.dto.js';
 import { ArticleService } from './article.service.js';
 import { CmsAccess } from './cms-access.decorator.js';
@@ -74,6 +82,7 @@ export class ArticleController {
     private readonly articles: ArticleService,
     private readonly drafts: ArticleDraftService,
     private readonly cms: ArticleCmsService,
+    private readonly media: ArticleMediaService,
   ) {}
 
   @Get('article-homepage')
@@ -121,6 +130,50 @@ export class ArticleController {
   @ApiDataResponse(200, TaxonomyResponseDto, true)
   listPublicTags() {
     return this.articles.listTags();
+  }
+
+  @Get('cms/articles/assets')
+  @CmsAccess()
+  @ApiTags('Articles')
+  @ApiOperation({
+    summary: 'List registered CMS media assets',
+    description: 'Newest first, with ID descending as the tie-breaker.',
+  })
+  @ApiDataResponse(200, ArticleMediaListResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  listArticleAssets(@Query() query: ArticleMediaListQueryDto) {
+    return this.media.list(query);
+  }
+
+  @Patch('cms/articles/assets/:id')
+  @CmsAccess()
+  @ApiTags('Articles')
+  @ApiOperation({
+    summary:
+      'Rename, archive, or restore a CMS media item without changing its stored file',
+  })
+  @ApiDataResponse(200, ArticleMediaListItemDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  updateArticleAsset(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: UpdateArticleMediaDto,
+  ) {
+    return this.media.updateGalleryItem(id, input);
+  }
+
+  @Delete('cms/articles/assets/:id')
+  @CmsAccess()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiTags('Articles')
+  @ApiOperation({
+    summary: 'Permanently delete an unused media asset and its stored file',
+  })
+  @ApiNoContentResponse()
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  deleteArticleAsset(@Param('id', ParseUUIDPipe) id: string) {
+    return this.media.deleteGalleryItem(id);
   }
 
   @Post('cms/articles/assets')

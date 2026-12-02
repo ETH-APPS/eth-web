@@ -1,0 +1,252 @@
+// Exercise the built Nuxt server over HTTP; only the upstream API is simulated.
+// Run from the repository root after `pnpm --filter cms build`.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { randomBytes } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { after, before, test } from 'node:test'
+
+const user = {
+  id: 'cms-test-user', email: 'writer@example.test', firstName: 'Writer',
+  lastName: null, role: 'STAFF', permissions: ['CMS_ACCESS'], authorProfile: null,
+}
+const refreshTokens = new Set()
+const accessTokens = new Set()
+const secret = randomBytes(32).toString('base64url')
+let refreshCalls = 0
+let refreshFailure = null
+let allowCms = true
+let cms
+let cmsOrigin
+let backendOrigin
+
+function tokens(expiresInSeconds) {
+  const accessToken = randomBytes(32).toString('base64url')
+  const refreshToken = randomBytes(32).toString('base64url')
+  accessTokens.add(accessToken)
+  refreshTokens.add(refreshToken)
+  return {
+    user: { ...user, permissions: allowCms ? ['CMS_ACCESS'] : [] },
+    tokenType: 'Bearer', accessToken, refreshToken, expiresInSeconds,
+  }
+}
+
+const backend = createServer(async (req, res) => {
+  let raw = ''
+  for await (const chunk of req) raw += chunk
+  const body = raw ? JSON.parse(raw) : {}
+  const send = (status, data) => {
+    res.writeHead(status, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ data }))
+  }
+  if (req.url === '/auth/login') return send(200, tokens(0))
+  if (req.url === '/auth/refresh') {
+    refreshCalls++
+    if (refreshFailure === 'disconnect') return req.socket.destroy()
+    if (refreshFailure === 'timeout') return
+    if (refreshFailure) return send(refreshFailure, {})
+    if (!refreshTokens.delete(body.refreshToken)) return send(401, {})
+    return send(200, tokens(900))
+  }
+  if (req.url === '/auth/logout') {
+    refreshTokens.delete(body.refreshToken)
+    res.writeHead(204).end()
+    return
+  }
+  if (!accessTokens.has(req.headers.authorization?.slice(7))) return send(401, {})
+  if (req.url === '/auth/me')
+    return send(200, { ...user, permissions: allowCms ? ['CMS_ACCESS'] : [] })
+  if (req.url === '/cms/article-drafts') return send(201, { id: 'saved-draft' })
+  return send(404, {})
+})
+
+async function listen(server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return `http://127.0.0.1:${server.address().port}`
+}
+
+async function startCms() {
+  const reservation = createServer()
+  cmsOrigin = await listen(reservation)
+  await new Promise(resolve => reservation.close(resolve))
+  cms = spawn(process.execPath, ['.output/server/index.mjs'], {
+    cwd: new URL('../', import.meta.url),
+    env: {
+      ...process.env, NODE_ENV: 'production', NITRO_HOST: '127.0.0.1',
+      NITRO_PORT: new URL(cmsOrigin).port, NUXT_API_BASE_URL: backendOrigin,
+      NUXT_CMS_ORIGIN: cmsOrigin, NUXT_APP_SECRET: secret,
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  })
+  let stderr = ''
+  cms.stderr.on('data', chunk => { stderr += chunk })
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (cms.exitCode !== null) throw new Error(`CMS exited: ${stderr}`)
+    try {
+      const response = await fetch(`${cmsOrigin}/api/health`)
+      if (response.ok) return
+    } catch { /* Server is still starting. */ }
+    await delay(50)
+  }
+  throw new Error('CMS did not become healthy')
+}
+
+async function stopCms() {
+  if (!cms || cms.exitCode !== null) return
+  const exited = once(cms, 'exit')
+  cms.kill('SIGTERM')
+  await exited
+}
+
+function cookieOf(response) {
+  return response.headers.getSetCookie()
+    .find(value => value.startsWith('eth-cms-session='))?.split(';')[0]
+}
+
+async function request(path, cookie, method = 'GET', body) {
+  return fetch(`${cmsOrigin}${path}`, {
+    method,
+    headers: {
+      Origin: cmsOrigin, ...(cookie ? { Cookie: cookie } : {}),
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20_000),
+  })
+}
+
+async function login() {
+  refreshFailure = null
+  allowCms = true
+  const response = await request('/api/auth/login', null, 'POST', {
+    email: user.email, password: 'test-password',
+  })
+  assert.equal(response.status, 200)
+  const cookie = cookieOf(response)
+  assert.ok(cookie, 'login sets an encrypted session cookie')
+  assert.match(response.headers.get('set-cookie'), /HttpOnly/i)
+  assert.match(response.headers.get('set-cookie'), /Secure/i)
+  return cookie
+}
+
+before(async () => {
+  backendOrigin = await listen(backend)
+  await startCms()
+})
+after(async () => {
+  await stopCms()
+  backend.closeAllConnections()
+  await new Promise(resolve => backend.close(resolve))
+})
+
+test('refreshes after idle and saves the edit without exposing tokens', async () => {
+  const cookie = await login()
+  const response = await request('/api/cms/article-drafts', cookie, 'POST', { title: 'Edited' })
+  assert.equal(response.status, 201)
+  assert.equal((await response.json()).data.id, 'saved-draft')
+  const session = await request('/api/_auth/session', cookieOf(response))
+  const publicSession = await session.json()
+  assert.equal(publicSession.user.id, user.id)
+  for (const field of ['secure', 'accessToken', 'refreshToken'])
+    assert.ok(!JSON.stringify(publicSession).includes(field), `${field} stays server-side`)
+})
+
+test('shares one rotation for parallel requests and a late request with the old cookie', async () => {
+  const cookie = await login()
+  const previousCalls = refreshCalls
+  const responses = await Promise.all(Array.from({ length: 5 }, () => request('/api/auth/me', cookie)))
+  for (const response of responses) assert.equal(response.status, 200)
+  // Simulate another tab/in-flight request that has not received Set-Cookie yet.
+  const late = await request('/api/auth/me', cookie)
+  assert.equal(late.status, 200)
+  assert.equal(refreshCalls - previousCalls, 1)
+})
+
+test('bounds reuse of a rotation result and keeps the new session usable', async () => {
+  const cookie = await login()
+  const rotated = await request('/api/auth/me', cookie)
+  assert.equal(rotated.status, 200)
+  const freshCookie = cookieOf(rotated)
+  assert.ok(freshCookie)
+  await delay(15_100)
+  const stale = await request('/api/auth/me', cookie)
+  assert.equal(stale.status, 401)
+  const previousCalls = refreshCalls
+  const fresh = await request('/api/auth/me', freshCookie)
+  assert.equal(fresh.status, 200)
+  assert.equal(refreshCalls, previousCalls, 'valid access tokens do not rotate on every request')
+})
+
+test('rechecks permissions even when reusing a recent rotation result', async () => {
+  const cookie = await login()
+  assert.equal((await request('/api/auth/me', cookie)).status, 200)
+  allowCms = false
+  const response = await request('/api/auth/me', cookie)
+  assert.equal(response.status, 403)
+  assert.match(response.headers.get('set-cookie'), /Max-Age=0/)
+  allowCms = true
+})
+
+test('refreshes after the API rejects a previously valid access token', async () => {
+  const cookie = await login()
+  const rotated = await request('/api/auth/me', cookie)
+  assert.equal(rotated.status, 200)
+  accessTokens.clear()
+  const previousCalls = refreshCalls
+  const response = await request('/api/auth/me', cookieOf(rotated))
+  assert.equal(response.status, 200)
+  assert.equal(refreshCalls - previousCalls, 1)
+})
+
+for (const failure of [503, 'disconnect', 'timeout']) {
+  test(`preserves the session on refresh ${failure}, then allows retry`, async () => {
+    const cookie = await login()
+    refreshFailure = failure
+    const failed = await request('/api/cms/article-drafts', cookie, 'POST', { title: 'Edited' })
+    assert.equal(failed.status, failure === 503 ? 503 : 502)
+    assert.ok(!failed.headers.get('set-cookie')?.includes('Max-Age=0'), 'temporary errors must not delete the session')
+    refreshFailure = null
+    const retry = await request('/api/cms/article-drafts', cookie, 'POST', { title: 'Edited' })
+    assert.equal(retry.status, 201)
+  })
+}
+
+for (const status of [401, 403]) {
+  test(`clears the session on definitive refresh rejection ${status}`, async () => {
+    const cookie = await login()
+    refreshFailure = status
+    const failed = await request('/api/auth/me', cookie)
+    assert.equal(failed.status, status)
+    assert.match(failed.headers.get('set-cookie'), /Max-Age=0/)
+    refreshFailure = null
+  })
+}
+
+test('clears the session when CMS permission is removed', async () => {
+  const cookie = await login()
+  allowCms = false
+  const response = await request('/api/auth/me', cookie)
+  assert.equal(response.status, 403)
+  assert.match(response.headers.get('set-cookie'), /Max-Age=0/)
+  allowCms = true
+})
+
+test('keeps the encrypted session across CMS process replacement with the same secret', async () => {
+  const cookie = await login()
+  await stopCms()
+  await startCms()
+  const response = await request('/api/auth/me', cookie)
+  assert.equal(response.status, 200)
+})
+
+test('logout revokes the refresh token and removes the cookie', async () => {
+  const cookie = await login()
+  const response = await request('/api/auth/logout', cookie, 'POST')
+  assert.equal(response.status, 204)
+  assert.match(response.headers.get('set-cookie'), /Max-Age=0/)
+  const replay = await request('/api/auth/me', cookie)
+  assert.equal(replay.status, 401)
+})

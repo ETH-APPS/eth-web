@@ -12,6 +12,7 @@ import {
   validationException,
 } from '../http/validation-exception.js';
 import { ArticleService, articleRevisionConflict } from './article.service.js';
+import { lockArticleMediaReferences } from './article-media-reference-lock.js';
 import {
   draftPayloadObject,
   toDraftResponse,
@@ -63,8 +64,11 @@ export class ArticleDraftService {
 
   async createDraft(authorId: string, input: SaveArticleDraftDto) {
     const payload = toDraftPayload(input);
-    const draft = await this.prisma.articleDraft.create({
-      data: { authorId, title: draftTitleOf(payload), payload },
+    const draft = await this.prisma.$transaction(async (db) => {
+      await lockArticleMediaReferences(db, 'write-reference');
+      return db.articleDraft.create({
+        data: { authorId, title: draftTitleOf(payload), payload },
+      });
     });
     return toDraftResponse(draft);
   }
@@ -150,13 +154,16 @@ export class ArticleDraftService {
   ) {
     const payload = toDraftPayload(input);
     try {
-      const draft = await this.prisma.articleDraft.update({
-        where: { id: draftId, authorId, version: input.version },
-        data: {
-          title: draftTitleOf(payload),
-          payload,
-          version: { increment: 1 },
-        },
+      const draft = await this.prisma.$transaction(async (db) => {
+        await lockArticleMediaReferences(db, 'write-reference');
+        return db.articleDraft.update({
+          where: { id: draftId, authorId, version: input.version },
+          data: {
+            title: draftTitleOf(payload),
+            payload,
+            version: { increment: 1 },
+          },
+        });
       });
       return toDraftResponse(draft);
     } catch (error) {
@@ -184,39 +191,42 @@ export class ArticleDraftService {
    * revisinya sudah ada, draft itu yang dikembalikan.
    */
   async createDraftFromArticle(authorId: string, articleId: string) {
-    const article = await this.prisma.article.findFirst({
-      where: { id: articleId, authorId },
-      include: { tags: { select: { tagId: true } }, draft: true },
-    });
-    if (!article) throw new NotFoundException('Article not found');
-    if (article.draft) return toDraftResponse(article.draft);
-
-    const payload: Prisma.InputJsonObject = {
-      title: article.title,
-      slug: article.slug,
-      metaDescription: article.metaDescription,
-      seoTitle: article.seoTitle,
-      seoDescription: article.seoDescription,
-      seoKeywords: article.seoKeywords,
-      coverMediaId: article.coverMediaId,
-      coverImageAlt: article.coverImageAlt,
-      bodyHtml: article.bodyHtml,
-      keyPoints: article.keyPoints,
-      categoryId: article.categoryId,
-      tagIds: article.tags.map((assignment) => assignment.tagId),
-      bannerId: article.bannerId,
-    };
     try {
-      const draft = await this.prisma.articleDraft.create({
-        data: {
-          authorId,
-          articleId,
-          baseArticleRevision: article.revision,
+      return await this.prisma.$transaction(async (db) => {
+        await lockArticleMediaReferences(db, 'write-reference');
+        const article = await db.article.findFirst({
+          where: { id: articleId, authorId },
+          include: { tags: { select: { tagId: true } }, draft: true },
+        });
+        if (!article) throw new NotFoundException('Article not found');
+        if (article.draft) return toDraftResponse(article.draft);
+
+        const payload: Prisma.InputJsonObject = {
           title: article.title,
-          payload,
-        },
+          slug: article.slug,
+          metaDescription: article.metaDescription,
+          seoTitle: article.seoTitle,
+          seoDescription: article.seoDescription,
+          seoKeywords: article.seoKeywords,
+          coverMediaId: article.coverMediaId,
+          coverImageAlt: article.coverImageAlt,
+          bodyHtml: article.bodyHtml,
+          keyPoints: article.keyPoints,
+          categoryId: article.categoryId,
+          tagIds: article.tags.map((assignment) => assignment.tagId),
+          bannerId: article.bannerId,
+        };
+        const draft = await db.articleDraft.create({
+          data: {
+            authorId,
+            articleId,
+            baseArticleRevision: article.revision,
+            title: article.title,
+            payload,
+          },
+        });
+        return toDraftResponse(draft);
       });
-      return toDraftResponse(draft);
     } catch (error) {
       // Dua request bersamaan: yang kalah balapan mengembalikan draft pemenang.
       if (
@@ -253,6 +263,7 @@ export class ArticleDraftService {
     const input = await this.validateDraftPayload(draft.payload);
 
     return this.prisma.$transaction(async (transaction) => {
+      await lockArticleMediaReferences(transaction, 'write-reference');
       const removed = await transaction.articleDraft.deleteMany({
         where: { id: draftId, authorId, version },
       });

@@ -90,6 +90,8 @@ model MediaAsset {
   kind        MediaKind
   objectKey   String          @unique
   publicUrl   String
+  displayName String?         @db.VarChar(120)
+  archivedAt  DateTime?       @db.Timestamptz(6)
   mimeType    String
   sizeBytes   Int
   width       Int

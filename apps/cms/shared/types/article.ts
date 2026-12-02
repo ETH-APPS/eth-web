@@ -14,6 +14,25 @@ export interface ArticleMedia {
   height: number
 }
 
+export type ArticleAssetKind = 'ARTICLE_COVER' | 'ARTICLE_BODY'
+export type CmsMediaKind = ArticleAssetKind | 'BANNER_ILLUSTRATION'
+
+export interface CmsMediaItem extends ArticleMedia {
+  kind: CmsMediaKind
+  createdAt: string
+  displayName: string | null
+  archivedAt: string | null
+}
+
+export type MediaGalleryStatus = 'ACTIVE' | 'ARCHIVED'
+
+export type UpdateArticleMedia = { displayName: string } | { archived: boolean }
+
+export interface CmsMediaList {
+  items: CmsMediaItem[]
+  pagination: ArticleList['pagination']
+}
+
 export interface ArticleBanner {
   id: string
   title: string
