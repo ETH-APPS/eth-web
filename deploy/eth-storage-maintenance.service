@@ -1,0 +1,11 @@
+[Unit]
+Description=Review ETH release retention and filesystem capacity
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/maintain-eth-storage
+TimeoutStartSec=15min
+UMask=0027
