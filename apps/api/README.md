@@ -209,6 +209,63 @@ artikel mereferensikan `bannerId`. Secret Spaces tidak boleh dicatat di log atau
 repository. Tes API mengganti storage dengan fake sehingga tidak menghubungi
 bucket sebenarnya.
 
+### Manajemen artikel dan draft
+
+Seluruh endpoint berikut memerlukan `CMS_ACCESS`. Artikel serta draft dibatasi
+pada penulis yang login; kategori, tag, dan banner tetap reusable bersama.
+
+| Method | Path | Fungsi |
+| --- | --- | --- |
+| GET | `/cms/articles` | Kartu artikel terbit + draft milik sendiri, pagination dan statistik |
+| PUT, DELETE | `/cms/articles/:id` | Ganti isi atau hapus artikel sendiri |
+| POST, GET | `/cms/article-drafts` | Simpan draft baru atau baca ringkasan draft sendiri |
+| GET, PUT, DELETE | `/cms/article-drafts/:id` | Buka, replace dengan `version`, atau hapus draft sendiri |
+| POST | `/cms/article-drafts/:id/publish` | Validasi lalu publish dengan `version` |
+| POST | `/cms/articles/:id/draft` | Ambil/buat satu draft revisi tanpa mengubah artikel live |
+
+`GET /cms/articles` menerima query `page`, `limit`, `q`, `category`, `tag`, dan
+`author` dengan batas yang sama seperti daftar publik. Filter slug digabung AND;
+`q` mencari judul atau nama tag tanpa membedakan kapital dan memperlakukan `%`,
+`_`, serta backslash sebagai teks biasa. Akses tetap dibatasi ke penulis login,
+sehingga slug penulis lain menghasilkan daftar kosong. Artikel masa depan tidak
+ditandai sebagai terbit. Urutan `updatedAt DESC, id DESC, status DESC`; pagination
+nomor halaman tetap dapat bergeser bila data berubah di antara request.
+
+Respons membawa `items`, `pagination`, dan `stats`. Kartu draft memakai
+`status: DRAFT` dengan cover/kategori/banner nullable; kartu artikel memakai
+`status: PUBLISHED`. Keduanya tidak membawa HTML atau payload draft. Statistik
+`draft`, `published`, dan hitungan per kategori mengikuti filter yang sama dengan
+items, mencakup seluruh hasil sebelum pagination. Kategori kosong tetap mempunyai
+hitungan nol. Semua data dibaca dalam satu snapshot `RepeatableRead`. Database
+menggabungkan kedua sumber sebelum pagination; aplikasi hanya memuat kartu serta
+referensi pada halaman yang diminta. OpenAPI mendokumentasikan kedua bentuk kartu.
+
+Semua field draft boleh belum lengkap. `PUT` mengganti seluruh payload dan
+menaikkan `version`; versi simpan/publish yang basi mendapat 409
+`ARTICLE_DRAFT_VERSION_CONFLICT`. HTML draft belum disanitasi: referensi media
+rusak tidak menghalangi membuka draft untuk diperbaiki, tetapi publish mengembalikan
+400 `VALIDATION_ERROR` pada `bodyHtml`. Banner reusable dari penulis lain tetap
+tersedia saat membuka draft.
+
+Publikasi membuat/mengubah artikel dan menghapus draft secara atomik. Draft revisi
+mencatat revisi artikel asal. Bila artikel live telah berubah, publish ditolak 409
+`ARTICLE_REVISION_CONFLICT` dan draft tetap tersimpan. Buka artikel terbaru lalu
+buat draft revisi baru; jangan mengulang publish draft basi. Slug artikel terbit
+tetap: perubahan slug melalui PUT atau publish revisi ditolak 409
+`ARTICLE_SLUG_IMMUTABLE` agar URL lama tetap berlaku.
+
+Migration `20261202090000_article_revision_guard` menambahkan `Article.revision`
+dan `ArticleDraft.baseArticleRevision`. Terapkan migration sebelum menjalankan
+kode baru. Draft revisi lama tanpa catatan revisi asal tetap dapat dibaca/disalin,
+tetapi publish ditolak sampai draft dibuat ulang dari artikel terbaru. Migration
+sengaja tidak menebak revisi asal dan tidak menghapus isi draft. Draft artikel baru
+(tanpa `articleId`) tetap dapat dipublish setelah validasi lengkap.
+
+HTML dibatasi 500.000 karakter, sedangkan total body JSON dibatasi 4 MiB untuk
+mengakomodasi UTF-8 dan JSON escaping. Field artikel/banner wajib tidak boleh
+kosong setelah trim. Upload harus lolos pemeriksaan format, dimensi, dan decode
+piksel gambar utuh sebelum objek dikirim ke Spaces; gambar terpotong ditolak.
+
 ### Google Sign-In untuk mobile
 
 Isi `GOOGLE_WEB_CLIENT_ID` dari OAuth Client bertipe **Web application** di

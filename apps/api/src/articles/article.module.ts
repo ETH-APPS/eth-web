@@ -4,11 +4,21 @@ import { DatabaseModule } from '../database/database.module.js';
 import { ArticleController } from './article.controller.js';
 import { ArticleMediaService } from './article-media.service.js';
 import { ArticleObjectStorage } from './article-object-storage.js';
+import { ArticleDraftService } from './article-draft.service.js';
+import { ArticleCmsService } from './article-cms.service.js';
+import { ArticleBodyService } from './article-body.service.js';
 import { ArticleService } from './article.service.js';
 
 @Module({
   imports: [AuthModule, DatabaseModule],
   controllers: [ArticleController],
-  providers: [ArticleService, ArticleMediaService, ArticleObjectStorage],
+  providers: [
+    ArticleService,
+    ArticleDraftService,
+    ArticleCmsService,
+    ArticleBodyService,
+    ArticleMediaService,
+    ArticleObjectStorage,
+  ],
 })
 export class ArticleModule {}
