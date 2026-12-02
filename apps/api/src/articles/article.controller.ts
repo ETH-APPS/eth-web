@@ -50,6 +50,15 @@ import {
   MediaAssetResponseDto,
   TaxonomyResponseDto,
 } from './dto/article-response.dto.js';
+import {
+  ArticleDraftResponseDto,
+  ArticleDraftSummaryResponseDto,
+} from './dto/article-draft-response.dto.js';
+import { PublishArticleDraftDto } from './dto/publish-article-draft.dto.js';
+import {
+  SaveArticleDraftDto,
+  UpdateArticleDraftDto,
+} from './dto/save-article-draft.dto.js';
 
 const uploadOptions = { limits: { fileSize: 5 * 1024 * 1024, files: 1 } };
 
@@ -355,6 +364,14 @@ export class ArticleController {
     return this.articles.updateArticle(user.id, id, input);
   }
 
+  @Get('cms/articles')
+  @CmsAccess()
+  @ApiTags('Articles')
+  @ApiOperation({ summary: 'List published articles and drafts for the CMS with statistics' })
+  listCmsArticles(@CurrentUser() user: AuthUser, @Query() query: ArticleQueryDto) {
+    return this.articles.listCmsArticles(user.id, query);
+  }
+
   @Delete('cms/articles/:id')
   @CmsAccess()
   @ApiTags('Articles')
@@ -369,5 +386,115 @@ export class ArticleController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.articles.deleteArticle(user.id, id);
+  }
+
+  @Post('cms/article-drafts')
+  @CmsAccess()
+  @ApiTags('Article drafts')
+  @ApiOperation({
+    summary:
+      'Create a new article draft. Every field is optional; nothing is written to the published articles table',
+  })
+  @ApiDataResponse(201, ArticleDraftResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  createDraft(
+    @CurrentUser() user: AuthUser,
+    @Body() input: SaveArticleDraftDto,
+  ) {
+    return this.articles.createDraft(user.id, input);
+  }
+
+  @Get('cms/article-drafts')
+  @CmsAccess()
+  @ApiTags('Article drafts')
+  @ApiOperation({
+    summary: 'List your drafts, most recently edited first (without payload)',
+  })
+  @ApiDataResponse(200, ArticleDraftSummaryResponseDto, true)
+  listDrafts(@CurrentUser() user: AuthUser) {
+    return this.articles.listDrafts(user.id);
+  }
+
+  @Get('cms/article-drafts/:id')
+  @CmsAccess()
+  @ApiTags('Article drafts')
+  @ApiOperation({ summary: 'Open one of your drafts with its full payload' })
+  @ApiDataResponse(200, ArticleDraftResponseDto)
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  getDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.articles.getDraft(user.id, id);
+  }
+
+  @Put('cms/article-drafts/:id')
+  @CmsAccess()
+  @ApiTags('Article drafts')
+  @ApiOperation({
+    summary:
+      'Save a draft (full replace, also used for autosave). Send the last known version; a stale version returns 409',
+  })
+  @ApiDataResponse(200, ArticleDraftResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  updateDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: UpdateArticleDraftDto,
+  ) {
+    return this.articles.updateDraft(user.id, id, input);
+  }
+
+  @Delete('cms/article-drafts/:id')
+  @CmsAccess()
+  @ApiTags('Article drafts')
+  @ApiOperation({ summary: 'Delete a draft; uploaded media files are kept' })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.articles.deleteDraft(user.id, id);
+  }
+
+  @Post('cms/article-drafts/:id/publish')
+  @CmsAccess()
+  @ApiTags('Article drafts')
+  @ApiOperation({
+    summary:
+      'Validate the draft with the same rules as create, publish it (create the article, or update the original for a revision draft) and delete the draft in one transaction',
+  })
+  @ApiDataResponse(200, CreatedArticleResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @HttpCode(HttpStatus.OK)
+  publishDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: PublishArticleDraftDto,
+  ) {
+    return this.articles.publishDraft(user.id, id, input.version);
+  }
+
+  @Post('cms/articles/:id/draft')
+  @CmsAccess()
+  @ApiTags('Article drafts')
+  @ApiOperation({
+    summary:
+      'Start a revision draft from a published article you authored. Returns the existing revision draft if there already is one. The live article is untouched until the draft is published',
+  })
+  @ApiDataResponse(200, ArticleDraftResponseDto)
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @HttpCode(HttpStatus.OK)
+  createDraftFromArticle(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.articles.createDraftFromArticle(user.id, id);
   }
 }

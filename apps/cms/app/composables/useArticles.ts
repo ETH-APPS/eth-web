@@ -1,15 +1,14 @@
 import { keepPreviousData, useQuery } from '@tanstack/vue-query'
-import { listArticles, listTaxonomy } from '~/services/api/articles'
+import { listCmsArticles, listTaxonomy } from '~/services/api/articles'
 
 export function useArticles() {
   const { $api } = useNuxtApp()
   const page = ref(1)
   const search = ref('')
   const category = ref('')
-
   const articlesQuery = useQuery({
-    queryKey: computed(() => ['articles', 'list', page.value, search.value, category.value]),
-    queryFn: () => listArticles($api, {
+    queryKey: computed(() => ['articles', 'cms-list', page.value, search.value, category.value]),
+    queryFn: () => listCmsArticles($api, {
       page: page.value,
       limit: 12,
       ...(search.value ? { q: search.value } : {}),
@@ -24,17 +23,23 @@ export function useArticles() {
     staleTime: 5 * 60 * 1000,
   })
 
+  const stats = computed(() => articlesQuery.data.value?.stats ?? { draft: 0, published: 0, categories: [] })
+
   function applyFilters(input: { search: string, category: string }) {
     page.value = 1
     search.value = input.search.trim()
     category.value = input.category
   }
 
+  const itemsPerPage = 12
+  const pageItems = computed(() => articlesQuery.data.value?.items ?? [])
+
   return {
-    articles: computed(() => articlesQuery.data.value?.items ?? []),
+    articles: pageItems,
+    stats,
     pagination: computed(() => articlesQuery.data.value?.pagination ?? {
       page: 1,
-      limit: 12,
+      limit: itemsPerPage,
       total: 0,
       totalPages: 0,
     }),
@@ -42,6 +47,7 @@ export function useArticles() {
     page,
     search,
     category,
+    drafts: computed(() => articlesQuery.data.value?.items.filter(item => item.status === 'DRAFT') ?? []),
     applyFilters,
     refresh: articlesQuery.refetch,
     isLoading: computed(() => articlesQuery.isPending.value),

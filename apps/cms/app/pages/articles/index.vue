@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { Pencil, Trash2 } from 'lucide-vue-next'
+import { useQueryClient } from '@tanstack/vue-query'
+import { deleteArticleDraft } from '~/services/api/articles'
 
 definePageMeta({ layout: 'dashboard' })
 useHead({ title: 'Artikel | ETH Cargo CMS' })
@@ -8,6 +10,7 @@ useHead({ title: 'Artikel | ETH Cargo CMS' })
 const {
   articles,
   pagination,
+  stats,
   categories,
   page,
   search,
@@ -19,6 +22,8 @@ const {
   error,
 } = useArticles()
 const { remove, isDeleting } = useCreateArticle()
+const queryClient = useQueryClient()
+const { $api } = useNuxtApp()
 
 type ArticleItem = (typeof articles.value)[number]
 
@@ -78,8 +83,9 @@ async function confirmDelete() {
   deleteError.value = ''
 
   try {
-    await remove(target.id)
-    listMessage.value = `Artikel “${target.title}” berhasil dihapus.`
+    if (target.status === 'DRAFT') await deleteArticleDraft($api, target.id)
+    else await remove(target.id)
+    listMessage.value = `Artikel “${target.title || 'Tanpa judul'}” berhasil dihapus.`
   }
   catch (err) {
     const status = axios.isAxiosError(err) ? err.response?.status : undefined
@@ -91,7 +97,7 @@ async function confirmDelete() {
   }
 
   closeDeleteDialog()
-  await refresh()
+  await queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
   if (!articles.value.length && page.value > 1)
     page.value--
 }
@@ -115,14 +121,18 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
 
     <p v-if="listMessage" role="status" class="rounded-lg border border-border-200 bg-bg-100 px-4 py-3 text-[12px] text-green-800">{{ listMessage }}</p>
 
-    <section class="grid grid-cols-1 overflow-hidden rounded-xl border border-border-200 bg-bg-0 sm:grid-cols-2" aria-label="Ringkasan artikel">
+  <section class="grid grid-cols-1 overflow-hidden rounded-xl border border-border-200 bg-bg-0 sm:grid-cols-2 lg:grid-cols-3" aria-label="Ringkasan artikel">
       <div class="border-b border-border-200 px-5 py-4 sm:border-r sm:border-b-0 sm:px-6">
-        <p class="text-[11px] text-text-tertiary">Total artikel terbit</p>
-        <p class="mt-1 text-[24px] font-semibold leading-none text-text-secondary">{{ pagination.total }}</p>
+        <p class="text-[11px] text-text-tertiary">Artikel terbit</p>
+        <p class="mt-1 text-[24px] font-semibold leading-none text-text-secondary">{{ stats.published }}</p>
+      </div>
+      <div class="border-b border-border-200 px-5 py-4 sm:border-r sm:border-b-0 sm:px-6">
+        <p class="text-[11px] text-text-tertiary">Draft</p>
+        <p class="mt-1 text-[24px] font-semibold leading-none text-primary-500">{{ stats.draft }}</p>
       </div>
       <div class="px-5 py-4 sm:px-6">
         <p class="text-[11px] text-text-tertiary">Kategori tersedia</p>
-        <p class="mt-1 text-[24px] font-semibold leading-none text-primary-500">{{ categories.length }}</p>
+        <p class="mt-1 text-[24px] font-semibold leading-none text-primary-500">{{ stats.categories.length }}</p>
       </div>
     </section>
 
@@ -175,20 +185,22 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
         <ul class="divide-y divide-border-200 xl:hidden">
           <li v-for="article in articles" :key="article.id" class="p-5 sm:p-6">
             <div class="flex min-w-0 gap-3">
-              <img :src="article.cover.url" :alt="article.coverImageAlt" width="88" height="56" class="h-14 w-[88px] shrink-0 rounded-lg object-cover">
+              <img v-if="article.cover" :src="article.cover.url" :alt="article.coverImageAlt" width="88" height="56" class="h-14 w-[88px] shrink-0 rounded-lg object-cover">
+              <div v-else class="flex h-14 w-[88px] shrink-0 items-center justify-center rounded-lg bg-bg-100 text-[10px] text-text-disable">Draft</div>
               <div class="min-w-0">
-                <h3 class="text-[13px] font-semibold leading-5 text-text-secondary">{{ article.title }}</h3>
-                <p class="mt-1 truncate text-[11px] text-text-disable">/artikel/{{ article.slug }}</p>
+                <h3 class="text-[13px] font-semibold leading-5 text-text-secondary">{{ article.title || 'Tanpa judul' }}</h3>
+                <p v-if="article.status === 'PUBLISHED'" class="mt-1 truncate text-[11px] text-text-disable">/artikel/{{ article.slug }}</p>
+                <span v-if="article.status === 'DRAFT' && article.articleId" class="mt-1 inline-block rounded-full bg-primary-50 px-2 py-1 text-[10px] text-primary-600">Revisi</span>
               </div>
             </div>
             <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-[11px]">
-              <div><dt class="text-text-disable">Kategori</dt><dd class="mt-1 font-medium text-text-secondary">{{ article.category.name }}</dd></div>
+              <div><dt class="text-text-disable">Kategori</dt><dd class="mt-1 font-medium text-text-secondary">{{ article.category?.name || '—' }}</dd></div>
+              <div><dt class="text-text-disable">Status</dt><dd class="mt-1"><span :class="article.status === 'PUBLISHED' ? 'rounded-full bg-[#edf8f2] px-2.5 py-1 font-medium text-[#25864d]' : 'rounded-full bg-primary-50 px-2.5 py-1 font-medium text-primary-600'">{{ article.status === 'PUBLISHED' ? 'Terbit' : 'Draft' }}</span></dd></div>
               <div><dt class="text-text-disable">Penulis</dt><dd class="mt-1 font-medium text-text-secondary" :title="article.author.name">{{ firstName(article.author.name) }}</dd></div>
               <div><dt class="text-text-disable">Diperbarui</dt><dd class="mt-1 text-text-tertiary">{{ formatDate(article.updatedAt) }}</dd></div>
-              <div><dt class="text-text-disable">Status</dt><dd class="mt-1"><span class="rounded-full bg-[#edf8f2] px-2.5 py-1 font-medium text-[#25864d]">Terbit</span></dd></div>
             </dl>
             <div class="mt-3 flex justify-end gap-1">
-              <NuxtLink :to="`/articles/${article.slug}/edit`" :aria-label="`Ubah artikel ${article.title}`" title="Ubah" :class="[actionClass, 'size-11']">
+                <NuxtLink :to="article.status === 'PUBLISHED' ? `/articles/${article.slug}/edit` : `/articles/${article.id}/edit?draft=1`" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-11']">
                 <Pencil :size="16" aria-hidden="true" />
               </NuxtLink>
               <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-11']" @click="askDelete(article)">
@@ -214,20 +226,20 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
               <tr v-for="article in articles" :key="article.id">
                 <td class="px-6 py-3">
                   <div class="flex min-w-0 items-center gap-3">
-                    <img :src="article.cover.url" :alt="article.coverImageAlt" width="88" height="56" class="h-14 w-[88px] shrink-0 rounded-lg object-cover">
+                    <img v-if="article.cover" :src="article.cover.url" :alt="article.coverImageAlt" width="88" height="56" class="h-14 w-[88px] shrink-0 rounded-lg object-cover">
                     <div class="min-w-0">
-                      <p class="line-clamp-2 text-[12px] font-semibold leading-5 text-text-secondary">{{ article.title }}</p>
-                      <p class="mt-0.5 truncate text-[10px] text-text-disable">/artikel/{{ article.slug }}</p>
+                      <p class="line-clamp-2 text-[12px] font-semibold leading-5 text-text-secondary">{{ article.title || 'Tanpa judul' }}</p>
+                      <p v-if="article.slug" class="mt-0.5 truncate text-[10px] text-text-disable">/artikel/{{ article.slug }}</p>
                     </div>
                   </div>
                 </td>
-                <td class="px-5 py-3 text-center"><span class="inline-block rounded-full bg-primary-50 px-3 py-1.5 text-[11px] font-medium leading-tight text-primary-500">{{ article.category.name }}</span></td>
-                <td class="px-5 py-3 text-[11px] text-text-tertiary" :title="article.author.name">{{ firstName(article.author.name) }}</td>
+                <td class="px-5 py-3 text-center"><span v-if="article.category" class="inline-block rounded-full bg-primary-50 px-3 py-1.5 text-[11px] font-medium leading-tight text-primary-500">{{ article.category.name }}</span><span v-else>—</span></td>
+                <td class="px-5 py-3 text-[11px] text-text-tertiary">{{ firstName(article.author.name) }}</td>
                 <td class="whitespace-nowrap px-5 py-3 text-[11px] text-text-tertiary">{{ formatDate(article.updatedAt) }}</td>
-                <td class="px-6 py-3"><span class="rounded-full bg-[#edf8f2] px-2.5 py-1 text-[10px] font-medium text-[#25864d]">Terbit</span></td>
+                <td class="px-6 py-3"><span :class="article.status === 'PUBLISHED' ? 'rounded-full bg-[#edf8f2] px-2.5 py-1 text-[10px] font-medium text-[#25864d]' : 'rounded-full bg-primary-50 px-2.5 py-1 text-[10px] font-medium text-primary-600'">{{ article.status === 'PUBLISHED' ? 'Terbit' : 'Draft' }}</span></td>
                 <td class="py-2 pr-6 pl-2">
                   <div class="flex items-center justify-end gap-0.5">
-                    <NuxtLink :to="`/articles/${article.slug}/edit`" :aria-label="`Ubah artikel ${article.title}`" title="Ubah" :class="[actionClass, 'size-9']">
+                    <NuxtLink :to="article.status === 'PUBLISHED' ? `/articles/${article.slug}/edit` : `/articles/${article.id}/edit?draft=1`" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-9']">
                       <Pencil :size="16" aria-hidden="true" />
                     </NuxtLink>
                     <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-9']" @click="askDelete(article)">
@@ -245,7 +257,7 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
           <div class="flex items-center gap-2">
             <button type="button" :disabled="page <= 1 || isFetching" class="min-h-10 rounded-lg border border-border-200 px-3 font-semibold text-text-secondary hover:border-primary-500 disabled:cursor-not-allowed disabled:opacity-40" @click="page--">Sebelum</button>
             <span class="min-w-16 text-center">{{ pagination.page }} / {{ Math.max(pagination.totalPages, 1) }}</span>
-            <button type="button" :disabled="page >= pagination.totalPages || isFetching" class="min-h-10 rounded-lg border border-border-200 px-3 font-semibold text-text-secondary hover:border-primary-500 disabled:cursor-not-allowed disabled:opacity-40" @click="page++">Berikutnya</button>
+        <button type="button" :disabled="page >= pagination.totalPages || isFetching" class="min-h-10 rounded-lg border border-border-200 px-3 font-semibold text-text-secondary hover:border-primary-500 disabled:cursor-not-allowed disabled:opacity-40" @click="page++">Berikutnya</button>
           </div>
         </footer>
       </template>

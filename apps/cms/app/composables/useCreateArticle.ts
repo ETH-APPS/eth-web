@@ -5,6 +5,7 @@ import {
   deleteArticle,
   getArticle,
   updateArticle,
+  publishArticleDraft,
   uploadArticleAsset,
   type ArticleAssetKind,
 } from '~/services/api/articles'
@@ -43,6 +44,12 @@ export function useCreateArticle() {
   const fieldErrors = ref<Record<string, string[]>>({})
   const verificationWarning = ref('')
   const uploadedAssets = new WeakMap<File, ArticleMedia>()
+  async function publishDraft(id: string, version: number) {
+    mutation.reset()
+    fieldErrors.value = {}
+    try { return await publishArticleDraft($api, id, version) }
+    catch (error) { fieldErrors.value = errorDetail(error)?.fields ?? {}; throw error }
+  }
 
   async function uploadAsset(file: File, kind: ArticleAssetKind) {
     const existing = uploadedAssets.get(file)
@@ -174,6 +181,7 @@ export function useCreateArticle() {
 
   return {
     publish,
+    publishDraft,
     remove,
     isPublishing: computed(() => mutation.isPending.value),
     isDeleting: computed(() => deleteMutation.isPending.value),
@@ -181,7 +189,7 @@ export function useCreateArticle() {
     publishResult: computed(() => mutation.data.value),
     publishError: computed(() => mutation.error.value),
     publishErrorMessage: computed(() => mutation.error.value ? errorMessage(mutation.error.value) : ''),
-    fieldErrors: readonly(fieldErrors),
+    fieldErrors,
     verificationWarning: readonly(verificationWarning),
     stage: readonly(stage),
   }
