@@ -59,6 +59,7 @@ model User {
   mediaAssets      MediaAsset[]          @relation("MediaUploader")
   articleBanners   ArticleBanner[]       @relation("BannerCreator")
   articles         Article[]             @relation("ArticleAuthor")
+  articleDrafts    ArticleDraft[]        @relation("DraftAuthor")
   createdAt       DateTime             @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime             @updatedAt @db.Timestamptz(6)
 }
@@ -161,6 +162,7 @@ model Article {
   authorId         String                 @db.Uuid
   author           User                   @relation("ArticleAuthor", fields: [authorId], references: [id])
   tags             ArticleTagAssignment[]
+  draft            ArticleDraft?
   publishedAt      DateTime               @default(now()) @db.Timestamptz(6)
   createdAt        DateTime               @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime               @updatedAt @db.Timestamptz(6)
@@ -178,6 +180,22 @@ model ArticleTagAssignment {
 
   @@id([articleId, tagId])
   @@index([tagId])
+}
+
+model ArticleDraft {
+  id        String   @id @default(uuid()) @db.Uuid
+  authorId  String   @db.Uuid
+  author    User     @relation("DraftAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  articleId String?  @unique @db.Uuid
+  article   Article? @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  title     String?
+  payload   Json
+  // Optimistic locking: naik 1 setiap simpan.
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  @@index([authorId, updatedAt])
 }
 
 model CargoRequest {

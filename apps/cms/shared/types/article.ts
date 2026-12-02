@@ -99,3 +99,35 @@ export interface CreateArticlePayload {
   tagIds: string[]
   bannerId?: string
 }
+
+export interface SaveArticleDraftPayload {
+  title: string | null
+  slug: string | null
+  metaDescription: string | null
+  seoTitle: string | null
+  seoDescription: string | null
+  seoKeywords: string[] | null
+  coverMediaId: string | null
+  coverImageAlt: string | null
+  bodyHtml: string | null
+  keyPoints: string[] | null
+  categoryId: string | null
+  tagIds: string[] | null
+  bannerId: string | null
+}
+
+export interface ArticleDraft {
+  id: string
+  articleId: string | null
+  title: string | null
+  payload?: (Partial<SaveArticleDraftPayload> & {
+    cover?: ArticleMedia | null
+    category?: ArticleTaxonomy | null
+    tags?: ArticleTaxonomy[]
+    banner?: ArticleBanner | null
+    author?: ArticleCardAuthor
+  }) | null
+  version: number
+  createdAt: string
+  updatedAt: string
+}
