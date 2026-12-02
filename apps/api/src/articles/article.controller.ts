@@ -40,7 +40,10 @@ import {
   ArticleHomepageQueryDto,
   ArticleQueryDto,
 } from './dto/article-query.dto.js';
-import { CreateArticleDto } from './dto/create-article.dto.js';
+import {
+  CreateArticleDto,
+  PublishNewArticleDto,
+} from './dto/create-article.dto.js';
 import { CreateBannerDto } from './dto/create-banner.dto.js';
 import { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
 import { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
@@ -341,15 +344,15 @@ export class ArticleController {
   @Post('cms/articles')
   @CmsAccess()
   @ApiTags('Articles')
-  @ApiOperation({ summary: 'Create and immediately publish an article' })
+  @ApiOperation({ summary: 'Create and publish now or schedule a new article' })
   @ApiDataResponse(201, CreatedArticleResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
   @ApiConflictResponse({ type: ApiErrorResponseDto })
   createArticle(
     @CurrentUser() user: AuthUser,
-    @Body() input: CreateArticleDto,
+    @Body() input: PublishNewArticleDto,
   ) {
-    return this.articles.createArticle(user.id, input);
+    return this.articles.createArticle(user.id, input, input.scheduledAt);
   }
 
   @Put('cms/articles/:id')
@@ -375,7 +378,7 @@ export class ArticleController {
   @CmsAccess()
   @ApiTags('Articles')
   @ApiOperation({
-    summary: 'List your published articles and drafts',
+    summary: 'List your published articles, scheduled articles and drafts',
     description:
       'Search title or tag name literally, ignoring case. Category, tag and author slug filters combine with AND. Ordered by updatedAt DESC, id DESC, status DESC. Statistics use the same filters as items; all reads use one database snapshot.',
   })
@@ -482,7 +485,7 @@ export class ArticleController {
   @ApiTags('Article drafts')
   @ApiOperation({
     summary:
-      'Validate the draft with the same rules as create, publish it (create the article, or update the original for a revision draft) and delete the draft in one transaction',
+      'Publish or schedule a new article, or publish a revision immediately. Validate and remove the draft atomically with the article write.',
   })
   @ApiDataResponse(200, CreatedArticleResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -494,7 +497,7 @@ export class ArticleController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() input: PublishArticleDraftDto,
   ) {
-    return this.drafts.publishDraft(user.id, id, input.version);
+    return this.drafts.publishDraft(user.id, id, input);
   }
 
   @Post('cms/articles/:id/draft')

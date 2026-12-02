@@ -1,10 +1,40 @@
 # Lifecycle storage VM
 
-Implementasi tahap pertama tersedia di `dev`. **Belum dipasang atau diaktifkan
-di VM.** Tahap ini mengatur retensi image/source rilis; build berdasarkan aplikasi
+Tahap pertama mengatur retensi image dan source rilis. Build berdasarkan aplikasi
 yang berubah memerlukan pembaruan catatan rilis tersendiri dan belum dikerjakan.
 
-## Kenapa perlu?
+## Status VM — 2 Desember 2026
+
+Tool dipasang dari commit `63cf98908414bd6840d7cc6c2d0be2d79336ae84`, yang
+sudah masuk `staging` dari `dev`. Promosi patch ke `main` belum disetujui.
+Pemasangan awal memakai `enabled=false`; operator mengaktifkan policy setelah
+cleanup manual dan verifikasi pasca-cleanup. Pemasangan tidak perlu diulang.
+
+| Pemeriksaan operator | Hasil |
+| --- | --- |
+| Dry-run awal | 30 image `KEEP`; kandidat: 115 image, 102 worktree, 5 manifest. Tidak ada `WARNING`, `NOTICE`, atau `STOP`. |
+| Apply manual | Log mengonfirmasi 115 image dan 102 worktree dihapus. Lima manifest diproses untuk pengarsipan; apply selesai tanpa error atau peringatan. |
+| Kapasitas filesystem | Ruang kosong naik dari 22,68 GiB menjadi 65,09 GiB; setelah apply ada 5.861.989 inode bebas. Semua lokasi yang diperiksa berbagi filesystem, jadi angka per lokasi tidak dijumlahkan. |
+| Docker setelah apply | 30 image (14,96 GB), 11 container (10 aktif), 2 volume (keduanya aktif), dan build cache 2,501 GB. Angka `reclaimable` image 12,77 GB bukan target penghapusan. |
+| Container setelah apply | Web, CMS, API, PostgreSQL kedua environment dan Caddy `healthy`. Named Tunnel berjalan; Quick Tunnel lama tetap `Exited (0)`. |
+| Image migration | `cde2b5de1830` (production), `49deb3cd8792` (staging), serta `b4bd932646d9`, `fedd336e7e94`, dan `2f90740ae4ec` (rollback) masih tersedia. Label revision kelimanya cocok dengan tag. |
+| HTTPS publik | Operator mengonfirmasi endpoint health web dan CMS lulus di staging dan production. |
+| Dry-run ulang | 30 image `KEEP`; `images=0 worktrees=0 manifests=0`, tanpa `WARNING`, `NOTICE`, atau `STOP`. Ruang kosong 65,08 GiB dan 5.861.988 inode bebas. |
+
+Snapshot runtime dari `docker ps --all` pasca-cleanup:
+
+| Environment | Web | CMS | API |
+| --- | --- | --- | --- |
+| Production | `eth-web-web:2d0feffd1430` | `eth-cms-web:cde2b5de1830` | `eth-cms-api:cde2b5de1830` |
+| Staging | `eth-web-staging:49deb3cd8792` | `eth-cms-web:49deb3cd8792` | `eth-cms-api:49deb3cd8792` |
+
+Policy VM terverifikasi `enabled=true`, dengan `keep_previous=2`,
+`min_age_hours=24`, `min_free_gib=20`, dan `min_free_inodes=500000` tidak berubah.
+Timer terverifikasi `enabled` dan `active (waiting)` setelah edit, dengan trigger
+berikutnya **3 Desember 2026 pukul 03.15 WIB** (2 Desember pukul 20.15 UTC).
+Eksekusi otomatis pertama belum terverifikasi; cek log service setelah jadwal.
+
+## Snapshot awal sebelum pemasangan
 
 Pemeriksaan operator pada 2 Desember 2026 menunjukkan disk root 98 GB terpakai
 73 GB (79%), tersisa sekitar 21 GB. Docker melaporkan 136 image, tujuh image
@@ -80,6 +110,8 @@ Caddy, tunnel, dan secret tetap disimpan.
 
 ## Pemasangan pertama: satu langkah VM per giliran
 
+**Sudah selesai pada VM ini.** Simpan langkah berikut untuk provisioning VM baru.
+
 Operator memeriksa output setiap langkah sebelum melanjutkan. Tool memerlukan
 Python 3, Docker, Git, `runuser`, `visudo`, dan systemd pada Ubuntu VM. Tidak ada
 package Python tambahan. Source harus sudah di-commit/push dan exact SHA ditinjau
@@ -126,8 +158,9 @@ Runner hanya boleh memanggil entry point tanpa argumen; hanya operator root
 yang dapat mengubah policy atau menjalankan override `--apply`.
 
 Timer systemd memanggil entry point yang sama setiap hari pukul **03.15 WIB**,
-termasuk ketika tidak ada rilis. Kebijakan default tetap dry-run. Periksa hasil
-melalui `journalctl -u eth-storage-maintenance.service` dan
+termasuk ketika tidak ada rilis. Pemasangan baru default ke dry-run; policy aktif
+di VM ini sudah `enabled=true`. Periksa hasil eksekusi melalui
+`journalctl -u eth-storage-maintenance.service` dan jadwal melalui
 `systemctl status eth-storage-maintenance.timer` di VM.
 
 Tool memeriksa filesystem runner, Docker, repository, dan folder release.
@@ -160,4 +193,4 @@ Suite menguji Python asli dengan Docker terisolasi lewat fake command boundary,
 termasuk entry point, lock, kapasitas disk/inode rendah, proteksi aktif/promosi/
 rollback, manifest legacy, symlink, kegagalan inventaris/penghapusan, pengulangan,
 dan perubahan inventaris sebelum apply. Pemeriksaan worktree juga memakai Git
-nyata pada repository sementara. Hasil lokal belum membuktikan penerimaan VM.
+nyata pada repository sementara. Bukti VM dicatat terpisah di bagian status VM.

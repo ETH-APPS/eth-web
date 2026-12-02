@@ -1,7 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsInt, Min } from 'class-validator';
+import { ArticleScheduleDto } from './article-schedule.dto.js';
 
-export class PublishArticleDraftDto {
+export class PublishArticleDraftDto extends ArticleScheduleDto {
   @ApiProperty({
     minimum: 1,
     description:
