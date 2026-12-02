@@ -12,6 +12,14 @@ di `apps/cms`. Urutan rilis mengikuti [fase CMS](../cms/00-phases.md) dan
 dahulu melalui staging dan `main`; konsumsi API oleh website publik menyusul.
 Dokumen ini tetap menjadi sumber kontrak backend, bukan lokasi duplikasi rencana UI.
 
+## Jadwal terbit artikel baru
+
+`POST /cms/articles` dan publish draft artikel baru dapat menerima `scheduledAt`
+opsional. Jadwal memakai `Article.publishedAt`; tidak ada cron, queue, atau status
+persisten tambahan. Daftar CMS menampilkan `SCHEDULED` beserta waktu tayangnya,
+sedangkan aturan publik tetap `publishedAt <= waktu request`. Kontrak dan batas
+fitur ada di [README API](../../apps/api/README.md#jadwal-terbit-artikel-baru).
+
 ## Pembaruan manajemen artikel — 2 Desember 2026
 
 API kini menyediakan edit/hapus artikel, draft baru/revisi, serta daftar CMS
@@ -264,10 +272,10 @@ mengembalikan ketiga field SEO. Respons kartu daftar tetap ringkas dan tidak
 membawa field SEO tambahan. CMS form untuk field SEO ditambahkan pada fase
 frontend berikutnya.
 
-Model belum mempunyai draft/status. Artikel publik adalah record dengan
+Artikel publik adalah record dengan
 `publishedAt <= waktu request`; tanggal masa depan tidak keluar dari daftar atau
 detail. Slug yang tidak ada maupun belum terbit sama-sama menghasilkan 404
-`NOT_FOUND`. Ini filter pembacaan, bukan implementasi penjadwalan penerbitan.
+`NOT_FOUND`. Jadwal terbit artikel baru memanfaatkan filter pembacaan ini.
 
 Untuk sumber slug dinamis sitemap, baca `GET /articles?page=1&limit=100` sampai
 `pagination.totalPages`, lalu gunakan `slug`, `publishedAt`, dan `updatedAt` pada

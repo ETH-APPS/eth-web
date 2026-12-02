@@ -178,7 +178,7 @@ Endpoint CMS:
 | GET, POST | `/cms/tags` | Baca atau buat tag |
 | GET | `/cms/banners` | Baca banner reusable |
 | POST | `/cms/banners` | Buat banner sekaligus upload gambar |
-| POST | `/cms/articles` | Buat dan langsung terbitkan artikel |
+| POST | `/cms/articles` | Buat artikel; terbitkan sekarang atau jadwalkan |
 
 `POST /cms/articles` menerima `seoTitle` (maksimal 180 karakter),
 `seoDescription` (maksimal 320 karakter), dan `seoKeywords` (array maksimal
@@ -216,25 +216,26 @@ pada penulis yang login; kategori, tag, dan banner tetap reusable bersama.
 
 | Method | Path | Fungsi |
 | --- | --- | --- |
-| GET | `/cms/articles` | Kartu artikel terbit + draft milik sendiri, pagination dan statistik |
+| GET | `/cms/articles` | Kartu artikel terbit, terjadwal, dan draft milik sendiri, pagination dan statistik |
 | PUT, DELETE | `/cms/articles/:id` | Ganti isi atau hapus artikel sendiri |
 | POST, GET | `/cms/article-drafts` | Simpan draft baru atau baca ringkasan draft sendiri |
 | GET, PUT, DELETE | `/cms/article-drafts/:id` | Buka, replace dengan `version`, atau hapus draft sendiri |
-| POST | `/cms/article-drafts/:id/publish` | Validasi lalu publish dengan `version` |
+| POST | `/cms/article-drafts/:id/publish` | Validasi lalu publish dengan `version`; draft baru dapat dijadwalkan |
 | POST | `/cms/articles/:id/draft` | Ambil/buat satu draft revisi tanpa mengubah artikel live |
 
 `GET /cms/articles` menerima query `page`, `limit`, `q`, `category`, `tag`, dan
 `author` dengan batas yang sama seperti daftar publik. Filter slug digabung AND;
 `q` mencari judul atau nama tag tanpa membedakan kapital dan memperlakukan `%`,
 `_`, serta backslash sebagai teks biasa. Akses tetap dibatasi ke penulis login,
-sehingga slug penulis lain menghasilkan daftar kosong. Artikel masa depan tidak
-ditandai sebagai terbit. Urutan `updatedAt DESC, id DESC, status DESC`; pagination
+sehingga slug penulis lain menghasilkan daftar kosong. Urutan
+`updatedAt DESC, id DESC, status DESC`; pagination
 nomor halaman tetap dapat bergeser bila data berubah di antara request.
 
 Respons membawa `items`, `pagination`, dan `stats`. Kartu draft memakai
 `status: DRAFT` dengan cover/kategori/banner nullable; kartu artikel memakai
-`status: PUBLISHED`. Keduanya tidak membawa HTML atau payload draft. Statistik
-`draft`, `published`, dan hitungan per kategori mengikuti filter yang sama dengan
+`status: SCHEDULED` sebelum `publishedAt`, lalu `PUBLISHED` mulai waktu tersebut.
+Kartu tidak membawa HTML atau payload draft. Statistik `draft`, `published`,
+`scheduled`, dan hitungan per kategori mengikuti filter yang sama dengan
 items, mencakup seluruh hasil sebelum pagination. Kategori kosong tetap mempunyai
 hitungan nol. Semua data dibaca dalam satu snapshot `RepeatableRead`. Database
 menggabungkan kedua sumber sebelum pagination; aplikasi hanya memuat kartu serta
@@ -265,6 +266,20 @@ HTML dibatasi 500.000 karakter, sedangkan total body JSON dibatasi 4 MiB untuk
 mengakomodasi UTF-8 dan JSON escaping. Field artikel/banner wajib tidak boleh
 kosong setelah trim. Upload harus lolos pemeriksaan format, dimensi, dan decode
 piksel gambar utuh sebelum objek dikirim ke Spaces; gambar terpotong ditolak.
+
+### Jadwal terbit artikel baru
+
+Kirim `scheduledAt` secara opsional pada `POST /cms/articles` atau pada
+`POST /cms/article-drafts/:id/publish` untuk draft artikel baru. Kirim timestamp
+ISO dengan detik dan offset eksplisit, misalnya `2027-01-04T09:00:00+07:00`.
+Tanpa field ini, artikel terbit langsung seperti sebelumnya. Waktu yang tidak
+lagi di masa depan ditolak dengan 400 `VALIDATION_ERROR` (`MUST_BE_FUTURE`).
+Draft revisi menolak jadwal (`NEW_ARTICLE_ONLY`); `PUT /cms/articles/:id` tidak
+menerima field ini. Validasi publish dan reservasi slug terjadi saat disimpan.
+
+API menyimpan waktu tayang di `publishedAt` tanpa worker atau migrasi schema.
+Daftar, homepage, detail publik, dan sitemap tidak memuat artikel sebelum
+waktunya. URL media Spaces tetap publik bagi siapa pun yang mengetahui URL-nya.
 
 ### Google Sign-In untuk mobile
 

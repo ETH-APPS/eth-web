@@ -23,7 +23,7 @@ export function useArticles() {
     staleTime: 5 * 60 * 1000,
   })
 
-  const stats = computed(() => articlesQuery.data.value?.stats ?? { draft: 0, published: 0, categories: [] })
+  const stats = computed(() => articlesQuery.data.value?.stats ?? { draft: 0, published: 0, scheduled: 0, categories: [] })
 
   function applyFilters(input: { search: string, category: string }) {
     page.value = 1

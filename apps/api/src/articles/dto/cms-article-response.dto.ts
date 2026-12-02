@@ -14,9 +14,9 @@ import {
   TaxonomyResponseDto,
 } from './article-response.dto.js';
 
-export class CmsPublishedArticleResponseDto extends ArticleCardResponseDto {
-  @ApiProperty({ enum: ['PUBLISHED'] })
-  status!: 'PUBLISHED';
+export class CmsArticleCardResponseDto extends ArticleCardResponseDto {
+  @ApiProperty({ enum: ['PUBLISHED', 'SCHEDULED'] })
+  status!: 'PUBLISHED' | 'SCHEDULED';
 }
 
 export class CmsDraftCardResponseDto extends ArticleDraftSummaryResponseDto {
@@ -57,6 +57,9 @@ export class CmsCategoryStatsResponseDto extends PickType(TaxonomyResponseDto, [
 
   @ApiProperty({ minimum: 0 })
   drafts!: number;
+
+  @ApiProperty({ minimum: 0 })
+  scheduled!: number;
 }
 
 export class CmsArticleStatsResponseDto {
@@ -66,22 +69,25 @@ export class CmsArticleStatsResponseDto {
   @ApiProperty({ minimum: 0 })
   published!: number;
 
+  @ApiProperty({ minimum: 0 })
+  scheduled!: number;
+
   @ApiProperty({ type: () => CmsCategoryStatsResponseDto, isArray: true })
   categories!: CmsCategoryStatsResponseDto[];
 }
 
-@ApiExtraModels(CmsPublishedArticleResponseDto, CmsDraftCardResponseDto)
+@ApiExtraModels(CmsArticleCardResponseDto, CmsDraftCardResponseDto)
 export class CmsArticleListResponseDto {
   @ApiProperty({
     type: 'array',
     items: {
       oneOf: [
-        { $ref: getSchemaPath(CmsPublishedArticleResponseDto) },
+        { $ref: getSchemaPath(CmsArticleCardResponseDto) },
         { $ref: getSchemaPath(CmsDraftCardResponseDto) },
       ],
     },
   })
-  items!: Array<CmsPublishedArticleResponseDto | CmsDraftCardResponseDto>;
+  items!: Array<CmsArticleCardResponseDto | CmsDraftCardResponseDto>;
 
   @ApiProperty({ type: () => ArticlePaginationResponseDto })
   pagination!: ArticlePaginationResponseDto;

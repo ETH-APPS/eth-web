@@ -1,12 +1,28 @@
 # Deployment ETH Cargo
 
-**Diperbarui 1 Desember 2026 (WIB).** Dokumen ini menjadi sumber
+**Diperbarui 2 Desember 2026 (WIB).** Dokumen ini menjadi sumber
 utama status layanan dan alur rilis. Peta dokumentasi ada di
 [docs/README.md](../docs/README.md), konfigurasi web staging di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md), dan detail CMS production
 di [cms-production.md](cms-production.md).
 
-## Status rilis terbaru — 1 Desember 2026
+## Status VM dan lifecycle storage — 2 Desember 2026
+
+Lifecycle storage tahap pertama sudah dipasang dan penghapusan otomatis sudah
+diaktifkan (`enabled=true`). Cleanup manual menghapus 115 image dan 102 worktree
+serta mengarsipkan 5 manifest. Ruang kosong naik dari **22,68 GiB ke 65,09 GiB**.
+Dry-run ulang tidak menemukan kandidat. Container yang wajib sehat lulus cek,
+image migration aktif dan rollback masih tersedia, dan operator mengonfirmasi
+health HTTPS web/CMS kedua environment.
+
+Timer tetap aktif menunggu setelah perubahan policy. Trigger berikutnya saat
+pemeriksaan adalah **3 Desember 2026 pukul 03.15 WIB**. Eksekusi otomatis pertama
+belum terverifikasi. Snapshot image, Docker storage, dan bukti penerimaan ada di
+[runbook lifecycle storage](storage-lifecycle.md#status-vm--2-desember-2026).
+Patch sudah masuk `staging`; promosi ke `main` belum disetujui. Policy VM dan
+status promosi source adalah dua hal terpisah.
+
+## Riwayat rilis launcher — 1 Desember 2026
 
 **Launcher sudah aktif di VM.** Output operator pada 30 November mengonfirmasi
 keempat entry point memiliki checksum launcher yang sesuai dan mode `root:root 755`.
@@ -34,13 +50,11 @@ Pemasangan helper manual pada catatan di bawah adalah riwayat alur legacy.
 
 ## Insiden disk penuh dan pemulihan — 1 Desember 2026
 
-**Pembaruan 2 Desember:** operator mengonfirmasi root filesystem kini 79%
+**Snapshot awal 2 Desember, sebelum pemasangan:** root filesystem 79%
 terpakai dengan sekitar 21 GB tersedia; Docker menyimpan 136 image. Web
 production memakai `bed99619a079`, web staging serta CMS/API kedua environment
 memakai `b4bd932646d9`, seluruh layanan ber-healthcheck sehat. Image migration
-aktif juga tersedia. Implementasi lifecycle storage tahap pertama sudah tersedia
-di `dev`, **belum dipasang/diaktifkan di VM**. Snapshot lengkap, aturan retensi,
-dan prosedur dry-run ada di [runbook lifecycle storage](storage-lifecycle.md).
+aktif juga tersedia. Snapshot ini bukan kondisi pasca-cleanup.
 
 Rilis staging `3ecbab49352e892e8e0dfc3b2badb2b384e1ac78` gagal saat export image
 migration. Runner juga gagal menulis `_diag/Worker_20261201-030337-utc.log`
@@ -74,34 +88,32 @@ saat kapasitas kurang. Patch tersebut tidak membatasi seluruh pemakaian disk:
 image rilis, worktree, log, backup, dan data database tetap bisa bertambah.
 Pemeriksaan sebelum build juga bukan reservasi ruang sepanjang build berjalan.
 
-**Pembaruan implementasi 2 Desember:** tool retensi image/worktree dengan dry-run,
-proteksi artifact/manifest, lock deployment, serta pemeriksaan kapasitas tersedia
-di repository. Pemasangan dan penerimaan VM masih menunggu; checklist berikut
-belum dianggap selesai hanya dari pengujian lokal. Notifikasi eksternal serta
-retensi backup/log/bundle tidak termasuk tahap pertama.
+**Pembaruan 2 Desember:** tahap pertama sudah dipasang, diperiksa setelah cleanup
+manual, dan diaktifkan di VM. Eksekusi terjadwal pertama masih perlu dicek di log
+service. Notifikasi eksternal dan retensi backup/log/bundle tidak termasuk tahap
+pertama.
 Tujuannya menjaga pertumbuhan storage tanpa menghilangkan kandidat promosi,
 kemampuan rollback, atau data aplikasi.
 
-- [ ] Tetapkan kebijakan retensi yang eksplisit dan dapat dikonfigurasi untuk
-  image serta worktree rilis lama: jumlah/umur rilis yang disimpan dan batas
-  kapasitas. Jumlah rilis rollback yang dipertahankan perlu ditentukan sebelum
-  mengaktifkan penghapusan otomatis.
-- [ ] Buat inventaris artifact yang dilindungi: image container running maupun
+- [x] Tetapkan kebijakan retensi: minimal dua versi sebelumnya, kandidat berumur
+  minimal 24 jam, dan ambang 20 GiB serta 500.000 inode bebas.
+- [x] Buat inventaris artifact yang dilindungi: image container running maupun
   stopped, kandidat rilis yang sedang diproses, artifact CMS/API/migration untuk
   promosi staging, serta image/source yang diperlukan manifest rollback yang
   masih disimpan. Status Docker `reclaimable` saja bukan dasar penghapusan.
-- [ ] Sediakan dry-run yang menampilkan daftar dan alasan kandidat cleanup.
+- [x] Sediakan dry-run yang menampilkan daftar dan alasan kandidat cleanup.
   Penghapusan dibatasi pada image/project ETH yang dikelola deployment; volume
   database, backup, gateway/tunnel, dan resource lain tidak ikut dibersihkan.
-- [ ] Bersihkan worktree managed yang sudah melewati retensi melalui Git,
+- [x] Bersihkan worktree managed yang sudah melewati retensi melalui Git,
   setelah memastikan tidak aktif, tidak memiliki perubahan lokal, dan tidak
   dibutuhkan rollback. Pertahankan checkout `/opt/eth-web`, konfigurasi Caddy
   aktif, serta worktree pengguna yang tidak terkait.
-- [ ] Serialisasi maintenance dengan lock deployment dan hindari cleanup saat
+- [x] Serialisasi maintenance dengan lock deployment dan hindari cleanup saat
   build/deploy aktif. Kegagalan cleanup harus tercatat dan tidak dianggap sukses.
-- [ ] Tambahkan monitoring ruang kosong dan inode pada filesystem runner,
-  Docker, dan release; tentukan jadwal, ambang peringatan, dan tujuan notifikasi
-  agar penurunan kapasitas terlihat sebelum build berikutnya.
+- [x] Periksa ruang kosong dan inode pada filesystem runner, Docker, dan release;
+  jadwalkan pemeriksaan harian dan catat hasil di log.
+- [ ] Periksa hasil eksekusi otomatis pertama dan tentukan tujuan notifikasi
+  eksternal agar penurunan kapasitas terlihat sebelum build berikutnya.
 
 Kriteria penerimaan PR: dry-run dan cleanup terbukti melindungi artifact aktif,
 promosi, dan rollback; pemeriksaan health CMS/API/web tetap lulus; pengulangan

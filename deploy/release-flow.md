@@ -5,7 +5,7 @@
 **Status 1 Desember 2026: launcher sudah dipasang dan alur rilis sudah dipakai.**
 Operator mengonfirmasi promosi `dev` → `staging` → `main` pada malam 30 November
 berhasil tanpa masalah. Metadata source PR #9 dan #10 tercatat di
-[ringkasan deployment](README.md#status-rilis-terbaru--1-desember-2026).
+[ringkasan deployment](README.md#riwayat-rilis-launcher--1-desember-2026).
 
 Output bootstrap pada 30 November 2026 pukul 14:13 UTC membuktikan:
 
@@ -156,9 +156,12 @@ Image aplikasi, artifact migration, backup, dan volume database dipertahankan.
 Target cache berlaku pada record yang bisa direklamasi; layer yang masih
 direferensikan image atau build aktif tetap dilindungi Docker.
 
-Retensi image rilis dan worktree lama belum aktif di VM. Implementasi tahap pertama
-dan prosedur penerimaan ada di [lifecycle storage](storage-lifecycle.md); pemasangan
-baru memakai dry-run sampai operator mengaktifkan policy setelah pemeriksaan.
+Retensi image rilis dan worktree lama terpisah dari batas build cache. Pada
+2 Desember 2026, operator menyelesaikan cleanup manual dan dry-run ulang, lalu
+memverifikasi `enabled=true` serta timer aktif menunggu jadwal 03.15 WIB. Hasil
+eksekusi otomatis pertama belum terverifikasi. Lihat
+[bukti penerimaan VM](storage-lifecycle.md#status-vm--2-desember-2026).
+
 Jika footprint image
 atau data lain membuat ruang tetap di bawah batas sesudah cleanup cache, build
 berhenti sebelum dimulai. Operator perlu mengkurasi artifact berdasarkan image

@@ -16,7 +16,7 @@ import {
   toTaxonomyResponse,
 } from './article-response.mapper.js';
 import { ArticleBodyService } from './article-body.service.js';
-import { CreateArticleDto } from './dto/create-article.dto.js';
+import type { CreateArticleDto } from './dto/create-article.dto.js';
 import type { CreateBannerDto } from './dto/create-banner.dto.js';
 import type { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
 import type { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
@@ -305,13 +305,20 @@ export class ArticleService {
   async createArticle(
     authorId: string,
     input: CreateArticleDto,
+    scheduledAt?: string,
     db: Prisma.TransactionClient = this.prisma,
   ) {
     const prepared = await this.prepareArticleFields(authorId, input, db);
+    const publishedAt =
+      scheduledAt === undefined ? undefined : new Date(scheduledAt);
+    if (publishedAt && !(publishedAt.getTime() > Date.now())) {
+      throw fieldValidationException({ scheduledAt: ['MUST_BE_FUTURE'] });
+    }
     try {
       const article = await db.article.create({
         data: {
           ...prepared.fields,
+          ...(publishedAt ? { publishedAt } : {}),
           tags: {
             create: prepared.tagIds.map((tagId) => ({ tagId })),
           },

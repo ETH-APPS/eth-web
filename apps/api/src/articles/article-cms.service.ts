@@ -11,10 +11,12 @@ import {
 } from './article-response.mapper.js';
 import type { ArticleQueryDto } from './dto/article-query.dto.js';
 
+type CmsArticleStatus = 'PUBLISHED' | 'SCHEDULED';
 type CmsEntry =
-  { id: string; status: 'PUBLISHED' } | (CmsDraftCard & { status: 'DRAFT' });
+  | { id: string; status: CmsArticleStatus }
+  | (CmsDraftCard & { status: 'DRAFT' });
 type CmsCount = {
-  status: 'PUBLISHED' | 'DRAFT';
+  status: CmsEntry['status'];
   categoryId: string | null;
   total: number;
 };
@@ -43,13 +45,14 @@ function cmsEntries(authorId: string, query: ArticleQueryDto, now: Date) {
         AND strpos(lower(t.name), lower(${search})) > 0))`);
   return Prisma.sql`
     WITH entries AS (
-      SELECT a.id, 'PUBLISHED' AS status, a."updatedAt", a.title,
+      SELECT a.id, CASE WHEN a."publishedAt" <= ${now} THEN 'PUBLISHED' ELSE 'SCHEDULED' END AS status,
+        a."updatedAt", a.title,
         a."categoryId"::text AS "categoryId",
         COALESCE((SELECT jsonb_agg(t."tagId"::text) FROM "ArticleTagAssignment" t
           WHERE t."articleId" = a.id), '[]'::jsonb) AS "tagIds",
         NULL::uuid AS "articleId", NULL::integer AS version, a."createdAt", NULL::jsonb AS payload
       FROM "Article" a
-      WHERE a."authorId" = ${authorId}::uuid AND a."publishedAt" <= ${now}
+      WHERE a."authorId" = ${authorId}::uuid
       UNION ALL
       SELECT d.id, 'DRAFT' AS status, d."updatedAt", d.title,
         d.payload->>'categoryId' AS "categoryId", d.payload->'tagIds' AS "tagIds",
@@ -85,7 +88,7 @@ export class ArticleCmsService {
           where: {
             id: {
               in: rows
-                .filter((row) => row.status === 'PUBLISHED')
+                .filter((row) => row.status !== 'DRAFT')
                 .map((row) => row.id),
             },
           },
@@ -145,7 +148,7 @@ export class ArticleCmsService {
               return toCmsDraftCardResponse(row, references);
             return {
               ...toArticleCardResponse(articleById.get(row.id)!),
-              status: 'PUBLISHED' as const,
+              status: row.status,
             };
           }),
           pagination: {
@@ -161,6 +164,9 @@ export class ArticleCmsService {
             published: counts
               .filter((count) => count.status === 'PUBLISHED')
               .reduce((sum, count) => sum + count.total, 0),
+            scheduled: counts
+              .filter((count) => count.status === 'SCHEDULED')
+              .reduce((sum, count) => sum + count.total, 0),
             categories: categories.map(({ id, name }) => ({
               id,
               name,
@@ -173,6 +179,11 @@ export class ArticleCmsService {
                 counts.find(
                   (count) =>
                     count.categoryId === id && count.status === 'DRAFT',
+                )?.total ?? 0,
+              scheduled:
+                counts.find(
+                  (count) =>
+                    count.categoryId === id && count.status === 'SCHEDULED',
                 )?.total ?? 0,
             })),
           },
