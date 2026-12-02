@@ -133,7 +133,6 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
       <div class="px-5 py-4 sm:px-6">
         <p class="text-[11px] text-text-tertiary">Kategori tersedia</p>
         <p class="mt-1 text-[24px] font-semibold leading-none text-primary-500">{{ stats.categories.length }}</p>
-        <p class="mt-1 text-[10px] text-text-disable">{{ stats.categories.map(item => `${item.name}: ${item.published} terbit, ${item.drafts} draft`).join(' · ') }}</p>
       </div>
     </section>
 
