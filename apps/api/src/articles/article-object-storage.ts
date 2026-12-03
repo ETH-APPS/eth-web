@@ -35,9 +35,15 @@ export class ArticleObjectStorage {
   }
 
   async remove(objectKey: string): Promise<void> {
-    const { bucket } = this.getConfig();
+    const { bucket, keyPrefix } = this.getConfig();
+    if (!objectKey.startsWith(`${keyPrefix}/`)) {
+      throw new Error('Media object is outside the configured article prefix');
+    }
     await this.getClient().send(
       new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
+      {
+        abortSignal: AbortSignal.timeout(5_000),
+      },
     );
   }
 

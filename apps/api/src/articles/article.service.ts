@@ -7,6 +7,7 @@ import { MediaKind, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { fieldValidationException } from '../http/validation-exception.js';
 import { ArticleMediaService } from './article-media.service.js';
+import { lockArticleMediaReferences } from './article-media-reference-lock.js';
 import {
   articleInclude,
   articleCardSelect,
@@ -306,8 +307,14 @@ export class ArticleService {
     authorId: string,
     input: CreateArticleDto,
     scheduledAt?: string,
-    db: Prisma.TransactionClient = this.prisma,
-  ) {
+    db?: Prisma.TransactionClient,
+  ): Promise<ReturnType<typeof toArticleResponse>> {
+    if (!db) {
+      return this.prisma.$transaction(async (transaction) => {
+        await lockArticleMediaReferences(transaction, 'write-reference');
+        return this.createArticle(authorId, input, scheduledAt, transaction);
+      });
+    }
     const prepared = await this.prepareArticleFields(authorId, input, db);
     const publishedAt =
       scheduledAt === undefined ? undefined : new Date(scheduledAt);
@@ -344,9 +351,21 @@ export class ArticleService {
     authorId: string,
     articleId: string,
     input: CreateArticleDto,
-    db: Prisma.TransactionClient = this.prisma,
+    db?: Prisma.TransactionClient,
     expectedRevision?: number,
-  ) {
+  ): Promise<ReturnType<typeof toArticleResponse>> {
+    if (!db) {
+      return this.prisma.$transaction(async (transaction) => {
+        await lockArticleMediaReferences(transaction, 'write-reference');
+        return this.updateArticle(
+          authorId,
+          articleId,
+          input,
+          transaction,
+          expectedRevision,
+        );
+      });
+    }
     const existing = await db.article.findFirst({
       where: { id: articleId, authorId },
       select: { slug: true, revision: true },

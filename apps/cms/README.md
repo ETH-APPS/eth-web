@@ -35,6 +35,38 @@ Browser hanya memanggil `/api` pada origin CMS. Access dan refresh token disimpa
 di bagian secure session server, bukan localStorage atau state Vue. Cookie bernama
 `eth-cms-session`, host-only, HttpOnly, SameSite Lax, dan Secure pada HTTPS.
 
+### Sesi saat idle dan deployment
+
+Access token API berlaku 15 menit; refresh token dan cookie CMS berlaku 30 hari.
+Tidak ada batas idle 15 menit. Request terproteksi melakukan refresh ketika
+access token mendekati kedaluwarsa, termasuk saat menyimpan setelah lama mengedit.
+Refresh token dirotasi sekali pakai dan hash-nya tersimpan di PostgreSQL.
+
+Error refresh sementara (timeout, koneksi putus, atau 5xx) diteruskan ke form
+tanpa menghapus cookie. Pengguna dapat mencoba menyimpan kembali setelah API pulih.
+Respons refresh 401/403 atau hilangnya `CMS_ACCESS` tetap menghapus sesi.
+Server CMS membagikan hasil rotasi selama 15 detik kepada request/tab yang masih
+membawa cookie lama; masa token dihitung dari hasil refresh pertama.
+
+Deployment mengganti API lebih dulu, lalu CMS; request selama pergantian API
+bisa gagal sementara. Recreate container tidak dengan sendirinya menghapus
+sesi: `NUXT_APP_SECRET` harus tetap sama dan database/volume PostgreSQL dipertahankan.
+Mengganti secret CMS akan membuat cookie existing tidak dapat dibaca.
+Cache hasil refresh berada di satu proses CMS, sehingga tidak mengoordinasikan
+replica atau bertahan setelah restart. Jika API sudah merotasi token tetapi
+respons/cookie baru hilang, login ulang masih mungkin diperlukan; pemulihan kasus
+tersebut memerlukan koordinasi sesi yang persisten.
+
+Uji regresi menjalankan build CMS melalui HTTP dengan API simulasi terisolasi,
+tanpa mengakses database atau Spaces. Termasuk token akses kedaluwarsa, simpan
+draft, request bersamaan/terlambat, gangguan API, izin, logout, serta restart CMS:
+
+```bash
+pnpm --filter cms build
+pnpm --filter cms test:auth
+pnpm --filter cms typecheck
+```
+
 ### Diagnosis `502 API unavailable`
 
 Jika login atau daftar artikel mengembalikan 502, cek port API dan log `api:dev`.
@@ -93,11 +125,20 @@ Editor tidak perlu tetap membuka CMS agar artikel tayang.
 Halaman dashboard dan manajemen lain masih placeholder. Sidebar dan header
 berasal dari `app/layouts/dashboard.vue` untuk seluruh halaman dashboard.
 
-Belum ada delete asset atau garbage collector pada MVP. Jika publish dibatalkan
-setelah upload, audit `MediaAsset` yang tidak direferensikan artikel/banner pada
-database environment terkait, cocokkan `objectKey`, lalu hapus record dan object
-Spaces melalui prosedur operator yang terkontrol. Jangan menghapus prefix/folder
-secara massal atau memakai media dari environment lain.
+Menu **Media** (`/media`) menampilkan cover, gambar isi artikel, dan ilustrasi
+banner yang tercatat di `MediaAsset`. Galeri menyediakan pratinjau, filter jenis,
+dan pagination. Upload JPEG, PNG, atau WebP (maksimal 5 MB) untuk cover dan isi
+artikel bisa dilakukan dari Media; ilustrasi tetap diunggah dari menu Banner.
+Klik kartu untuk membuka pratinjau besar dan melihat ID aset.
+**Hapus permanen** menghapus aset dari database dan objek aktif di Spaces setelah
+konfirmasi. Aset yang masih dipakai oleh artikel (termasuk yang terjadwal), draft,
+atau banner tidak bisa dihapus. Aset yang sebelumnya diarsipkan masih bisa dibuka
+melalui **Lihat arsip**, lalu dihapus atau dipulihkan. File Spaces tanpa catatan
+database tidak muncul di galeri. Pemilihan aset dari editor dan koleksi belum tersedia.
+
+Tidak ada pembersihan otomatis. Jika publikasi dibatalkan setelah upload, aset
+bisa dihapus satu per satu dari Media. Penghapusan tidak membersihkan cache CDN
+atau versi historis bucket. Periksa pemakaian URL di luar CMS sebelum menghapus.
 
 Provision user dilakukan di API/database, bukan dari CMS. User harus memiliki
 permission `CMS_ACCESS`. Nilai secret tidak boleh masuk repository atau log.

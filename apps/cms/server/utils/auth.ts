@@ -7,7 +7,8 @@ import { backendApi, upstreamError } from './api'
 const CMS_ACCESS = 'CMS_ACCESS'
 const REFRESH_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
 const ACCESS_REFRESH_SKEW_MS = 60_000
-const refreshes = new Map<string, Promise<AuthTokenData>>()
+const REFRESH_RESULT_GRACE_MS = 15_000
+const refreshes = new Map<string, Promise<{ tokens: AuthTokenData, issuedAt: number }>>()
 
 function sessionUser(user: CmsUser): CmsSessionUser {
   const { authorProfile: _authorProfile, ...summary } = user
@@ -18,15 +19,15 @@ function hasCmsAccess(user: CmsUser) {
   return user.permissions.includes(CMS_ACCESS)
 }
 
-async function saveSession(event: H3Event, tokens: AuthTokenData, loggedInAt?: string) {
+async function saveSession(event: H3Event, tokens: AuthTokenData, loggedInAt?: string, issuedAt = Date.now()) {
   await replaceUserSession(event, {
     user: sessionUser(tokens.user),
     loggedInAt: loggedInAt ?? new Date().toISOString(),
     secure: {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
-      accessExpiresAt: Date.now() + tokens.expiresInSeconds * 1000,
-      refreshExpiresAt: Date.now() + REFRESH_LIFETIME_MS,
+      accessExpiresAt: issuedAt + tokens.expiresInSeconds * 1000,
+      refreshExpiresAt: issuedAt + REFRESH_LIFETIME_MS,
     },
   })
 }
@@ -59,22 +60,29 @@ async function rotateTokens(event: H3Event) {
   if (!pending) {
     pending = backendApi(event)
       .post<ApiEnvelope<AuthTokenData>>('/auth/refresh', { refreshToken: secure.refreshToken })
-      .then(response => response.data.data)
+      .then(response => ({ tokens: response.data.data, issuedAt: Date.now() }))
     refreshes.set(secure.refreshToken, pending)
-    pending.finally(() => refreshes.delete(secure.refreshToken)).catch(() => {})
+    pending.then(() => {
+      // Other tabs/in-flight requests may still carry the cookie from before
+      // rotation. Reuse the result briefly; the API token remains single-use.
+      setTimeout(() => refreshes.delete(secure.refreshToken), REFRESH_RESULT_GRACE_MS).unref()
+    }, () => refreshes.delete(secure.refreshToken))
   }
 
   try {
-    const tokens = await pending
+    const { tokens, issuedAt } = await pending
     if (!hasCmsAccess(tokens.user)) {
       await revoke(event, tokens.refreshToken)
       await clearUserSession(event)
       throw createError({ status: 403, statusText: 'CMS access required' })
     }
-    await saveSession(event, tokens, session.loggedInAt)
+    await saveSession(event, tokens, session.loggedInAt, issuedAt)
     return tokens.accessToken
   } catch (error) {
-    await clearUserSession(event)
+    // API restarts, timeouts and 5xx responses do not establish that the
+    // refresh token is invalid. Preserve the cookie so the edit can be retried.
+    if (axios.isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0))
+      await clearUserSession(event)
     upstreamError(error)
   }
 }

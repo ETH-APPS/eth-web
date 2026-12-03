@@ -13,6 +13,7 @@ import { setupApiDocs } from '../src/openapi/setup-api-docs.js';
 import type { CreateArticleDto } from '../src/articles/dto/create-article.dto.js';
 
 class FakeStorage {
+  readonly rejectedDeletes = new Set<string>();
   readonly objects = new Set<string>();
   objectKey(folder: string, filename: string) {
     return `articles/test/${folder}/${filename}`;
@@ -24,6 +25,8 @@ class FakeStorage {
     this.objects.add(key);
   }
   async remove(key: string) {
+    if (this.rejectedDeletes.has(key))
+      throw new Error('Simulated storage failure');
     this.objects.delete(key);
   }
 }
@@ -216,6 +219,261 @@ describe('Article management regressions', () => {
       .expect(201);
     return response.body.data as { id: string; version: number };
   }
+
+  it('lists registered media across authors, validates filters and pages, and includes new uploads', async () => {
+    const server = app.getHttpServer();
+    const path = '/cms/articles/assets';
+    await request(server).get(path).expect(401);
+    await request(server).get(path).set(noPermissionAuth).expect(403);
+    const invalid = await request(server)
+      .get(path)
+      .set(auth)
+      .query({ kind: 'PDF', page: 0, limit: 101 })
+      .expect(400);
+    expect(invalid.body.error.fields).toEqual(
+      expect.objectContaining({
+        kind: expect.any(Array),
+        page: expect.any(Array),
+        limit: expect.any(Array),
+      }),
+    );
+
+    const upload = await request(server)
+      .post(path)
+      .set(otherAuth)
+      .field('kind', 'ARTICLE_BODY')
+      .attach('file', image, 'media-gallery.png')
+      .expect(201);
+    const asset = await db.mediaAsset.findUniqueOrThrow({
+      where: { id: upload.body.data.id },
+    });
+    expect(storage.objects.has(asset.objectKey)).toBe(true);
+
+    // Other E2E files can upload media concurrently. Give these fixtures
+    // deterministic sort positions without touching other tests' records.
+    await db.mediaAsset.updateMany({
+      where: { uploadedById: { in: [ownerId, otherId] } },
+      data: { createdAt: new Date('2099-01-01T00:00:00Z') },
+    });
+    const newest = await db.mediaAsset.update({
+      where: { id: asset.id },
+      data: { createdAt: new Date('2099-01-02T00:00:00Z') },
+    });
+
+    const gallery = await request(server).get(path).set(auth).expect(200);
+    expect(gallery.body.data.pagination).toMatchObject({ page: 1, limit: 12 });
+    expect(gallery.body.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: input.coverMediaId,
+          kind: 'ARTICLE_COVER',
+        }),
+        expect.objectContaining({
+          id: asset.id,
+          kind: 'ARTICLE_BODY',
+          url: asset.publicUrl,
+          createdAt: newest.createdAt.toISOString(),
+        }),
+        expect.objectContaining({ kind: 'BANNER_ILLUSTRATION' }),
+      ]),
+    );
+    const first = await request(server)
+      .get(path)
+      .set(auth)
+      .query({ kind: 'ARTICLE_BODY', limit: 1 })
+      .expect(200);
+    const second = await request(server)
+      .get(path)
+      .set(auth)
+      .query({ kind: 'ARTICLE_BODY', limit: 1, page: 2 })
+      .expect(200);
+    expect(first.body.data.items).toEqual([
+      expect.objectContaining({ id: asset.id }),
+    ]);
+    expect(second.body.data.items).toEqual([
+      expect.objectContaining({ id: bodyMediaId }),
+    ]);
+    expect(second.body.data.pagination).toMatchObject({ page: 2, limit: 1 });
+    expect(first.body.data.pagination.total).toBeGreaterThanOrEqual(2);
+    expect(first.body.data.items[0]).not.toHaveProperty('objectKey');
+    expect(first.body.data.items[0]).not.toHaveProperty('uploadedById');
+  });
+
+  it('renames, archives and restores gallery media without breaking draft or live references', async () => {
+    const server = app.getHttpServer();
+    const path = '/cms/articles/assets';
+    const upload = await request(server)
+      .post(path)
+      .set(auth)
+      .field('kind', 'ARTICLE_COVER')
+      .attach('file', image, 'cover.png')
+      .expect(201);
+    const id = upload.body.data.id as string;
+    const original = await db.mediaAsset.findUniqueOrThrow({ where: { id } });
+    input.coverMediaId = id;
+    const articleId = await createArticle();
+    const draft = await createDraft();
+    const assetPath = `${path}/${id}`;
+
+    await request(server).patch(assetPath).send({ archived: true }).expect(401);
+    await request(server)
+      .patch(assetPath)
+      .set(noPermissionAuth)
+      .send({ archived: true })
+      .expect(403);
+    await request(server)
+      .patch(assetPath)
+      .set(auth)
+      .send({ displayName: null, archived: 'true' })
+      .expect(400);
+    await request(server)
+      .patch(assetPath)
+      .set(auth)
+      .send({ displayName: 'x'.repeat(121) })
+      .expect(400);
+    await request(server).patch(assetPath).set(auth).send({}).expect(400);
+    await request(server)
+      .patch(`${path}/${randomUUID()}`)
+      .set(auth)
+      .send({ archived: true })
+      .expect(404);
+
+    const renamed = await request(server)
+      .patch(assetPath)
+      .set(auth)
+      .send({ displayName: '  Foto armada  ' })
+      .expect(200);
+    expect(renamed.body.data).toMatchObject({
+      id,
+      url: original.publicUrl,
+      displayName: 'Foto armada',
+      archivedAt: null,
+    });
+    const archived = await request(server)
+      .patch(assetPath)
+      .set(auth)
+      .send({ archived: true })
+      .expect(200);
+    expect(archived.body.data.archivedAt).toEqual(expect.any(String));
+    const active = await request(server)
+      .get(path)
+      .set(auth)
+      .query({ kind: 'ARTICLE_COVER', limit: 100 })
+      .expect(200);
+    expect(active.body.data.items).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id })]),
+    );
+    const archive = await request(server)
+      .get(path)
+      .set(auth)
+      .query({ status: 'ARCHIVED', kind: 'ARTICLE_COVER' })
+      .expect(200);
+    expect(archive.body.data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id, url: original.publicUrl }),
+      ]),
+    );
+    expect(storage.objects.has(original.objectKey)).toBe(true);
+    expect(
+      (await db.article.findUniqueOrThrow({ where: { id: articleId } }))
+        .coverMediaId,
+    ).toBe(id);
+    const draftResponse = await request(server)
+      .get(`/cms/article-drafts/${draft.id}`)
+      .set(auth)
+      .expect(200);
+    expect(draftResponse.body.data.payload.cover).toMatchObject({
+      id,
+      url: original.publicUrl,
+    });
+
+    const restored = await request(server)
+      .patch(assetPath)
+      .set(auth)
+      .send({ archived: false })
+      .expect(200);
+    expect(restored.body.data).toMatchObject({
+      id,
+      archivedAt: null,
+      displayName: 'Foto armada',
+    });
+    const cleared = await request(server)
+      .patch(assetPath)
+      .set(auth)
+      .send({ displayName: '' })
+      .expect(200);
+    expect(cleared.body.data.displayName).toBeNull();
+  });
+
+  it('only permanently deletes unreferenced media and keeps the row when storage rejects deletion', async () => {
+    const server = app.getHttpServer();
+    const path = '/cms/articles/assets';
+    const upload = await request(server)
+      .post(path)
+      .set(auth)
+      .field('kind', 'ARTICLE_BODY')
+      .attach('file', image, 'delete.png')
+      .expect(201);
+    const id = upload.body.data.id as string;
+    const asset = await db.mediaAsset.findUniqueOrThrow({ where: { id } });
+    const assetPath = `${path}/${id}`;
+    await request(server).delete(assetPath).expect(401);
+    await request(server).delete(assetPath).set(noPermissionAuth).expect(403);
+    await request(server).delete(`${path}/invalid`).set(auth).expect(400);
+
+    const bodyHtml = `<p>Body</p><img data-media-id="${id}" alt="Test image">`;
+    const draft = await createDraft({ bodyHtml });
+    const draftConflict = await request(server)
+      .delete(assetPath)
+      .set(auth)
+      .expect(409);
+    expect(draftConflict.body.error.code).toBe('MEDIA_IN_USE');
+    await request(server)
+      .delete(`/cms/article-drafts/${draft.id}`)
+      .set(auth)
+      .expect(204);
+
+    const scheduled = await request(server)
+      .post('/cms/articles')
+      .set(auth)
+      .send({
+        ...input,
+        bodyHtml,
+        scheduledAt: new Date(Date.now() + 60_000).toISOString(),
+      })
+      .expect(201);
+    const banner = await db.articleBanner.findUniqueOrThrow({
+      where: { id: input.bannerId },
+    });
+    for (const usedId of [id, input.coverMediaId, banner.imageMediaId]) {
+      const conflict = await request(server)
+        .delete(`${path}/${usedId}`)
+        .set(auth)
+        .expect(409);
+      expect(conflict.body.error.code).toBe('MEDIA_IN_USE');
+    }
+    expect(storage.objects.has(asset.objectKey)).toBe(true);
+    await request(server)
+      .delete(`/cms/articles/${scheduled.body.data.id}`)
+      .set(auth)
+      .expect(204);
+
+    storage.rejectedDeletes.add(asset.objectKey);
+    await request(server).delete(assetPath).set(auth).expect(503);
+    expect(await db.mediaAsset.findUnique({ where: { id } })).not.toBeNull();
+    expect(storage.objects.has(asset.objectKey)).toBe(true);
+    storage.rejectedDeletes.delete(asset.objectKey);
+
+    await request(server)
+      .patch(assetPath)
+      .set(auth)
+      .send({ archived: true })
+      .expect(200);
+    await request(server).delete(assetPath).set(auth).expect(204);
+    expect(await db.mediaAsset.findUnique({ where: { id } })).toBeNull();
+    expect(storage.objects.has(asset.objectKey)).toBe(false);
+    await request(server).delete(assetPath).set(auth).expect(404);
+  });
 
   it('saves incomplete drafts, applies version locking, and hides other authors drafts', async () => {
     const draft = await createDraft({ title: 'Incomplete' });
