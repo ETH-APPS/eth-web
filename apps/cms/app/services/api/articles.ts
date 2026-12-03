@@ -12,7 +12,8 @@ import type {
   MediaGalleryStatus,
   UpdateArticleMedia,
   ArticleTaxonomy,
-  CreateArticlePayload,
+  UpdateArticlePayload,
+  CmsArticleDetail,
   PublishArticleDraftPayload,
   PublishNewArticlePayload,
   CreatedArticle,
@@ -44,6 +45,11 @@ export async function getArticle(api: AxiosInstance, slug: string) {
 
 export async function getCmsDraft(api: AxiosInstance, id: string) {
   const response = await api.get<ApiEnvelope<ArticleDraft>>(`/cms/article-drafts/${encodeURIComponent(id)}`)
+  return response.data.data
+}
+
+export async function getCmsArticle(api: AxiosInstance, id: string) {
+  const response = await api.get<ApiEnvelope<CmsArticleDetail>>(`/cms/articles/${encodeURIComponent(id)}`)
   return response.data.data
 }
 
@@ -124,7 +130,7 @@ export async function createArticle(api: AxiosInstance, payload: PublishNewArtic
   return response.data.data
 }
 
-export async function updateArticle(api: AxiosInstance, id: string, payload: CreateArticlePayload) {
+export async function updateArticle(api: AxiosInstance, id: string, payload: UpdateArticlePayload) {
   const response = await api.put<ApiEnvelope<CreatedArticle>>(`/cms/articles/${encodeURIComponent(id)}`, payload)
   return response.data.data
 }

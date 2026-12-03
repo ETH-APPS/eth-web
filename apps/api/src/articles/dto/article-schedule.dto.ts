@@ -6,7 +6,7 @@ export class ArticleScheduleDto {
     type: String,
     format: 'date-time',
     description:
-      'Future publication time with an explicit UTC offset (or Z). Omit to publish immediately.',
+      'Future publication time with seconds and an explicit UTC offset (or Z).',
   })
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsISO8601({ strict: true, strictSeparator: true })

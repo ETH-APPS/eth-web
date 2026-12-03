@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const site = 'https://web-fixture.test'
+const answer = '<p><strong>Tebal</strong> dan <em>miring</em> — 中文 📦<br>Baris kedua</p>'
+  + '<ul><li><a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Internal</a></li></ul>'
+  + '<ol><li><a href="https://example.test/" target="_blank" rel="noopener noreferrer">Eksternal</a></li></ol>'
+  + `<p>${'<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Baca</a>'.repeat(160)} Akhir jawaban.</p>`
+
+test('published FAQ renders in raw article HTML with existing metadata and HTTP errors', async (t) => {
+  const detailRequests = []
+  let subtitle = 'Pengantar pertama'
+  const api = createServer((req, res) => {
+    const { pathname } = new URL(req.url, 'http://localhost')
+    const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
+    if (pathname === '/articles')
+      return send({ items: [], pagination: { page: 1, limit: 100, total: 0, totalPages: 0 } })
+    const slug = pathname.split('/').at(-1)
+    detailRequests.push(slug)
+    if (slug === 'upstream-error') return send(null, 503)
+    if (slug === 'hilang' || slug === 'terjadwal') return send(null, 404)
+    const cover = { id: 'cover', url: '/cover.png', width: 1600, height: 800 }
+    const article = {
+      id: slug, slug, title: `Artikel ${slug}`, metaDescription: 'Ringkasan fixture',
+      seoTitle: `SEO ${slug}`, seoDescription: 'Deskripsi fixture', seoKeywords: ['logistik'],
+      publishedAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-02T00:00:00Z',
+      cover, coverImageAlt: 'Sampul fixture', tags: [], keyPoints: [],
+      bodyHtml: '<h2>Bagian isi fixture</h2><p>Isi artikel tetap tampil.</p>',
+      author: { id: 'author', name: 'Penulis Uji', slug: 'penulis', jobTitle: 'Editor', bio: '', linkedinUrl: '' },
+      banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
+    }
+    const single = { subtitle: 'Pengantar kedua', description: 'Deskripsi FAQ kedua', items: [{ question: 'Pertanyaan kedua?', answerHtml: '<p>Jawaban kedua.</p>' }] }
+    if (slug === 'pertama') article.faq = { subtitle, description: 'Deskripsi FAQ pertama', items: [{ question: 'Pertanyaan pertama?', answerHtml: answer }, { question: 'Pertanyaan tambahan?', answerHtml: '<p>Jawaban tambahan.</p>' }] }
+    if (slug === 'kedua') article.faq = single
+    if (slug === 'nonaktif') article.faq = null
+    if (slug === 'kosong') article.faq = { ...single, items: [] }
+    if (slug === 'malformed') article.faq = { ...single, items: [{ question: 'Tidak valid?', answerHtml: false }] }
+    send(article)
+  })
+  api.listen(0, '127.0.0.1')
+  await once(api, 'listening')
+  t.after(() => api.close())
+
+  const web = spawn(process.execPath, [fileURLToPath(new URL('../.output/server/index.mjs', import.meta.url))], {
+    env: { ...process.env, NITRO_HOST: '127.0.0.1', NITRO_PORT: '0', NUXT_API_BASE_URL: `http://127.0.0.1:${api.address().port}`, NUXT_PUBLIC_SITE_URL: site },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  t.after(() => { if (web.exitCode === null) web.kill() })
+  let output = ''
+  web.stderr.setEncoding('utf8').on('data', chunk => { output += chunk })
+  const origin = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(`Built web did not start: ${output}`)), 5000)
+    web.once('exit', () => { clearTimeout(timeout); reject(new Error(`Build web before the SSR test. ${output}`)) })
+    web.stdout.setEncoding('utf8').on('data', (chunk) => {
+      output += chunk
+      const match = output.match(/Listening on (http:\/\/127\.0\.0\.1:\d+)/)
+      if (match) { clearTimeout(timeout); resolve(match[1]) }
+    })
+  })
+
+  async function read(slug, status = 200) {
+    const response = await fetch(`${origin}/artikel/${slug}`)
+    assert.equal(response.status, status, slug)
+    return response.text()
+  }
+  const section = html => html.match(/<section id="article-faq"[^>]*>[\s\S]*?<\/section>/)?.[0]
+  const html = await read('pertama')
+  const faq = section(html)
+  assert.ok(faq)
+  assert.ok(answer.length > 10_000 && faq.includes(answer))
+  assert.ok(faq.indexOf('Pertanyaan pertama?') < faq.indexOf('Pertanyaan tambahan?'))
+  assert.match(faq, /id="article-faq-answer-0" aria-hidden="true" inert/)
+  assert.match(faq, /id="article-faq-answer-1" aria-hidden="false"/)
+  const positions = [
+    html.indexOf('Isi artikel tetap tampil.'),
+    html.indexOf('Deskripsi banner'),
+    html.indexOf(faq),
+    html.indexOf('id="article-author-title"'),
+    html.indexOf('id="related-articles-title"'),
+  ]
+  assert.ok(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])))
+  assert.equal([...html.matchAll(/<h1\b/g)].length, 1)
+  assert.equal([...html.matchAll(/rel="canonical"/g)].length, 1)
+  assert.ok(html.includes(`${site}/artikel/pertama`))
+  assert.match(html, /"@type":"BlogPosting"/)
+  assert.doesNotMatch(html, /"@type":"FAQPage"/)
+  assert.match(html, /<title>SEO pertama<\/title>/)
+  assert.match(html, /name="keywords" content="logistik"/)
+  assert.match(html, /property="og:image" content="https:\/\/web-fixture\.test\/cover\.png"/)
+  assert.deepEqual(detailRequests, ['pertama'])
+
+  const second = section(await read('kedua'))
+  assert.match(second, /Pertanyaan kedua\?/)
+  assert.match(second, /id="article-faq-answer-0" aria-hidden="false"/)
+  assert.doesNotMatch(second, /Pertanyaan pertama\?/)
+  for (const slug of ['nonaktif', 'legacy', 'kosong', 'malformed']) {
+    const result = await read(slug)
+    assert.ok(result.includes('Isi artikel tetap tampil.'))
+    assert.equal(section(result), undefined)
+  }
+  for (const [slug, status] of [['hilang', 404], ['terjadwal', 404], ['upstream-error', 502]]) {
+    const result = await read(slug, status)
+    assert.equal(section(result), undefined)
+    assert.doesNotMatch(result, /"@type":"BlogPosting"/)
+  }
+
+  subtitle = 'Pengantar diperbarui'
+  assert.match(section(await read('pertama')), /Pengantar diperbarui/)
+  const bff = await fetch(`${origin}/api/articles/pertama`)
+  assert.equal(bff.status, 200)
+  assert.equal(bff.headers.get('cache-control'), 'no-store')
+  assert.equal((await bff.json()).data.faq.subtitle, subtitle)
+})

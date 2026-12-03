@@ -1,9 +1,10 @@
 # Deployment CRM
 
-## Status persiapan — 2 Desember 2026
+## Status persiapan — 3 Desember 2026
 
-Source CI/CD sudah disiapkan di repository. **CRM belum diaktifkan di VM dan
-belum diverifikasi lewat HTTPS publik.** Hostname yang disetujui pengguna:
+Source CI/CD sudah tersedia di repository. **CRM staging sudah dapat diakses
+melalui HTTPS; production masih menunggu hostname dan promosi artifact.**
+Hostname yang disetujui pengguna:
 
 | Environment | Hostname | Project / service Compose |
 | --- | --- | --- |
@@ -13,6 +14,68 @@ belum diverifikasi lewat HTTPS publik.** Hostname yang disetujui pengguna:
 CRM masih menampilkan **Segera hadir** pada `/` dan `/login`. Tidak memerlukan
 secret, API, database, atau migration. Nantinya CRM memakai API/database CMS
 pada environment yang sama; database staging dan production tetap terpisah.
+
+### Progres VM yang sudah terverifikasi
+
+Source sudah dipromosikan pengguna melalui staging ke main. SHA main yang
+tercatat di VM: `839c53368483589ac66d324628d648d24feeaa32`; artifact CMS/API
+staging dan production sama-sama `04beab8c90ec`. Docker ps saat pemeriksaan
+menunjukkan layanan web/CMS/API/database/gateway healthy dan Named Tunnel running.
+Log penuh Actions belum diperiksa langsung; status container ini bukan bukti
+bahwa CRM sudah dirilis.
+
+| Bagian | Status dari output operator |
+| --- | --- |
+| Tool storage | Sudah diupdate dari SHA main di atas; SHA-256 `89860dcd0354439f7aa95524e795fb8f02109f75dbc61f85217831fdf49c9d37` cocok dan isi policy tidak berubah. |
+| Dry-run sesudah update | Lulus tanpa warning/error; `images=0 worktrees=0 manifests=0`, ruang 40,53 GiB, 4.950.772 inode bebas. Image aktif, migration, dan rollback tetap KEEP. |
+| Launcher CRM | Staging/production terpasang `root:root 755`; Compose `644`; sudoers `440` dan parsed OK. |
+| Backup bootstrap | `/var/lib/eth-release/crm-bootstrap-backups/20261203T030145Z-2406702` |
+| Caddy aktif | `/opt/eth-web/deploy/Caddyfile` di-mount ke `/etc/caddy/Caddyfile`; admin off. Kandidat CRM sudah ditulis dengan inode tetap, divalidasi dari dalam gateway, dan log mengonfirmasi `successfully reloaded config from file` melalui SIGUSR1. Tidak ada recreate gateway. |
+| Route setelah reload | Web production `/`, CMS production `/login`, CMS staging `/login`, dan web staging `/` seluruhnya HTTP 200 melalui gateway. Kedua route CRM sudah masuk konfigurasi; akses staging kemudian terverifikasi, production masih menunggu aktivasi. Backup sebelum perubahan tetap `/etc/eth-crm/Caddyfile.before-crm`. |
+| Override HTTP/2 | Aktif sejak recreate awal 12.03 WIB, lalu operator mengulang recreate pada 12.05.48 WIB. Empat koneksi HTTP/2 dan seluruh pre-check PASS; log pemantauan konektor yang sama tidak memperlihatkan timeout/reconnect baru pada output yang diberikan. |
+| Hostname staging | Published application route sudah ditambahkan pada tunnel existing. Sesudah bootstrap, operator mengonfirmasi halaman dapat diakses; pemeriksaan eksternal `/` dan `/api/health` HTTP 200, body health `{"status":"ok"}`, TLS valid, dan title halaman CRM sesuai. HTTP 502 sebelum bootstrap sudah teratasi. |
+| Aktivasi CRM | Staging diterima melalui akses publik. Log penuh deploy/image ID VM belum diberikan; launcher production akan memverifikasi identitas artifact staging secara langsung. Hostname `crm.ethcargoindo.com` belum dapat di-resolve pada pemeriksaan sebelum promosi. Production belum diterima. |
+
+### Batas perubahan saat tim sedang menulis artikel
+
+Pengguna semula menunda perpindahan transport tunnel ke **3 Desember pukul
+12.00 WIB** karena tim internal memakai CMS. Setelah kandidat Caddy dan override
+HTTP/2 selesai disiapkan, pengguna meminta aktivasi dimulai sekarang. Penundaan
+tersebut sudah dicabut; langkah pertama adalah recreate konektor HTTP/2 dan
+pemeriksaan akses production. Hasil aktivasi HTTP/2 sudah diterima. Workflow terpadu
+juga merilis CMS/API dan web sebelum CRM; jalankan langkah VM satu per giliran
+dan pastikan pekerjaan editor sudah tersimpan sebelum perubahan layanan.
+
+Gangguan 1033 menunjukkan koneksi QUIC terputus berulang walaupun container Up.
+Restart konektor pada 10.23 WIB memulihkan empat koneksi dan HTTPS website utama
+sempat terverifikasi HTTP 200 dengan sertifikat valid. Namun log 10.24 WIB
+menunjukkan timeout QUIC kembali pada tiga koneksi lalu reconnect, sehingga
+kestabilan belum dapat dinyatakan pulih hanya dari restart QUIC. Perpindahan ke
+HTTP/2 pada 12.03 WIB sudah terverifikasi dari empat koneksi dan pre-check PASS.
+Pemeriksaan eksternal sesudahnya mendapat HTTP 200 pada `https://ethcargoindo.com/`
+dengan verifikasi TLS sukses. Log lanjutan sesudah startup masih diperlukan untuk
+menilai apakah timeout kembali terjadi; pengukuran awal bukan jaminan kestabilan
+jangka panjang.
+
+Compose tunnel aktif memakai `/etc/eth-web/named-tunnel.compose.yaml` dan
+`/etc/eth-web/named-tunnel.http2.compose.yaml`. Operasi Compose tunnel berikutnya
+harus menyertakan kedua file. Recreate memakai image
+existing `sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39`,
+tanpa pull image baru. Referensi transport: [parameter Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/reference/run-parameters/).
+
+Template override tersedia di `deploy/named-tunnel.http2.compose.yaml`. File ini
+hanya mengganti command konektor dengan `--protocol http2`; image, token-file,
+network, restart policy, dan logging diwarisi dari Compose dasar. Menyimpan file
+dan menjalankan `docker compose config --quiet` tidak mengaktifkan transport.
+Checksum template/override yang diverifikasi:
+`a393571368f6093de918fb2c3433245dc28852a4367afbca7246048a6fb1fbdb`.
+Validasi lokal juga memastikan seluruh konfigurasi selain command tetap sama.
+Persiapan file serta aktivasi VM sudah dikonfirmasi dari output operator.
+
+Saat slot pemeliharaan dimulai, pastikan pekerjaan editor sudah disimpan, pulihkan
+dan periksa kestabilan HTTPS production dahulu, kemudian lanjutkan aktivasi CRM
+staging dan production. Command VM tetap dijalankan operator satu per giliran
+agar output setiap langkah dapat diperiksa sebelum melanjutkan.
 
 ## Alur yang mudah dibaca
 
@@ -87,11 +150,13 @@ melindungi runtime, kandidat, dan riwayat rollback; catatan kedaluwarsa diarsipk
 Retensi tidak berarti semua image lama langsung dihapus saat image baru dibuat.
 Build baru memakai batas cache 10 GB serta preflight minimal 20 GiB / 500.000 inode.
 
-## Persiapan VM berikutnya: kerjakan satu langkah per giliran
+## Urutan aktivasi VM: kerjakan satu langkah per giliran
 
-**Belum dijalankan.** Urutan ini untuk sesi bersama operator besok. Command
-pinned SHA dan checksum baru diberikan sesudah source direview, di-commit, dan
-tersedia di remote. Jangan menjalankan installer langsung dari checkout mutable.
+Langkah update storage, bootstrap launcher, aktivasi HTTP/2, dan penerapan route
+Caddy sudah selesai seperti pada tabel progres. Lanjutkan dari hostname Cloudflare
+dan deployment CRM; jangan mengulang bootstrap atau penerapan kandidat yang sudah
+diterima. Urutan lengkap disimpan di bawah untuk referensi provisioning.
+Installer tetap memakai exact SHA yang ditinjau dan checksum, bukan checkout mutable.
 
 1. Periksa kondisi terbaru: disk/inode, Docker, container sehat, timer storage,
    lokasi Caddy aktif, route Named Tunnel, dan tidak ada Actions/deploy aktif.
@@ -127,6 +192,16 @@ tersedia di remote. Jangan menjalankan installer langsung dari checkout mutable.
    dengan aturan sama pada `/etc/eth-crm/production/ready`. Promosikan lewat PR
    `staging` → `main`. Bandingkan image ID staging/production dan periksa HTTPS
    production. Jangan membuat marker production sebelum staging CRM sehat.
+
+Untuk bootstrap awal pada source yang sudah disetujui dan masuk branch rilis,
+operator dapat menjalankan launcher CRM saja setelah marker environment siap:
+`deploy-eth-crm-staging` menerima exact head staging melalui stdin, lalu
+`deploy-eth-crm-production` menerima exact head main sesudah staging diterima.
+Ini memakai launcher, lock, validasi source, health, dan promosi artifact yang
+sama dengan Actions. Tujuannya mengaktifkan CRM tanpa merilis ulang CMS/API/web
+pada bootstrap ini. SHA harus diperiksa lagi saat operasi dilakukan; jangan
+memakai source checkout yang memiliki perubahan lokal. Maintenance storage
+diperiksa terpisah setelah bootstrap. Workflow rilis rutin tetap terpadu.
 
 Blok tambahan Caddy (bukan pengganti seluruh file):
 
@@ -172,5 +247,5 @@ lulus; empat endpoint smoke test di atas HTTP 200 dan HTML `/` serta `/login`
 memiliki judul CRM yang benar. Seluruh 148 skenario sandbox deployment/installer/
 kapasitas/regresi lulus, ditambah uji dump/restore PostgreSQL 17 di database uji
 terpisah dan 32 tes lifecycle storage. Bash, YAML, sudoers, dan `git diff --check`
-juga lulus. Workflow GitHub Actions dan provisioning VM belum dijalankan untuk
-perubahan CRM ini.
+juga lulus. Ini hasil pengujian lokal 2 Desember; progres provisioning VM pada
+3 Desember dicatat terpisah pada bagian status di atas.

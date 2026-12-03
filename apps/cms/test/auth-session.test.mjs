@@ -21,6 +21,9 @@ let allowCms = true
 let cms
 let cmsOrigin
 let backendOrigin
+const articleWrites = []
+const scheduledPath = '/cms/articles/6a853c73-db62-450d-b02a-b7cdeeebc4aa'
+let scheduledArticle = { title: 'Terjadwal', bodyHtml: '<p>Isi privat</p>', publishedAt: '2099-01-04T02:00:55.000Z', status: 'SCHEDULED' }
 
 function tokens(expiresInSeconds) {
   const accessToken = randomBytes(32).toString('base64url')
@@ -58,7 +61,25 @@ const backend = createServer(async (req, res) => {
   if (!accessTokens.has(req.headers.authorization?.slice(7))) return send(401, {})
   if (req.url === '/auth/me')
     return send(200, { ...user, permissions: allowCms ? ['CMS_ACCESS'] : [] })
-  if (req.url === '/cms/article-drafts') return send(201, { id: 'saved-draft' })
+  if (req.url === scheduledPath) {
+    if (!allowCms) return send(403, {})
+    if (req.method === 'GET') return send(200, scheduledArticle)
+    if (body.scheduledAt && scheduledArticle.status === 'PUBLISHED') {
+      res.writeHead(409, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { code: 'ARTICLE_ALREADY_PUBLISHED' } }))
+    }
+    articleWrites.push({ path: req.url, body })
+    scheduledArticle = { ...scheduledArticle, title: body.title, publishedAt: body.scheduledAt ? new Date(body.scheduledAt).toISOString() : scheduledArticle.publishedAt }
+    return send(200, scheduledArticle)
+  }
+  if (/^\/cms\/(?:articles|article-drafts)(?:\/|$)/.test(req.url) && ['POST', 'PUT'].includes(req.method)) {
+    articleWrites.push({ path: req.url, body })
+    if (body.faq?.subtitle === 'Reject') {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { code: 'VALIDATION_ERROR', fields: { 'faq.items.0.answerHtml': ['UNSUPPORTED_HTML'] } } }))
+    }
+    return send(req.method === 'PUT' ? 200 : 201, { id: 'saved-draft' })
+  }
   return send(404, {})
 })
 
@@ -142,6 +163,41 @@ after(async () => {
   await new Promise(resolve => backend.close(resolve))
 })
 
+test('proxies private scheduled detail, content edits, rescheduling and publication conflicts', async () => {
+  const path = `/api${scheduledPath}`
+  assert.equal((await request(path)).status, 401)
+  const cookie = await login()
+  const detail = await request(path, cookie)
+  assert.equal(detail.status, 200)
+  assert.match(detail.headers.get('cache-control'), /no-store/)
+  const original = (await detail.json()).data
+  assert.equal(original.status, 'SCHEDULED')
+  assert.equal(original.bodyHtml, '<p>Isi privat</p>')
+  const session = cookieOf(detail) ?? cookie
+  const content = await request(path, session, 'PUT', { title: 'Isi baru' })
+  assert.equal(content.status, 200)
+  assert.equal((await content.json()).data.publishedAt, original.publishedAt)
+  assert.equal(Object.hasOwn(articleWrites.at(-1).body, 'scheduledAt'), false)
+  const scheduledAt = '2099-01-05T09:30:00+07:00'
+  const moved = await request(path, session, 'PUT', { title: 'Jadwal baru', scheduledAt })
+  assert.equal(moved.status, 200)
+  assert.equal(articleWrites.at(-1).body.scheduledAt, scheduledAt)
+  const reread = await request(path, session)
+  assert.equal((await reread.json()).data.publishedAt, '2099-01-05T02:30:00.000Z')
+  scheduledArticle = { ...scheduledArticle, status: 'PUBLISHED' }
+  const conflict = await request(path, session, 'PUT', { title: 'Ditolak', scheduledAt })
+  assert.equal(conflict.status, 409)
+  assert.equal((await conflict.json()).data.error.code, 'ARTICLE_ALREADY_PUBLISHED')
+  const live = await request(path, session)
+  assert.equal((await live.json()).data.status, 'PUBLISHED')
+  allowCms = false
+  try {
+    assert.equal((await request(path, session)).status, 403)
+  } finally {
+    allowCms = true
+  }
+})
+
 test('refreshes after idle and saves the edit without exposing tokens', async () => {
   const cookie = await login()
   const response = await request('/api/cms/article-drafts', cookie, 'POST', { title: 'Edited' })
@@ -152,6 +208,37 @@ test('refreshes after idle and saves the edit without exposing tokens', async ()
   assert.equal(publicSession.user.id, user.id)
   for (const field of ['secure', 'accessToken', 'refreshToken'])
     assert.ok(!JSON.stringify(publicSession).includes(field), `${field} stays server-side`)
+})
+
+test('article and draft proxies preserve FAQ object/null/absence and publish version', async () => {
+  const loginCookie = await login()
+  const scenarios = [
+    ['/api/cms/articles', 'POST', { faq: { subtitle: 'Pengiriman', description: 'Panduan', items: [{ question: 'Kapan?', answerHtml: '<p>Besok</p>' }] } }],
+    ['/api/cms/articles/live-id', 'PUT', { faq: null }],
+    ['/api/cms/article-drafts', 'POST', { faq: { items: [{}] } }],
+    ['/api/cms/article-drafts/draft-id', 'PUT', { title: 'Legacy', version: 1 }],
+    ['/api/cms/article-drafts/draft-id/publish', 'POST', { version: 2, scheduledAt: '2099-01-01T00:00:00.000Z' }],
+  ]
+  let cookie = loginCookie
+  for (const [path, method, body] of scenarios) {
+    const response = await request(path, cookie, method, body)
+    assert.equal(response.status, method === 'PUT' ? 200 : 201)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(articleWrites.at(-1), { path: path.slice(4), body })
+    cookie = cookieOf(response) ?? cookie
+  }
+  const response = await request('/api/cms/articles', cookie, 'POST', { faq: { subtitle: 'Reject' } })
+  assert.equal(response.status, 400)
+  assert.deepEqual((await response.json()).data.error.fields, { 'faq.items.0.answerHtml': ['UNSUPPORTED_HTML'] })
+})
+
+test('rejects over-4-MiB article JSON before forwarding', async () => {
+  const cookie = await login()
+  const count = articleWrites.length
+  const oversized = { bodyHtml: '\u0001'.repeat(500_000), faq: { items: Array.from({ length: 20 }, () => ({ answerHtml: '\u0001'.repeat(10_000) })) } }
+  const response = await request('/api/cms/article-drafts', cookie, 'POST', oversized)
+  assert.equal(response.status, 413)
+  assert.equal(articleWrites.length, count)
 })
 
 test('shares one rotation for parallel requests and a late request with the old cookie', async () => {

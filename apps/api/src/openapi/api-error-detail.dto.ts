@@ -10,7 +10,10 @@ export class ApiErrorDetailDto {
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: { type: 'array', items: { type: 'string' } },
-    example: { email: ['INVALID_FORMAT'] },
+    example: {
+      email: ['INVALID_FORMAT'],
+      'faq.items.0.answerHtml': ['UNSUPPORTED_HTML'],
+    },
   })
   fields?: Record<string, string[]>;
 }

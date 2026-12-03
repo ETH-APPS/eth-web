@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -20,6 +21,7 @@ import {
   ApiBody,
   ApiConflictResponse,
   ApiConsumes,
+  ApiExtraModels,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOperation,
@@ -40,7 +42,10 @@ import {
   ArticleMediaListResponseDto,
   UpdateArticleMediaDto,
 } from './dto/article-media-list.dto.js';
-import { CmsArticleListResponseDto } from './dto/cms-article-response.dto.js';
+import {
+  CmsArticleDetailResponseDto,
+  CmsArticleListResponseDto,
+} from './dto/cms-article-response.dto.js';
 import { ArticleService } from './article.service.js';
 import { CmsAccess } from './cms-access.decorator.js';
 import { ArticleAssetUploadDto } from './dto/article-asset-upload.dto.js';
@@ -51,6 +56,7 @@ import {
 import {
   CreateArticleDto,
   PublishNewArticleDto,
+  UpdateArticleDto,
 } from './dto/create-article.dto.js';
 import { CreateBannerDto } from './dto/create-banner.dto.js';
 import { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
@@ -410,10 +416,13 @@ export class ArticleController {
 
   @Put('cms/articles/:id')
   @CmsAccess()
+  @ApiExtraModels(CreateArticleDto)
   @ApiTags('Articles')
   @ApiOperation({
     summary:
       'Replace an article you authored (full payload, same rules as create; the published slug is immutable)',
+    description:
+      'Omit faq to preserve it or send null to clear it. Omit scheduledAt to keep the publication time; a future scheduledAt is only accepted before publication (409 ARTICLE_ALREADY_PUBLISHED otherwise).',
   })
   @ApiDataResponse(200, CreatedArticleResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -422,9 +431,27 @@ export class ArticleController {
   updateArticle(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() input: CreateArticleDto,
+    @Body() input: UpdateArticleDto,
   ) {
     return this.articles.updateArticle(user.id, id, input);
+  }
+
+  @Get('cms/articles/:id')
+  @CmsAccess()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiTags('Articles')
+  @ApiOperation({
+    summary:
+      'Read the full detail of your own scheduled or published article by ID',
+  })
+  @ApiDataResponse(200, CmsArticleDetailResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  getCmsArticle(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.articles.getCmsArticle(user.id, id);
   }
 
   @Get('cms/articles')
@@ -506,6 +533,8 @@ export class ArticleController {
   @ApiOperation({
     summary:
       'Save a draft (full replace, also used for autosave). Send the last known version; a stale version returns 409',
+    description:
+      'Omitting faq preserves the saved section. Null records explicit removal on publish.',
   })
   @ApiDataResponse(200, ArticleDraftResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -539,6 +568,8 @@ export class ArticleController {
   @ApiOperation({
     summary:
       'Publish or schedule a new article, or publish a revision immediately. Validate and remove the draft atomically with the article write.',
+    description:
+      'The saved FAQ is validated using the article FAQ schema. A revision with no saved faq key preserves the live FAQ; an explicit null removes it.',
   })
   @ApiDataResponse(200, CreatedArticleResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })

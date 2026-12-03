@@ -12,6 +12,7 @@ import {
   validationException,
 } from '../http/validation-exception.js';
 import { ArticleService, articleRevisionConflict } from './article.service.js';
+import { readArticleFaq } from './article-faq.js';
 import { lockArticleMediaReferences } from './article-media-reference-lock.js';
 import {
   draftPayloadObject,
@@ -41,11 +42,31 @@ const draftSummarySelect = {
   updatedAt: true,
 } satisfies Prisma.ArticleDraftSelect;
 
-function toDraftPayload(input: SaveArticleDraftDto): Prisma.InputJsonObject {
+function toDraftPayload(input: SaveArticleDraftDto) {
   const payload: Record<string, Prisma.InputJsonValue | null> = {};
   for (const key of articleDraftFields) {
     const value = input[key];
     if (value !== undefined) payload[key] = value;
+  }
+  const { faq } = input;
+  if (faq !== undefined) {
+    payload.faq =
+      faq === null
+        ? null
+        : {
+            ...(faq.subtitle === undefined ? {} : { subtitle: faq.subtitle }),
+            ...(faq.description === undefined
+              ? {}
+              : { description: faq.description }),
+            ...(faq.items === undefined
+              ? {}
+              : {
+                  items: faq.items.map(({ question, answerHtml }) => ({
+                    ...(question === undefined ? {} : { question }),
+                    ...(answerHtml === undefined ? {} : { answerHtml }),
+                  })),
+                }),
+          };
   }
   return payload;
 }
@@ -156,6 +177,21 @@ export class ArticleDraftService {
     try {
       const draft = await this.prisma.$transaction(async (db) => {
         await lockArticleMediaReferences(db, 'write-reference');
+        if (input.faq === undefined) {
+          const existing = await db.articleDraft.findUniqueOrThrow({
+            where: { id: draftId, authorId, version: input.version },
+            select: { payload: true },
+          });
+          const previous = existing.payload;
+          if (
+            previous &&
+            typeof previous === 'object' &&
+            !Array.isArray(previous) &&
+            previous.faq !== undefined
+          ) {
+            payload.faq = previous.faq;
+          }
+        }
         return db.articleDraft.update({
           where: { id: draftId, authorId, version: input.version },
           data: {
@@ -211,6 +247,7 @@ export class ArticleDraftService {
           coverMediaId: article.coverMediaId,
           coverImageAlt: article.coverImageAlt,
           bodyHtml: article.bodyHtml,
+          faq: readArticleFaq(article.faq),
           keyPoints: article.keyPoints,
           categoryId: article.categoryId,
           tagIds: article.tags.map((assignment) => assignment.tagId),
@@ -310,17 +347,22 @@ export class ArticleDraftService {
         : {};
     const cleaned: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(source)) {
-      if (value === null) continue;
+      if (key !== 'faq' && value === null) continue;
       if (value === '' && optionalEmptyToOmit.has(key)) continue;
       cleaned[key] = value;
     }
     const dto = plainToInstance(CreateArticleDto, cleaned);
     const errors = await validate(dto, {
       whitelist: true,
+      forbidNonWhitelisted: true,
       forbidUnknownValues: true,
     });
-    if (errors.length > 0) {
-      throw validationException(errors);
+    // Preserve legacy handling of unknown top-level form keys; FAQ children are strict.
+    const relevant = errors.filter(
+      (error) => !error.constraints?.whitelistValidation,
+    );
+    if (relevant.length > 0) {
+      throw validationException(relevant);
     }
     return dto;
   }

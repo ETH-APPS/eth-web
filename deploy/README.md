@@ -6,14 +6,32 @@ utama status layanan dan alur rilis. Peta dokumentasi ada di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md), dan detail CMS production
 di [cms-production.md](cms-production.md).
 
-## Persiapan CRM — belum aktif di VM
+## CRM — staging sudah dapat diakses, production menunggu aktivasi
 
 CI/CD CRM disiapkan untuk `crm-staging.ethcargoindo.com` dan
 `crm.ethcargoindo.com`, dengan check PR, build staging, promosi image staging
 yang sama ke production, rollback, dan retensi storage. Langkah CRM berada
 sesudah web dan hanya aktif jika marker provisioning environment sudah dibuat
-operator. Bootstrap dua launcher baru, update tool storage, route Caddy, dan
-Named Tunnel belum dijalankan. Baca [runbook CRM](crm.md) sebelum aktivasi.
+operator. Pada 3 Desember, update tool storage dan bootstrap dua launcher CRM
+sudah diterima dari output VM; dry-run lulus dengan ruang 40,53 GiB dan tidak
+ada kandidat cleanup. Dua route CRM sudah diterapkan dengan reload SIGUSR1;
+pemeriksaan gateway pada web/CMS kedua environment semuanya HTTP 200.
+Override HTTP/2 sudah diaktifkan pada
+3 Desember 12.03 WIB; empat koneksi tunnel terdaftar memakai HTTP/2. CRM staging
+sudah dapat diakses: halaman dan health HTTPS HTTP 200 dengan TLS valid.
+Hostname production belum dapat di-resolve saat pemeriksaan sebelum promosi;
+route Cloudflare production dan promosi artifact staging menjadi langkah
+berikutnya. Baca [progres serta runbook CRM](crm.md) sebelum melanjutkan.
+
+**Aktivasi dilanjutkan:** pengguna semula menunda perubahan tunnel hingga
+3 Desember pukul 12.00 WIB, kemudian meminta mulai sekarang setelah persiapan
+file selesai. Restart Named Tunnel sempat memulihkan HTTPS
+website utama, tetapi log berikutnya menunjukkan timeout QUIC berulang, sehingga
+koneksi belum dinyatakan stabil hanya dari restart QUIC. Aktivasi HTTP/2 pada
+12.03 WIB sudah menghasilkan empat koneksi dan pre-check PASS. Pemeriksaan HTTPS
+website utama dari luar mendapat HTTP 200 dengan TLS valid; output pemantauan
+berikutnya tidak menunjukkan timeout/reconnect baru. Route Caddy CRM sudah
+diterima; langkah berikutnya hostname Cloudflare dan bootstrap container CRM.
 
 ## Status VM dan lifecycle storage — 2 Desember 2026
 
@@ -35,8 +53,10 @@ Cleanup otomatis setelah rilis staging juga sudah terbukti di log
 PR #24: mode APPLY 14 detik, 5 image dan 4 worktree dihapus, 1 manifest diarsipkan;
 ruang kosong naik dari 57,54 ke 60,42 GiB. Snapshot image, Docker storage, dan bukti penerimaan ada di
 [runbook lifecycle storage](storage-lifecycle.md#status-vm--2-desember-2026).
-Patch sudah masuk `staging`; promosi ke `main` belum disetujui. Policy VM dan
-status promosi source adalah dua hal terpisah.
+Catatan promosi patch pada 2 Desember masih menunggu main. Pada 3 Desember,
+pengguna mengonfirmasi promosi staging ke main dan VM mencatat SHA
+`839c53368483589ac66d324628d648d24feeaa32`. Policy VM dan status promosi source
+adalah dua hal terpisah.
 
 ## Riwayat rilis launcher — 1 Desember 2026
 

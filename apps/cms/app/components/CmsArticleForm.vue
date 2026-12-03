@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import type { ArticleBodyImageDraft } from '~/types/article'
 import type { ArticleDraft as ArticleDraftRecord, CreatedArticle, PublishedArticle, SaveArticleDraftPayload } from '#shared/types/article'
-import { createArticleDraft, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
+import { createArticleDraft, getCmsArticle, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
 import type { ApiErrorDetail, ApiErrorResponse } from '#shared/types/api'
 import { Send } from 'lucide-vue-next'
-import { formatArticleSchedule } from '~/utils/article-schedule'
+import { formatArticleSchedule, resolveScheduleChange, toWibScheduleInput } from '~/utils/article-schedule'
+import { useQueryClient } from '@tanstack/vue-query'
+import { articleJsonError, faqLimits } from '~/utils/article-faq'
+import { articleJsonLimit } from '#shared/utils/article-json'
 
 const props = defineProps<{
   mode: 'create' | 'edit' | 'draft'
   initial?: PublishedArticle
+  initialScheduled?: boolean
   draft?: ArticleDraftRecord
 }>()
 
@@ -16,6 +20,10 @@ const emit = defineEmits<{ saved: [article: CreatedArticle] }>()
 
 const initial = props.initial
 const draftPayload = props.draft?.payload
+const faq = useArticleFaq(initial, props.draft)
+const { state: faqState, content: faqContent, errors: faqErrors, panel: faqPanel, loading: faqLoading } = faq
+const queryClient = useQueryClient()
+let faqRequestKeys: number[] = []
 const title = ref(initial?.title ?? draftPayload?.title ?? '')
 const slug = ref(initial?.slug ?? draftPayload?.slug ?? '')
 const slugEdited = ref(false)
@@ -58,11 +66,19 @@ const coverInput = ref<HTMLInputElement | null>(null)
 const previewDialog = ref<HTMLDialogElement | null>(null)
 const notice = ref('')
 const canSchedule = props.mode === 'create' || (props.mode === 'draft' && !props.draft?.articleId)
-const publicationMode = ref<'now' | 'schedule'>('now')
-const scheduleInput = ref('')
+const currentSchedule = ref(props.initialScheduled ? initial?.publishedAt : undefined)
+const publicationTime = ref(initial?.publishedAt)
+const scheduleNotice = ref('')
+const publicationMode = ref<'now' | 'schedule' | ''>('')
+const publicationError = ref('')
+const scheduleInput = ref(currentSchedule.value ? toWibScheduleInput(currentSchedule.value) : '')
 const scheduleError = ref('')
 const savedSchedule = ref<string>()
-const submitLabel = computed(() => props.mode === 'edit' ? 'Simpan perubahan' : publicationMode.value === 'schedule' ? 'Jadwalkan artikel' : 'Terbitkan artikel')
+const publicationReview = useTemplateRef<HTMLDialogElement>('publicationReview')
+const pendingScheduledAt = ref<string>()
+const reviewTime = ref<string>()
+const confirmingPublication = ref(false)
+const submitLabel = computed(() => props.mode === 'edit' ? 'Simpan perubahan' : !canSchedule ? 'Terbitkan artikel' : publicationMode.value === 'schedule' ? 'Jadwalkan artikel' : publicationMode.value === 'now' ? 'Terbitkan artikel' : 'Pilih waktu terbit')
 const errors = reactive({ title: '', slug: '', metaDescription: '', seoTitle: '', seoDescription: '', seoKeywords: '', cover: '', coverAlt: '', body: '', category: '', keyPoints: '' })
 const { user } = useAuth()
 const {
@@ -90,6 +106,9 @@ const {
   isPublishing: isPublishingArticle,
   publishResult,
   publishErrorMessage,
+  publishErrorCode,
+  publishConflict,
+  publicationUncertain,
   fieldErrors,
   verificationWarning,
 } = useCreateArticle()
@@ -98,7 +117,46 @@ const draftId = ref(props.draft?.id ?? '')
 const draftVersion = ref(props.draft?.version ?? 0)
 const saveState = ref<'idle' | 'saving' | 'saved' | 'failed' | 'conflict'>('idle')
 const isPreparingDraftPublish = ref(false)
-const isPublishing = computed(() => isPreparingDraftPublish.value || isPublishingArticle.value)
+const isPublishing = computed(() => confirmingPublication.value || isPreparingDraftPublish.value || isPublishingArticle.value)
+const faqBusy = computed(() => isPublishing.value || saveState.value === 'saving' || !!publishResult.value)
+const faqSignature = computed(() => JSON.stringify([faqState.value, faqContent.subtitle, faqContent.description, faqContent.items]))
+const savedFaqSignature = ref(faqSignature.value)
+// Fetching the live FAQ for a legacy revision is initialization, not an edit.
+watch(faqSignature, () => {
+  if (faqLoading.value && faqState.value !== 'unknown') savedFaqSignature.value = faqSignature.value
+  if (saveState.value === 'saved') saveState.value = 'idle'
+}, { flush: 'sync' })
+function toggleFaq(enabled: boolean) {
+  faqErrors.value = {}
+  faq.toggle(enabled)
+}
+function moveFaq(index: number, direction: number) {
+  const items = faqContent.items
+  const target = index + direction
+  if (faqBusy.value || target < 0 || target >= items.length) return
+  const active = document.activeElement as HTMLElement | null
+  const [item] = items.splice(index, 1)
+  if (item) items.splice(target, 0, item)
+  void nextTick(() => {
+    if (active?.isConnected && !active.matches(':disabled')) active.focus()
+    else document.getElementById(`faq-${item?.uiKey}-question`)?.focus()
+  })
+}
+function removeFaq(index: number) {
+  const item = faqContent.items[index]
+  if (!item || faqBusy.value) return
+  if ((item.question.trim() || item.answerHtml.replace(/<p><\/p>/g, '').trim()) && !window.confirm('Hapus pertanyaan beserta jawabannya?')) return
+  faqContent.items.splice(index, 1)
+  delete faqErrors.value[`${item.uiKey}.question`]
+  delete faqErrors.value[`${item.uiKey}.answerHtml`]
+  void nextTick(() => document.getElementById('faq-add')?.focus())
+}
+function addFaq() {
+  if (faqBusy.value || faqContent.items.length >= faqLimits.items) return
+  const item = faq.newItem()
+  faqContent.items.push(item)
+  void nextTick(() => document.getElementById(`faq-${item.uiKey}-question`)?.focus())
+}
 let allowLeave = false
 
 function isApiError(error: unknown): ApiErrorDetail | undefined {
@@ -115,7 +173,8 @@ const seoKeywords = computed(() => seoKeywordsInput.value.split(',').map(keyword
 const selectedCategory = computed(() => categories.value.find(item => item.id === categoryId.value))
 const selectedTags = computed(() => availableTags.value.filter(item => selectedTagIds.value.includes(item.id)))
 const isDirty = computed(() => Boolean(
-  title.value
+  faqSignature.value !== savedFaqSignature.value
+  || title.value
   || metaDescription.value
   || seoTitle.value
   || seoDescription.value
@@ -313,6 +372,7 @@ function validate() {
 }
 
 function applyApiFieldErrors() {
+  faq.applyErrors(fieldErrors.value, faqRequestKeys)
   if (fieldErrors.value.scheduledAt?.length) scheduleError.value = 'Pilih tanggal dan jam tayang yang belum lewat (WIB).'
   if (fieldErrors.value.title?.length) errors.title = 'Judul artikel tidak valid.'
   if (fieldErrors.value.slug?.length) errors.slug = 'Slug artikel tidak valid atau sudah digunakan.'
@@ -327,9 +387,11 @@ function applyApiFieldErrors() {
   if (fieldErrors.value.keyPoints?.length) errors.keyPoints = 'Poin utama tidak valid.'
 }
 
-function draftPayloadSnapshot(): SaveArticleDraftPayload {
+function draftPayloadSnapshot(faqInput: SaveArticleDraftPayload['faq']): SaveArticleDraftPayload {
+  const faqFields = faqInput === undefined ? {} : { faq: faqInput }
   const normalizedBody = typeof DOMParser === 'undefined' ? null : new DOMParser().parseFromString(bodyHtml.value, 'text/html').body
   if (!normalizedBody) return {
+    ...faqFields,
     title: title.value || null, slug: slug.value || null, metaDescription: metaDescription.value || null,
     seoTitle: seoTitle.value || null, seoDescription: seoDescription.value || null, seoKeywords: seoKeywords.value,
     coverMediaId: coverMediaId.value || null, coverImageAlt: coverAlt.value || null, bodyHtml: bodyHtml.value || null,
@@ -344,6 +406,7 @@ function draftPayloadSnapshot(): SaveArticleDraftPayload {
     image.removeAttribute('data-local-image-id')
   }
   return {
+    ...faqFields,
     title: title.value || null, slug: slug.value || null, metaDescription: metaDescription.value || null,
     seoTitle: seoTitle.value || null, seoDescription: seoDescription.value || null,
     seoKeywords: seoKeywords.value, coverMediaId: coverMediaId.value || null, coverImageAlt: coverAlt.value || null,
@@ -353,9 +416,16 @@ function draftPayloadSnapshot(): SaveArticleDraftPayload {
 }
 
 
-async function performSave(): Promise<boolean> {
+async function performSave(forPublish = false): Promise<boolean> {
   if (saveState.value === 'conflict') return false
   if (saveState.value === 'saving') return false
+  if (!faq.validate(forPublish)) {
+    notice.value = 'Periksa kembali FAQ sebelum menyimpan draft.'
+    return false
+  }
+  fieldErrors.value = {}
+  faqRequestKeys = faqContent.items.map(item => item.uiKey)
+  const faqInput = faq.snapshot(forPublish)
   saveState.value = 'saving'
   try {
     if (coverFile.value) {
@@ -371,12 +441,20 @@ async function performSave(): Promise<boolean> {
       image.previewUrl = uploadedBodyImage.url
       image.file = undefined
     }
-    const payload = draftPayloadSnapshot()
+    const payload = { ...draftPayloadSnapshot(faqInput), ...(draftId.value ? { version: draftVersion.value } : {}) }
+    if (new TextEncoder().encode(JSON.stringify(payload)).byteLength > articleJsonLimit) {
+      saveState.value = 'failed'
+      notice.value = articleJsonError
+      return false
+    }
     const result = draftId.value
       ? await updateArticleDraft($api, draftId.value, { ...payload, version: draftVersion.value })
       : await createArticleDraft($api, payload)
     draftId.value = result.id
     draftVersion.value = result.version
+    savedFaqSignature.value = faqSignature.value
+    void queryClient.invalidateQueries({ queryKey: ['articles', 'draft', result.id], refetchType: 'inactive' })
+    void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
     saveState.value = 'saved'
     return true
   } catch (error) {
@@ -384,6 +462,7 @@ async function performSave(): Promise<boolean> {
     if (detail) {
       saveState.value = detail.code === 'ARTICLE_DRAFT_VERSION_CONFLICT' ? 'conflict' : 'failed'
       if (detail.fields) fieldErrors.value = detail.fields
+      applyApiFieldErrors()
       notice.value = detail.code === 'ARTICLE_DRAFT_VERSION_CONFLICT'
         ? 'Draft ini diubah di tempat lain. Muat ulang versi server sebelum menyimpan kembali.'
         : detail.message
@@ -391,6 +470,8 @@ async function performSave(): Promise<boolean> {
       saveState.value = 'failed'
       notice.value = 'Draft gagal disimpan. Periksa koneksi lalu coba lagi.'
     }
+    const response = (error as { response?: { status?: number; config?: { url?: string } } })?.response
+    if (response?.status === 413) notice.value = response.config?.url?.endsWith('/assets') ? 'Ukuran gambar melebihi batas 5 MB.' : articleJsonError
     return false
   }
 }
@@ -405,8 +486,9 @@ async function saveDraftAndExit() {
 
 async function reloadServerDraft() {
   if (!draftId.value) return
+  if (!window.confirm('Muat versi server? Salin perubahan yang belum disimpan terlebih dahulu.')) return
   allowLeave = true
-  await navigateTo(`/articles/${draftId.value}/edit?draft=1`, { replace: true })
+  window.location.assign(`/articles/${draftId.value}/edit?draft=1`)
 }
 
 const deleteErrorMessage = computed(() => deleteError.value ? 'Artikel gagal dihapus. Coba lagi.' : '')
@@ -435,21 +517,87 @@ async function handleDelete() {
 }
 
 async function handlePublish() {
-  if (isPublishing.value || saveState.value === 'saving' || publishResult.value) return
+  if (isPublishing.value || saveState.value === 'saving' || publishResult.value || publicationUncertain.value) return
+  publicationError.value = ''
   scheduleError.value = ''
   let scheduledAt: string | undefined
-  if (canSchedule && publicationMode.value === 'schedule') {
-    const date = new Date(`${scheduleInput.value}:00+07:00`)
-    if (!scheduleInput.value || !(date.getTime() > Date.now())) {
-      scheduleError.value = 'Pilih tanggal dan jam tayang yang belum lewat (WIB).'
-    } else {
-      scheduledAt = date.toISOString()
-    }
-  }
-  if (!validate() || scheduleError.value) {
-    notice.value = 'Periksa kembali kolom yang ditandai sebelum menyimpan artikel.'
+  let finalTime: string | undefined
+  if (currentSchedule.value && Date.parse(currentSchedule.value) <= Date.now()) {
+    confirmingPublication.value = true
+    try { await refreshAfterPublication() } finally { confirmingPublication.value = false }
     return
   }
+  if (canSchedule && !publicationMode.value) {
+    publicationError.value = 'Pilih terbitkan sekarang atau jadwalkan artikel.'
+  }
+  if (currentSchedule.value || (canSchedule && publicationMode.value === 'schedule')) {
+    const schedule = resolveScheduleChange(scheduleInput.value, currentSchedule.value)
+    if (!schedule.valid) {
+      scheduleError.value = 'Pilih tanggal dan jam tayang yang belum lewat (WIB).'
+    } else {
+      scheduledAt = 'scheduledAt' in schedule ? schedule.scheduledAt : undefined
+      finalTime = schedule.finalTime
+    }
+  }
+  const validArticle = validate()
+  const validFaq = faq.validate(true)
+  if (!validArticle || !validFaq || publicationError.value || scheduleError.value) {
+    notice.value = 'Periksa kembali kolom yang ditandai sebelum menyimpan artikel.'
+    if (publicationError.value) document.getElementById('publication-now')?.focus()
+    return
+  }
+  if (canSchedule || currentSchedule.value) {
+    pendingScheduledAt.value = scheduledAt
+    reviewTime.value = finalTime
+    publicationReview.value?.showModal()
+    return
+  }
+  await publishConfirmed()
+}
+
+async function confirmPublication() {
+  if (isPublishing.value) return
+  const scheduledAt = pendingScheduledAt.value
+  if (currentSchedule.value && Date.parse(currentSchedule.value) <= Date.now()) {
+    publicationReview.value?.close()
+    confirmingPublication.value = true
+    try { await refreshAfterPublication() } finally { confirmingPublication.value = false }
+    return
+  }
+  if (scheduledAt && !(new Date(scheduledAt).getTime() > Date.now())) {
+    publicationReview.value?.close()
+    scheduleError.value = 'Waktu tayang sudah lewat. Pilih tanggal dan jam baru (WIB).'
+    return
+  }
+  publicationReview.value?.close()
+  confirmingPublication.value = true
+  try {
+    await publishConfirmed(scheduledAt)
+  } finally {
+    confirmingPublication.value = false
+  }
+}
+
+async function refreshAfterPublication() {
+  if (!initial) return
+  try {
+    const latest = await getCmsArticle($api, initial.id)
+    queryClient.setQueryData(['articles', 'cms-detail', initial.id], latest)
+    void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
+    currentSchedule.value = latest.status === 'SCHEDULED' ? latest.publishedAt : undefined
+    publicationTime.value = latest.publishedAt
+    scheduleInput.value = currentSchedule.value ? toWibScheduleInput(currentSchedule.value) : ''
+    scheduleError.value = ''
+    scheduleNotice.value = currentSchedule.value
+      ? 'Waktu tayang berubah. Periksa jadwal terbaru sebelum menyimpan kembali.'
+      : 'Artikel sudah tayang dan jadwal tidak dapat diubah lagi. Perubahan isi masih ada di form; pilih Simpan perubahan untuk menyimpannya sebagai artikel terbit.'
+  } catch {
+    scheduleNotice.value = 'Status terbaru tidak dapat dimuat. Perubahan isi masih ada di form. Periksa sesi atau koneksi, lalu coba lagi.'
+  }
+}
+
+async function publishConfirmed(scheduledAt?: string) {
+  faqRequestKeys = faqContent.items.map(item => item.uiKey)
   if (props.mode === 'draft') {
     if (saveState.value === 'conflict') return
     isPreparingDraftPublish.value = true
@@ -457,18 +605,19 @@ async function handlePublish() {
     fieldErrors.value = {}
     try {
       // Publish the version that contains the current form, including new body images.
-      if (!await performSave()) {
+      if (!await performSave(true)) {
         applyApiFieldErrors()
         return
       }
-      const article = await publishDraft(draftId.value, draftVersion.value, scheduledAt)
+      const article = await publishDraft(draftId.value, draftVersion.value, faq.snapshot(true), scheduledAt)
       if (scheduledAt) savedSchedule.value = article.publishedAt
       emit('saved', article)
       allowLeave = true
-      if (!scheduledAt) await navigateTo('/articles')
+      if (!scheduledAt && !verificationWarning.value) await navigateTo('/articles')
       else window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch {
       applyApiFieldErrors()
+      if (publishConflict.value) saveState.value = 'conflict'
     } finally {
       isPreparingDraftPublish.value = false
     }
@@ -490,18 +639,25 @@ async function handlePublish() {
       ...(coverFile.value ? { coverFile: coverFile.value } : { existingCoverMediaId: coverMediaId.value }),
       coverImageAlt: coverAlt.value.trim(),
       bodyHtml: bodyHtml.value,
+      faq: faq.snapshot(true),
       bodyImages: bodyImages.value,
       keyPoints: keyPoints.value.map(point => point.value.trim()).filter(Boolean),
       categoryId: categoryId.value,
       tagIds: selectedTagIds.value,
       ...(bannerId.value ? { bannerId: bannerId.value } : {}),
       authorId: user.value.id,
-    }, scheduledAt)
-    if (scheduledAt) savedSchedule.value = article.publishedAt
+    }, scheduledAt, !!currentSchedule.value)
+    if (Date.parse(article.publishedAt) > Date.now() && (scheduledAt || currentSchedule.value)) savedSchedule.value = article.publishedAt
+    if (props.mode === 'edit') {
+      currentSchedule.value = savedSchedule.value
+      publicationTime.value = article.publishedAt
+    }
+    scheduleNotice.value = ''
     emit('saved', article)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   } catch {
     applyApiFieldErrors()
+    if (publishErrorCode.value === 'ARTICLE_ALREADY_PUBLISHED') await refreshAfterPublication()
   }
 }
 </script>
@@ -515,33 +671,46 @@ async function handlePublish() {
         <p class="mt-1 text-[12px] text-text-disable">Susun konten dan periksa tampilannya sebelum dipublikasikan.</p>
       </div>
       <div class="flex w-full flex-wrap gap-2 sm:w-auto">
-        <button v-if="mode !== 'edit'" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
+        <button v-if="mode !== 'edit' && !publishResult" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
         <button v-if="saveState === 'conflict'" type="button" class="min-h-11 rounded-lg border border-error-600 px-3 text-[11px] text-error-700" @click="reloadServerDraft">Muat ulang versi server</button>
         <button type="button" class="min-h-11 rounded-lg border border-primary-500 px-4 text-[12px] font-semibold text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openPreview">Pratinjau</button>
-        <button v-if="(mode === 'edit' && initial) || mode === 'draft'" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
+        <button v-if="(mode === 'edit' && initial) || (mode === 'draft' && !publishResult)" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
       </div>
     </div>
 
     <p v-if="notice" role="alert" class="mb-5 rounded-lg border border-primary-100 bg-primary-50 px-4 py-3 text-[12px] text-primary-600">{{ notice }}</p>
     <div v-if="publishResult" role="status" class="mb-5 rounded-lg border border-[#b9e4cc] bg-[#effaf4] px-4 py-3 text-[12px] text-[#187548]">
-      <p class="font-semibold">{{ savedSchedule ? 'Jadwal tayang tersimpan.' : 'Artikel berhasil diterbitkan.' }}</p>
+      <p class="font-semibold">{{ savedSchedule ? 'Jadwal tayang tersimpan.' : mode === 'edit' ? 'Perubahan artikel tersimpan.' : 'Artikel berhasil diterbitkan.' }}</p>
       <p v-if="savedSchedule" class="mt-1">Waktu tayang: {{ formatArticleSchedule(savedSchedule) }}.</p>
       <p class="mt-1">{{ publishResult.title }} · ID {{ publishResult.id }} · /artikel/{{ publishResult.slug }}</p>
-      <NuxtLink v-if="savedSchedule" to="/articles" class="mt-2 inline-block font-semibold underline">Lihat daftar artikel</NuxtLink>
+      <NuxtLink v-if="savedSchedule || (mode === 'draft' && verificationWarning)" to="/articles" class="mt-2 inline-block font-semibold underline">Lihat daftar artikel</NuxtLink>
     </div>
-    <p v-if="publishErrorMessage" role="alert" class="mb-5 rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">{{ publishErrorMessage }}</p>
+    <p v-if="scheduleNotice" role="alert" class="mb-5 rounded-lg border border-warning-400 bg-[#fffbeb] px-4 py-3 text-[12px] text-warning-700">{{ scheduleNotice }}</p>
+    <p v-if="publishErrorMessage && !(publishErrorCode === 'ARTICLE_ALREADY_PUBLISHED' && scheduleNotice)" role="alert" class="mb-5 rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">{{ publishErrorMessage }}</p>
     <p v-if="verificationWarning" role="alert" class="mb-5 rounded-lg border border-warning-400 bg-[#fffbeb] px-4 py-3 text-[12px] text-warning-700">{{ verificationWarning }}</p>
 
     <fieldset v-if="canSchedule && !publishResult" :disabled="isPublishing" class="mb-5 rounded-lg border border-border-200 bg-bg-0 px-5 py-4">
       <legend class="px-1 text-[13px] font-semibold text-text-secondary">Waktu terbit</legend>
+      <p class="text-[12px] text-text-tertiary">Pilih waktu terbit secara sadar sebelum mengirim artikel.</p>
       <div class="flex flex-wrap gap-x-5 gap-y-2 text-[12px] text-text-secondary">
-        <label class="flex min-h-11 cursor-pointer items-center gap-2"><input v-model="publicationMode" type="radio" name="publication-mode" value="now" class="publication-radio size-4 appearance-none rounded-full border border-border-300 bg-white checked:border-4 checked:border-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"> Terbitkan sekarang</label>
-        <label class="flex min-h-11 cursor-pointer items-center gap-2"><input v-model="publicationMode" type="radio" name="publication-mode" value="schedule" class="publication-radio size-4 appearance-none rounded-full border border-border-300 bg-white checked:border-4 checked:border-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600" @change="scheduleError = ''"> Jadwalkan</label>
+        <label class="flex min-h-11 cursor-pointer items-center gap-2"><input id="publication-now" v-model="publicationMode" type="radio" name="publication-mode" value="now" :aria-invalid="!!publicationError" :aria-describedby="publicationError ? 'publication-mode-error' : undefined" class="publication-radio size-4 appearance-none rounded-full border border-border-300 bg-white checked:border-4 checked:border-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600" @change="publicationError = ''"> Terbitkan sekarang</label>
+        <label class="flex min-h-11 cursor-pointer items-center gap-2"><input v-model="publicationMode" type="radio" name="publication-mode" value="schedule" :aria-invalid="!!publicationError" :aria-describedby="publicationError ? 'publication-mode-error' : undefined" class="publication-radio size-4 appearance-none rounded-full border border-border-300 bg-white checked:border-4 checked:border-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600" @change="publicationError = ''; scheduleError = ''"> Jadwalkan</label>
       </div>
+      <p v-if="publicationError" id="publication-mode-error" role="alert" class="text-[11px] text-error-600">{{ publicationError }}</p>
       <div v-if="publicationMode === 'schedule'" class="mt-2 max-w-xs">
         <p id="article-schedule-label" :class="labelClass">Tanggal dan jam tayang (WIB)</p>
         <CmsArticleSchedulePicker v-model="scheduleInput" :invalid="!!scheduleError" @update:model-value="scheduleError = ''" />
         <p v-if="scheduleError" id="article-schedule-error" class="mt-1 text-[11px] text-error-600">{{ scheduleError }}</p>
+      </div>
+    </fieldset>
+
+    <fieldset v-if="currentSchedule && !publishResult" :disabled="isPublishing" class="mb-5 min-w-0 rounded-lg border border-border-200 bg-bg-0 px-5 py-4">
+      <legend class="px-1 text-[12px] font-semibold text-text-secondary">Terjadwal</legend>
+      <p class="text-[12px] text-text-tertiary">Jadwal saat ini: <time :datetime="currentSchedule">{{ formatArticleSchedule(currentSchedule) }}</time>. Artikel belum publik.</p>
+      <div class="mt-2 max-w-xs">
+        <p id="article-schedule-label" :class="labelClass">Tanggal dan jam tayang (WIB)</p>
+        <CmsArticleSchedulePicker v-model="scheduleInput" :invalid="!!scheduleError" @update:model-value="scheduleError = ''" />
+        <p v-if="scheduleError" id="article-schedule-error" role="alert" class="mt-1 text-[11px] text-error-600">{{ scheduleError }}</p>
       </div>
     </fieldset>
 
@@ -597,16 +766,73 @@ async function handlePublish() {
           <CmsArticleEditor v-model="bodyHtml" v-model:images="bodyImages" />
           <p v-if="errors.body" class="border-t border-border-200 px-5 py-2 text-[11px] text-error-600">{{ errors.body }}</p>
         </section>
+
+        <section ref="faqPanel" tabindex="-1" class="min-w-0 rounded-lg border border-border-200 bg-bg-0" aria-labelledby="faq-title">
+          <header class="border-b border-border-200 px-4 py-5 sm:px-6">
+            <h2 id="faq-title" class="text-[16px] font-semibold text-primary-500">FAQ Artikel</h2>
+            <p class="mt-1 text-[11px] text-text-tertiary">Opsional. Tambahkan pertanyaan dan jawaban khusus artikel ini.</p>
+          </header>
+          <fieldset :disabled="faqBusy" class="min-w-0 space-y-4 px-4 py-4 sm:px-6">
+            <div v-if="faqState === 'unknown'" class="space-y-2 text-xs text-text-secondary">
+              <p>{{ faqLoading ? 'Memuat FAQ artikel asal…' : 'FAQ artikel asal belum diketahui. Simpan draft untuk mempertahankannya, atau pilih pengganti sebelum menerbitkan.' }}</p>
+              <div class="flex flex-wrap gap-2">
+                <button v-if="draft?.articleId && draftPayload?.slug" type="button" :disabled="faqLoading" class="faq-button" @click="faq.loadLive">Muat FAQ asal</button>
+                <button type="button" class="faq-button" @click="toggleFaq(true)">Buat FAQ pengganti</button>
+                <button type="button" class="faq-button" @click="toggleFaq(false)">Tetapkan tanpa FAQ</button>
+              </div>
+            </div>
+            <label v-else class="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-text-secondary">
+              <input type="checkbox" class="size-4 accent-primary-500" :checked="faqState === 'enabled'" @change="toggleFaq(($event.target as HTMLInputElement).checked)">
+              Tampilkan FAQ
+            </label>
+            <p v-if="faqErrors.faq" role="alert" class="text-xs wrap-anywhere text-error-700">{{ faqErrors.faq }}</p>
+            <div v-if="faqState === 'enabled'" class="min-w-0 space-y-4">
+              <div>
+                <label for="faq-subtitle" :class="labelClass">Subjudul FAQ (maks. 180 karakter)</label>
+                <input id="faq-subtitle" v-model="faqContent.subtitle" type="text" :class="[inputClass, 'min-h-11 min-w-0']" :aria-invalid="!!faqErrors.subtitle" :aria-describedby="faqErrors.subtitle ? 'faq-subtitle-error' : undefined">
+                <p v-if="faqErrors.subtitle" id="faq-subtitle-error" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors.subtitle }}</p>
+              </div>
+              <div>
+                <label for="faq-description" :class="labelClass">Deskripsi FAQ (maks. 1.000 karakter)</label>
+                <textarea id="faq-description" v-model="faqContent.description" rows="3" :class="[inputClass, 'min-w-0 resize-y']" :aria-invalid="!!faqErrors.description" :aria-describedby="faqErrors.description ? 'faq-description-error' : undefined" />
+                <p v-if="faqErrors.description" id="faq-description-error" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors.description }}</p>
+              </div>
+              <ol class="min-w-0 space-y-3">
+                <li v-for="(item, index) in faqContent.items" :key="item.uiKey" class="min-w-0 space-y-3 rounded-lg border border-border-200 p-3 sm:p-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-xs font-semibold text-text-secondary">Pertanyaan {{ index + 1 }}</h3>
+                    <div class="flex flex-wrap gap-1">
+                      <button type="button" class="faq-button" :aria-label="`Naikkan pertanyaan ${index + 1}`" :disabled="index === 0" @click="moveFaq(index, -1)">Naik</button>
+                      <button type="button" class="faq-button" :aria-label="`Turunkan pertanyaan ${index + 1}`" :disabled="index === faqContent.items.length - 1" @click="moveFaq(index, 1)">Turun</button>
+                      <button type="button" class="faq-button text-error-700" :aria-label="`Hapus pertanyaan ${index + 1}`" @click="removeFaq(index)">Hapus</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label :for="`faq-${item.uiKey}-question`" :class="labelClass">Pertanyaan (maks. 300 karakter)</label>
+                    <input :id="`faq-${item.uiKey}-question`" v-model="item.question" type="text" :class="[inputClass, 'min-h-11 min-w-0']" :aria-invalid="!!faqErrors[`${item.uiKey}.question`]" :aria-describedby="faqErrors[`${item.uiKey}.question`] ? `faq-${item.uiKey}-question-error` : undefined">
+                    <p v-if="faqErrors[`${item.uiKey}.question`]" :id="`faq-${item.uiKey}-question-error`" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors[`${item.uiKey}.question`] }}</p>
+                  </div>
+                  <CmsArticleFaqAnswerEditor :id="`faq-${item.uiKey}-answer`" v-model="item.answerHtml" :disabled="faqBusy" :error="faqErrors[`${item.uiKey}.answerHtml`]" />
+                </li>
+              </ol>
+              <div tabindex="-1" :aria-invalid="!!faqErrors.items" :aria-describedby="faqErrors.items ? 'faq-items-error' : undefined" class="flex flex-wrap items-center gap-2">
+                  <button id="faq-add" type="button" class="faq-button text-primary-600" :disabled="faqContent.items.length >= faqLimits.items" @click="addFaq">Tambah pertanyaan</button>
+                <span class="text-xs text-text-tertiary">{{ faqContent.items.length }} / {{ faqLimits.items }}</span>
+              </div>
+              <p v-if="faqErrors.items" id="faq-items-error" class="text-xs wrap-anywhere text-error-700">{{ faqErrors.items }}</p>
+            </div>
+          </fieldset>
+        </section>
       </div>
 
       <div class="min-w-0 space-y-4">
         <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="publication-title">
           <h2 id="publication-title" class="border-b border-border-200 px-5 py-5 text-[16px] font-semibold text-primary-500">Publikasi</h2>
           <dl class="space-y-3 px-5 py-5 text-[11px]">
-            <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Status</dt><dd class="text-right font-medium text-text-secondary">Belum diterbitkan</dd></div>
+            <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Status</dt><dd class="text-right font-medium text-text-secondary">{{ currentSchedule ? 'Terjadwal' : publicationTime ? 'Terbit' : 'Belum diterbitkan' }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Penulis</dt><dd class="text-right font-medium text-text-secondary">{{ user ? [user.firstName, user.lastName].filter(Boolean).join(' ') : 'Dari akun CMS' }}</dd></div>
-            <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Tanggal terbit</dt><dd class="text-right font-medium text-text-secondary">Setelah dipublikasikan</dd></div>
-            <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Visibilitas</dt><dd class="text-right font-medium text-text-secondary">Publik saat terbit</dd></div>
+            <div class="flex justify-between gap-3"><dt class="text-text-tertiary">{{ currentSchedule ? 'Waktu tayang' : 'Tanggal terbit' }}</dt><dd class="text-right font-medium text-text-secondary"><time v-if="publicationTime" :datetime="publicationTime">{{ formatArticleSchedule(publicationTime) }}</time><template v-else>Setelah dipublikasikan</template></dd></div>
+            <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Visibilitas</dt><dd class="text-right font-medium text-text-secondary">{{ publicationTime && !currentSchedule ? 'Publik' : 'Publik saat terbit' }}</dd></div>
           </dl>
         </section>
 
@@ -717,6 +943,16 @@ async function handlePublish() {
         <div v-if="bodyHtml" class="article-preview text-[14px] leading-7 text-text-secondary" v-html="bodyHtml" />
         <p v-else class="text-[14px] leading-7 text-text-secondary">Isi artikel akan tampil di sini.</p>
         <ul v-if="keyPoints.some(point => point.value.trim())" class="list-disc space-y-1 pl-5 text-[13px] text-text-secondary"><li v-for="point in keyPoints.filter(item => item.value.trim())" :key="point.id">{{ point.value }}</li></ul>
+        <section v-if="faqState === 'enabled'" class="min-w-0 space-y-3 border-t border-border-200 pt-4 text-sm wrap-anywhere" aria-labelledby="faq-preview-title">
+          <h3 id="faq-preview-title" class="font-semibold text-primary-600">FAQ Artikel</h3>
+          <p class="text-xs text-text-tertiary">Pratinjau editor; validasi akhir dilakukan saat publikasi.</p>
+          <p v-if="faqContent.subtitle" class="font-semibold">{{ faqContent.subtitle }}</p>
+          <p v-if="faqContent.description" class="whitespace-pre-wrap">{{ faqContent.description }}</p>
+          <div v-for="item in faqContent.items" :key="item.uiKey" class="space-y-1">
+            <p class="font-semibold">{{ item.question || 'Pertanyaan belum diisi' }}</p>
+            <CmsArticleFaqPreview v-if="item.answerHtml" :html="item.answerHtml" />
+          </div>
+        </section>
       </div>
     </dialog>
 
@@ -757,22 +993,44 @@ async function handlePublish() {
         </div>
       </form>
     </dialog>
+    <dialog ref="publicationReview" aria-labelledby="publication-review-title" class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-border-200 bg-white p-5 text-text-secondary shadow-xl backdrop:bg-black/40 sm:p-6">
+      <h2 id="publication-review-title" class="text-[18px] font-semibold">Periksa waktu terbit</h2>
+      <p class="mt-3 text-[13px] font-medium">{{ title.trim() }}</p>
+      <p class="mt-1 break-all text-[11px] text-text-tertiary">/artikel/{{ slug }}</p>
+      <p v-if="reviewTime" class="mt-4 rounded-lg bg-primary-50 p-3 text-[13px] text-primary-600">Artikel akan tayang pada <strong>{{ formatArticleSchedule(reviewTime) }}</strong>.</p>
+      <p v-else class="mt-4 rounded-lg bg-[#fffbeb] p-3 text-[13px] text-warning-700">Artikel akan langsung terlihat oleh publik setelah Anda mengonfirmasi.</p>
+      <div class="mt-5 flex flex-wrap justify-end gap-2">
+        <button type="button" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600" @click="publicationReview?.close()">Kembali dan periksa</button>
+        <button type="button" :disabled="isPublishing" class="min-h-11 rounded-lg bg-primary-500 px-4 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:opacity-60" @click="confirmPublication">{{ currentSchedule ? 'Simpan, tetap terjadwal' : reviewTime ? 'Ya, jadwalkan' : 'Ya, terbitkan sekarang' }}</button>
+      </div>
+    </dialog>
     <button
       v-if="!publishResult"
       type="submit"
-      :disabled="isPublishing"
+      :disabled="isPublishing || publicationUncertain"
       :title="submitLabel"
       :aria-label="submitLabel"
-      :class="publicationMode === 'schedule' ? 'h-14 gap-2 px-5 text-[12px] font-semibold' : 'size-14'"
+      :class="currentSchedule || (canSchedule && publicationMode !== 'now') ? 'h-14 gap-2 px-5 text-[12px] font-semibold' : 'size-14'"
       class="fixed right-6 bottom-6 z-30 flex items-center justify-center rounded-full bg-primary-500 text-white shadow-lg transition-colors hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
     >
       <Send :size="22" :stroke-width="1.9" aria-hidden="true" />
-      <span v-if="publicationMode === 'schedule'">{{ submitLabel }}</span>
+      <span v-if="currentSchedule || (canSchedule && publicationMode !== 'now')">{{ submitLabel }}</span>
     </button>
   </form>
 </template>
 
 <style scoped>
+.faq-button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 0.625rem;
+  border: 1px solid var(--color-border-200);
+  border-radius: 0.375rem;
+  background: var(--color-bg-0);
+  font-size: 0.75rem;
+}
+.faq-button:disabled { opacity: 0.5; }
+.faq-button:focus-visible { outline: 2px solid var(--color-primary-500); }
 @media (forced-colors: active) {
   .publication-radio { appearance: auto; }
 }

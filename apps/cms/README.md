@@ -104,6 +104,37 @@ respons server CMS. Keduanya juga dipakai dalam
 
 ## Status UI create artikel
 
+### FAQ per artikel
+
+Panel **FAQ Artikel** berada setelah editor isi pada create, edit, dan draft.
+Aktifkan **Tampilkan FAQ**, isi subjudul/deskripsi, lalu tambah dan urutkan
+pertanyaan dengan **Naik** / **Turun**. Jawaban mendukung tebal, miring, daftar,
+tautan, undo/redo; media tidak didukung dan tempelan berformat menjadi teks biasa.
+Menonaktifkan FAQ mempertahankan isian sementara di form, tetapi mengirim
+`faq: null` saat disimpan. FAQ aktif mengirim seluruh objek dalam urutan tampil.
+
+Draft boleh belum lengkap. Untuk revisi lama tanpa field `faq`, CMS mencoba
+memuat detail artikel asal. Jika tidak tersedia, simpan draft tanpa mengirim
+`faq`; publish ditahan sampai editor berhasil meninjau FAQ atau menetapkan
+penggantinya. Draft dengan HTML di luar format menampilkan sumber sebagai teks
+dan tidak menggantinya tanpa konfirmasi. Preview FAQ memakai elemen Vue dari
+schema editor, bukan HTML mentah. Batas 10.000 karakter dihitung pada HTML yang
+dikirim, tanpa atribut tautan yang akan ditambahkan kembali oleh API. Batas JSON
+gabungan 4 MiB memiliki pesan tersendiri, terpisah dari batas upload gambar.
+
+Verifikasi lokal dengan build CMS dan API simulasi: `pnpm --filter cms typecheck`,
+`pnpm --filter cms build`, `pnpm --filter cms test:auth` (15 tes, termasuk proxy
+FAQ dan JSON 413), serta `git diff --check` lulus. Browser Chrome menguji
+create/edit, reorder, error nested, hapus section, revisi, draft legacy, draft
+HTML mentah, tautan, batas respons yang lebih panjang dari input, dan jadwal.
+Matriks 320, 390, 768, 1023, 1024, 1280, 1440 px serta 1280×540 tidak menunjukkan
+overflow horizontal pada form, dialog tautan, dan preview. Screenshot lokal ada
+di `/tmp/cms-faq-artifacts/`. Tidak ada referensi Figma form pada tugas ini;
+pemeriksaan bukan validasi pixel-accurate atau pengujian lintas-browser.
+
+Lihat [handoff FAQ ke web](../../docs/article-cms/04-faq-cms-plan.md#handoff-cms-ke-web).
+Implementasi CMS tidak menampilkan FAQ di website publik.
+
 `/articles/create` menyediakan input judul, slug otomatis yang dapat dikoreksi,
 ringkasan, pratinjau sampul lokal, teks alternatif, isi artikel, poin utama,
 pengelompokan dari API, dan pratinjau artikel. Kategori/tag baru langsung disimpan
@@ -118,10 +149,21 @@ file yang sama.
 
 Untuk artikel baru (termasuk draft baru), pilih **Jadwalkan** pada **Waktu terbit**,
 isi tanggal dan jam dalam **WIB**, lalu klik **Jadwalkan artikel**. Upload dan
-validasi dilakukan saat itu juga. Daftar CMS menampilkan label **Terjadwal**
+validasi dilakukan saat itu juga. Form tidak memilih waktu terbit secara otomatis;
+pilih **Terbitkan sekarang** atau **Jadwalkan**, lalu periksa ringkasan terakhir
+sebelum mengonfirmasi. Daftar CMS menampilkan label **Terjadwal**
 dan jam tayang. Sebelum tayang, jadwal dapat dibatalkan dengan menghapus artikel
-terjadwal; pengubahan jam dan penjadwalan revisi artikel live tidak termasuk versi ini.
+terjadwal. Editor tidak bisa menjadwalkan ulang artikel yang sudah tayang atau
+menjadwalkan draft revisi.
 Editor tidak perlu tetap membuka CMS agar artikel tayang.
+
+Untuk mengubah artikel **Terjadwal**, pilih **Ubah** dari kartu mobile atau tabel
+desktop. Form memuat detail privat menurut ID dan menampilkan jadwal dalam WIB.
+Simpan isi saja atau pilih waktu tayang baru, lalu periksa judul, slug, dan jam
+tayang sebelum memilih **Simpan, tetap terjadwal**. Detail publik tetap tidak
+tersedia sebelum waktunya. Jika artikel mulai tayang saat form terbuka, CMS
+memuat ulang status dan mempertahankan perubahan isi yang belum disimpan. Jadwal
+tidak bisa diubah lagi; pilih **Simpan perubahan** untuk menyimpan isi saja.
 Halaman dashboard dan manajemen lain masih placeholder. Sidebar dan header
 berasal dari `app/layouts/dashboard.vue` untuk seluruh halaman dashboard.
 

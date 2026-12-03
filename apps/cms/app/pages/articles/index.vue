@@ -42,6 +42,12 @@ const articleStatus = {
   SCHEDULED: { label: 'Terjadwal', css: 'bg-[#fffbeb] text-warning-700' },
 } satisfies Record<ArticleItem['status'], { label: string; css: string }>
 
+function editPath(article: ArticleItem) {
+  if (article.status === 'DRAFT') return `/articles/${article.id}/edit?draft=1`
+  if (article.status === 'SCHEDULED') return `/articles/${article.id}/edit?cms=1`
+  return `/articles/${article.slug}/edit`
+}
+
 function submitFilters() {
   applyFilters({ search: searchInput.value, category: categoryInput.value })
 }
@@ -210,7 +216,7 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
               <div><dt class="text-text-disable">Diperbarui</dt><dd class="mt-1 text-text-tertiary">{{ formatDate(article.updatedAt) }}</dd></div>
             </dl>
             <div class="mt-3 flex justify-end gap-1">
-                <NuxtLink v-if="article.status !== 'SCHEDULED'" :to="article.status === 'PUBLISHED' ? `/articles/${article.slug}/edit` : `/articles/${article.id}/edit?draft=1`" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-11']">
+                <NuxtLink :to="editPath(article)" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-11']">
                 <Pencil :size="16" aria-hidden="true" />
               </NuxtLink>
               <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-11']" @click="askDelete(article)">
@@ -249,7 +255,7 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
                 <td class="px-6 py-3"><span :class="articleStatus[article.status].css" class="inline-block rounded-full px-2.5 py-1 text-[10px] font-medium">{{ articleStatus[article.status].label }}</span><time v-if="article.status === 'SCHEDULED'" :datetime="article.publishedAt" class="mt-1 block text-[10px] text-text-tertiary">{{ formatArticleSchedule(article.publishedAt) }}</time></td>
                 <td class="py-2 pr-6 pl-2">
                   <div class="flex items-center justify-end gap-0.5">
-                    <NuxtLink v-if="article.status !== 'SCHEDULED'" :to="article.status === 'PUBLISHED' ? `/articles/${article.slug}/edit` : `/articles/${article.id}/edit?draft=1`" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-9']">
+                    <NuxtLink :to="editPath(article)" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-9']">
                       <Pencil :size="16" aria-hidden="true" />
                     </NuxtLink>
                     <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-9']" @click="askDelete(article)">

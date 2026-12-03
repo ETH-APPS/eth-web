@@ -65,18 +65,20 @@ rilis tersebut; 65,09 GiB pada tabel berasal dari cleanup manual sebelumnya.
 Bukti GitHub Actions ini tidak membuktikan eksekusi timer atau health HTTPS
 production pada saat yang sama.
 
-## Tambahan CRM — source siap, update VM belum dilakukan
+## Tambahan CRM — tool VM sudah diupdate 3 Desember
 
 Tool repository kini mengenali keluarga image `eth-crm`, dua scope CRM,
 worktree/jurnalnya, dan lock deployment/promosi CRM. Lokasi CRM bersifat opsional
 sebelum bootstrap sehingga VM existing tetap bisa diperiksa. Jika container CRM
 sudah ada, container tersebut wajib running dan healthy sebelum cleanup.
 
-Update tool storage dari exact SHA yang ditinjau **sebelum memasang launcher
-CRM**; installer CRM menolak jika source tool terpasang belum identik. Gunakan
-installer lifecycle existing, yang mempertahankan policy termasuk enabled,
-kemudian periksa dry-run. Jangan menyimpulkan tool di VM sudah mengenali CRM
-hanya karena perubahan source ini tersedia. Urutannya ada di [runbook CRM](crm.md).
+Operator sudah mengupdate tool dari
+`839c53368483589ac66d324628d648d24feeaa32`, sebelum memasang launcher CRM.
+Checksum script terpasang cocok dan isi policy dipertahankan. Dry-run setelah
+update lulus tanpa warning/error, dengan `images=0 worktrees=0 manifests=0`,
+ruang 40,53 GiB, serta 4.950.772 inode bebas. Detail checksum dan progres launcher
+ada di [runbook CRM](crm.md). Ini membuktikan tool storage sudah mengenali CRM;
+container/domain CRM sendiri belum diaktifkan dan diverifikasi.
 
 Jurnal CRM per environment melindungi image ID baru/sebelumnya serta source dan
 artifact SHA. Minimal tiga revisi artifact terbaru, referensi kandidat/aktif,

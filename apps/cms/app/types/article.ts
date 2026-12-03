@@ -1,3 +1,5 @@
+import type { ArticleFaq } from '#shared/types/article'
+
 export interface ArticleBodyImageDraft {
   id: string
   file?: File
@@ -7,6 +9,7 @@ export interface ArticleBodyImageDraft {
 }
 
 export interface ArticleDraft {
+  faq?: ArticleFaq | null
   articleId?: string
   title: string
   slug: string
