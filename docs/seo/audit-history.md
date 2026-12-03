@@ -1,11 +1,14 @@
 # Bukti audit SEO per area
 
-Terakhir diperbarui: 10 November 2026 (Asia/Jakarta).
+Terakhir diperbarui: 4 Desember 2026 (Asia/Jakarta).
 
 Mulai dari [ringkasan progres](progress.md) untuk status yang mudah dilaporkan.
 Dokumen ini menyimpan metode, angka, URL sampel, dan batasan per area. Catatan
 sebelum pengelompokan ini tetap ada di [arsip lengkap](archive/2026-11-audit-notes.md).
 Hasil lokal tidak membuktikan kondisi deployment publik atau pengindeksan Google.
+Bagian awal merekam audit November; pembaruan sitemap 3 Desember ditambahkan
+di [bagian sitemap terbaru](#pembaruan-sitemap-3-desember-2026). Area lain belum
+diaudit ulang dalam pembaruan dokumentasi ini.
 
 ## 1. Semantik HTML dan bahasa
 
@@ -105,6 +108,8 @@ Preview nyata di aplikasi berbagi belum diuji.
 
 ## 5. Canonical, sitemap, robots, dan noindex
 
+### Snapshot 10 November 2026
+
 Canonical global di `apps/web/app/app.vue` memakai runtime site URL dan path aktif.
 Query/fragment dibuang, trailing slash selain root dinormalisasi. Search/tag
 dikecualikan karena query mengubah hasil dan keduanya sudah `noindex, follow`.
@@ -139,6 +144,61 @@ disepakati lagi dengan tim SEO sebelum domain final diluncurkan. Tidak ada
 perubahan kode dari masukan ini. Menurut [Google Search Central](https://developers.google.com/search/docs/crawling-indexing/block-indexing),
 `noindex` mengatur kemunculan pada hasil pencarian; akses ke konten privat
 tetap memerlukan autentikasi atau pembatasan akses.
+
+### Pembaruan sitemap 3 Desember 2026
+
+Implementasi pada commit
+[`372c5ef`](https://github.com/ETH-APPS/eth-web/commit/372c5ef93bcc07c2759ab020a70c2cfab2b2f987)
+sudah di-push ke `origin/dev`. Catatan ini menggantikan cakupan sitemap 16 URL
+di snapshot November, bukan membuktikan kondisi deployment publik terbaru.
+
+- [`/sitemap.xml`](../../apps/web/server/routes/sitemap.xml.ts) menghasilkan
+  `sitemapindex`. Handler hanya mengambil halaman pertama API untuk mengetahui
+  `totalPages`, lalu mencantumkan sitemap halaman dan seluruh sitemap artikel.
+- [`/sitemap-page.xml`](../../apps/web/server/routes/sitemap-page.xml.ts)
+  berisi 19 URL dari [`indexablePages`](../../apps/web/server/utils/indexableRoutes.ts).
+  `/artikel` adalah halaman daftar; detail artikel ditempatkan terpisah.
+- [`/sitemap-artikel.xml?page=n`](../../apps/web/server/routes/sitemap-artikel.xml.ts)
+  mengambil satu halaman API publik `/articles` dengan `limit=100`. Filter backend
+  hanya mengembalikan artikel yang sudah terbit; draft dan jadwal mendatang
+  tidak masuk. Jumlah sitemap mengikuti `totalPages`, tanpa daftar halaman manual.
+- `lastmod` artikel memakai `updatedAt` CMS. Sitemap halaman tidak mengisi tanggal
+  perkiraan. `priority`/`changefreq` adalah petunjuk editorial; Google mengabaikan
+  keduanya. Namespace `0.9` adalah versi protokol, bukan nilai prioritas.
+- `robots.txt` tetap menunjuk hanya `/sitemap.xml`. Semua URL memakai
+  `NUXT_PUBLIC_SITE_URL`; fallback origin request hanya berlaku saat development.
+  Tanpa site URL pada production, ketiga endpoint sitemap mengembalikan 503
+  dan robots tidak mencantumkan sitemap.
+- `page` yang tidak valid menghasilkan 400 sebelum request API; halaman kosong
+  atau di luar rentang menghasilkan 404. Tanpa artikel terbit, indeks tetap
+  memuat sitemap halaman saja. API gagal tidak diubah menjadi XML kosong HTTP 200;
+  error upstream diteruskan, atau 502 jika tidak ada respons API. Sitemap halaman
+  tetap tersedia karena tidak memerlukan API.
+
+Bukti verifikasi lokal pada 3 Desember 2026:
+
+- `pnpm --filter web typecheck`, `pnpm --filter web build`, dan `git diff --check`
+  lulus.
+- `pnpm --filter web test:sitemaps` lulus 2 tes integrasi pada build production
+  dengan API fixture. Skenario 105 artikel menghasilkan dua halaman berisi
+  100 dan 5 URL tanpa duplikasi; 201 artikel menambah halaman ketiga; nol artikel
+  menghapus sitemap artikel dari indeks. Tes juga memeriksa encoding slug,
+  `lastmod`, halaman default, invalid query, 404, API 503, origin production,
+  serta site URL production yang kosong.
+- `xmllint` memvalidasi ketiga XML terhadap XSD resmi `siteindex.xsd` dan
+  `sitemap.xsd` dari sitemaps.org.
+- Sampel localhost memiliki 19 URL halaman yang semuanya HTTP 200 tanpa redirect,
+  serta satu detail artikel terbit dengan `lastmod` `2026-12-03T10:11:04.534Z`.
+  Jumlah artikel ini adalah snapshot data pengujian, bukan jumlah tetap.
+
+Pembaruan dokumentasi 4 Desember mencocokkan uraian dengan source dan tes yang
+di-commit; tidak menjalankan ulang audit UI, validator JSON-LD, atau deployment.
+Promosi `dev` → `staging` → `main` melalui PR, pemeriksaan origin/header/seluruh
+sitemap publik, validasi publish/edit CMS pada deployment, serta pengiriman
+indeks ke Search Console masih memerlukan bukti terpisah.
+
+Referensi: [protokol Sitemap](https://www.sitemaps.org/protocol.html) dan
+[panduan Google](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap).
 
 ## 6. Konten dan internal link
 
