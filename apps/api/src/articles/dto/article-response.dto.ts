@@ -157,7 +157,11 @@ export class ArticleCardResponseDto extends PickType(
     'tags',
   ] as const,
 ) {
-  @ApiProperty({ format: 'date-time' })
+  @ApiProperty({
+    format: 'date-time',
+    description:
+      'Last content change; category, tag, banner and scheduling-only updates preserve this value',
+  })
   updatedAt!: string;
 
   @ApiProperty({ type: () => ArticleCardAuthorResponseDto })
@@ -229,6 +233,10 @@ export class ArticleDetailResponseDto extends CreatedArticleResponseDto {
   })
   bodyHtml!: string;
 
-  @ApiProperty({ format: 'date-time' })
+  @ApiProperty({
+    format: 'date-time',
+    description:
+      'Last content change; category, tag, banner and scheduling-only updates preserve this value',
+  })
   updatedAt!: string;
 }

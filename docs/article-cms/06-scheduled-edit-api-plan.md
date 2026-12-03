@@ -87,8 +87,10 @@ slug, atau penjadwalan ulang artikel yang sudah tayang dalam cakupan ini.
   dijalankan. Pertahankan guard revision pada update atomik existing dan respons
   konflik untuk request yang berbenturan; jangan mengklaim PUT saat ini sudah
   mendeteksi semua form lama yang disimpan belakangan.
-- Perubahan isi dan `publishedAt` harus atomik. `updatedAt` mengikuti update
-  database, sedangkan `publishedAt` tidak boleh berubah jika tidak diminta.
+- Perubahan isi dan `publishedAt` harus atomik. `updatedAt` mengikuti perubahan
+  konten: jadwal, kategori, tag, atau banner saja tidak menaikkannya. Nomor
+  `revision` tetap naik untuk guard konflik. `publishedAt` tidak boleh berubah
+  jika tidak diminta; lihat [kontrak tanggal konten](../../apps/api/README.md#manajemen-artikel-dan-draft).
 - Status daftar CMS dan keterlihatan daftar/detail publik tetap dihitung dari
   `publishedAt`; tidak diperlukan worker atau migrasi schema. Perubahan jam
   berlaku pada pembacaan berikutnya, termasuk sitemap.

@@ -78,6 +78,7 @@ export function useCreateArticle() {
     try {
       const article = await draftMutation.mutateAsync({ id, version, scheduledAt })
       invalidateArticle(id)
+      void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-detail', article.id], refetchType: 'inactive' })
       if (!matchesFaq(article.faq, faq) || (!scheduledAt && !await verifyArticle(article.slug, article.title, article.author.id, 0, article.faq)))
         verificationWarning.value = 'Artikel tersimpan, tetapi FAQ belum dapat diverifikasi. Periksa hasil publikasi.'
       return article
@@ -258,7 +259,7 @@ export function useCreateArticle() {
     }),
     fieldErrors,
     publicationUncertain: readonly(publicationUncertain),
-    publishConflict: computed(() => ['ARTICLE_REVISION_CONFLICT', 'ARTICLE_DRAFT_VERSION_CONFLICT'].includes(errorDetail(draftMutation.error.value)?.code ?? '')),
+    draftPublishErrorCode: computed(() => errorDetail(draftMutation.error.value)?.code),
     verificationWarning: readonly(verificationWarning),
     stage: readonly(stage),
   }

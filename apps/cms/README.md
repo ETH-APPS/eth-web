@@ -164,6 +164,16 @@ tayang sebelum memilih **Simpan, tetap terjadwal**. Detail publik tetap tidak
 tersedia sebelum waktunya. Jika artikel mulai tayang saat form terbuka, CMS
 memuat ulang status dan mempertahankan perubahan isi yang belum disimpan. Jadwal
 tidak bisa diubah lagi; pilih **Simpan perubahan** untuk menyimpan isi saja.
+
+Untuk artikel **Terbit**, pilih **Ubah** untuk mulai atau melanjutkan draft
+**Revisi**. URL edit lama menampilkan **Mulai/lanjutkan revisi**, bukan form
+simpan langsung. **Simpan sebagai draft** tidak mengubah artikel publik. Pilih
+**Terbitkan revisi** untuk mengganti versi publik dan menyelesaikan draft, tanpa
+mengubah slug atau jadwal tayang. Jika draft berubah di tab lain, salin perubahan
+lokal sebelum memilih **Muat ulang versi server**. Jika artikel publik berubah
+setelah draft dibuat, tinjau versi publik terbaru dan salin pekerjaan sebelum
+menghapus draft lama secara eksplisit. Lihat [handoff revisi CMS](../../docs/cms/04-published-revision-plan.md).
+
 Halaman dashboard dan manajemen lain masih placeholder. Sidebar dan header
 berasal dari `app/layouts/dashboard.vue` untuk seluruh halaman dashboard.
 

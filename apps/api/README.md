@@ -214,6 +214,21 @@ bucket sebenarnya.
 
 ### Manajemen artikel dan draft
 
+`Article.updatedAt` adalah waktu perubahan konten artikel. Waktunya berubah
+bila nilai tersimpan untuk judul, ringkasan, metadata SEO, cover/alt, body,
+key points, atau FAQ benar-benar berubah setelah normalisasi dan sanitasi.
+Mengganti kategori, tag, banner, atau hanya jadwal terbit tidak mengubah tanggal
+ini; menyimpan kembali konten yang sama juga mempertahankan tanggal sebelumnya.
+Aturan ini berlaku pada PUT artikel dan publish draft revisi. Simpan draft tetap
+memperbarui `ArticleDraft.updatedAt` tanpa mengubah artikel live.
+
+Setiap update artikel yang berhasil tetap menaikkan `revision`, termasuk
+perubahan kategori/tag/banner atau simpan ulang tanpa perubahan konten, agar
+draft yang berangkat dari revisi lama tetap ditolak. Urutan daftar CMS artikel
+live berdasarkan `updatedAt` sekarang mengikuti perubahan konten, sehingga edit
+pengelompokan saja tidak memindahkan kartu ke urutan terbaru. Tidak ada backfill
+tanggal historis atau migration baru untuk aturan ini.
+
 Seluruh endpoint berikut memerlukan `CMS_ACCESS`. Artikel serta draft dibatasi
 pada penulis yang login; kategori, tag, dan banner tetap reusable bersama.
 

@@ -1,8 +1,8 @@
 import { getRouterParam, setHeader, setResponseStatus } from 'h3'
-import type { ApiEnvelope } from '../../../../shared/types/api'
-import type { ArticleDraft } from '../../../../shared/types/article'
-import { assertSameOrigin, backendApi, upstreamError } from '../../../utils/api'
-import { cmsAccessToken } from '../../../utils/auth'
+import type { ApiEnvelope } from '../../../../../shared/types/api'
+import type { ArticleDraft } from '../../../../../shared/types/article'
+import { assertSameOrigin, backendApi, upstreamError } from '../../../../utils/api'
+import { cmsAccessToken } from '../../../../utils/auth'
 
 export default defineEventHandler(async (event) => {
   assertSameOrigin(event)

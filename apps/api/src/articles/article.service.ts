@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 import { MediaKind, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { fieldValidationException } from '../http/validation-exception.js';
@@ -387,7 +388,6 @@ export class ArticleService {
     }
     const existing = await db.article.findFirst({
       where: { id: articleId, authorId },
-      select: { slug: true, revision: true, publishedAt: true },
     });
     if (!existing) throw new NotFoundException('Article not found');
     const publishedAt =
@@ -406,6 +406,27 @@ export class ArticleService {
       });
     }
     const prepared = await this.prepareArticleFields(authorId, input, db);
+    const contentChanged =
+      (
+        [
+          'title',
+          'metaDescription',
+          'seoTitle',
+          'seoDescription',
+          'seoKeywords',
+          'coverMediaId',
+          'coverImageAlt',
+          'bodyHtml',
+          'keyPoints',
+        ] as const
+      ).some(
+        (field) => !isDeepStrictEqual(existing[field], prepared.fields[field]),
+      ) ||
+      (input.faq !== undefined &&
+        !isDeepStrictEqual(
+          existing.faq,
+          input.faq === null ? null : prepared.fields.faq,
+        ));
     if (publishedAt) {
       // Wait for a concurrent write before checking the publication deadline.
       const [locked] = await db.$queryRaw<
@@ -424,6 +445,8 @@ export class ArticleService {
         data: {
           ...prepared.fields,
           ...(publishedAt ? { publishedAt } : {}),
+          // Non-content writes still advance revision for draft conflict checks.
+          ...(contentChanged ? {} : { updatedAt: existing.updatedAt }),
           revision: { increment: 1 },
           tags: {
             deleteMany: {},
