@@ -7,6 +7,7 @@
     "dev": "turbo run dev --ui=stream --log-order=stream --log-prefix=task",
     "dev:api": "pnpm --filter api dev",
     "dev:cms": "pnpm --filter cms dev",
+    "dev:crm": "pnpm --filter crm dev",
     "dev:web": "pnpm --filter web dev"
   },
   "packageManager": "pnpm@12.14.0",

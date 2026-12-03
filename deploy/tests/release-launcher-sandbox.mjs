@@ -11,13 +11,15 @@ const secret = 'sandbox-private-runtime-secret'
 const bootstrap = scenario.startsWith('bootstrap_')
 const production = scenario.includes('production')
 const cms = scenario.includes('cms')
+const crm = scenario.includes('crm')
+const app = crm ? 'crm' : cms ? 'cms' : 'web'
 const scope = production ? 'production' : 'staging'
 const branch = production ? 'main' : 'staging'
-const entry = cms ? `deploy-eth-cms-${scope}` : production ? 'deploy-eth-web' : 'deploy-eth-web-staging'
-const sourceHelper = cms ? `deploy-cms-${scope}.sh` : production ? 'deploy-web.sh' : 'deploy-web-staging.sh'
-const sourceCompose = cms ? 'cms.compose.yaml' : production ? 'web.compose.yaml' : 'web-staging.compose.yaml'
-const destination = cms ? `/etc/eth-cms/${scope}/cms.compose.yaml` : production ? '/etc/eth-web/web.compose.yaml' : '/etc/eth-web/staging/web.compose.yaml'
-const entries = ['deploy-eth-cms-staging', 'deploy-eth-web-staging', 'deploy-eth-cms-production', 'deploy-eth-web']
+const entry = crm ? `deploy-eth-crm-${scope}` : cms ? `deploy-eth-cms-${scope}` : production ? 'deploy-eth-web' : 'deploy-eth-web-staging'
+const sourceHelper = crm ? 'deploy-crm.sh' : cms ? `deploy-cms-${scope}.sh` : production ? 'deploy-web.sh' : 'deploy-web-staging.sh'
+const sourceCompose = crm ? `crm-${scope}.compose.yaml` : cms ? 'cms.compose.yaml' : production ? 'web.compose.yaml' : 'web-staging.compose.yaml'
+const destination = crm ? `/etc/eth-crm/${scope}/crm.compose.yaml` : cms ? `/etc/eth-cms/${scope}/cms.compose.yaml` : production ? '/etc/eth-web/web.compose.yaml' : '/etc/eth-web/staging/web.compose.yaml'
+const entries = ['deploy-eth-crm-staging', 'deploy-eth-crm-production', 'deploy-eth-cms-staging', 'deploy-eth-web-staging', 'deploy-eth-cms-production', 'deploy-eth-web']
 const oldHelper = '#!/bin/bash\necho previous-helper\n'
 const state = { scenario, sha, branch, sourceHelper, sourceCompose, head: sha, calls: [], installCount: 0 }
 fs.mkdirSync('/test/bin', { recursive: true })
@@ -33,6 +35,10 @@ for (const environment of ['staging', 'production']) {
   initialConfigs[`/etc/eth-cms/${environment}/cms.compose.yaml`] = `# previous ${environment} CMS\n`
 }
 fs.mkdirSync('/etc/eth-web/staging', { recursive: true })
+for (const scope of ['staging', 'production']) {
+  fs.mkdirSync(`/etc/eth-crm/${scope}`, { recursive: true })
+  initialConfigs[`/etc/eth-crm/${scope}/crm.compose.yaml`] = '# previous CRM\n'
+}
 initialConfigs['/etc/eth-web/web.compose.yaml'] = '# previous production web\n'
 initialConfigs['/etc/eth-web/staging/web.compose.yaml'] = '# previous staging web\n'
 for (const [file, content] of Object.entries(initialConfigs)) fs.writeFileSync(file, content, { mode: 0o644 })
@@ -82,9 +88,9 @@ const file = '/test/state.json';
 const state = JSON.parse(fs.readFileSync(file, 'utf8'));
 const args = process.argv.slice(2);
 if (args[0] !== 'compose' || args.at(-2) !== 'config' || args.at(-1) !== '--quiet') throw new Error('Unexpected Docker boundary: ' + args);
-if (args[args.indexOf('--project-name') + 1] !== '${cms ? `eth-cms-${scope}` : production ? 'eth-web' : 'eth-web-staging'}') throw new Error('Wrong Compose project');
+if (args[args.indexOf('--project-name') + 1] !== '${crm ? `eth-crm-${scope}` : cms ? `eth-cms-${scope}` : production ? 'eth-web' : 'eth-web-staging'}') throw new Error('Wrong Compose project');
 if (process.env.IMAGE_TAG !== state.head) throw new Error('Wrong Compose SHA');
-if ('${scope}' === 'production' && '${cms}' === 'false' && process.env.NUXT_DUCKING_SIGNING_SECRET !== '${secret}') throw new Error('Missing runtime configuration');
+if ('${scope}' === 'production' && '${cms || crm}' === 'false' && process.env.NUXT_DUCKING_SIGNING_SECRET !== '${secret}') throw new Error('Missing runtime configuration');
 state.calls.push('validate-compose'); fs.writeFileSync(file, JSON.stringify(state));
 process.exit(state.scenario === 'invalid_compose' ? 1 : 0);
 `, { mode: 0o755 })
@@ -138,10 +144,12 @@ if (scenario === 'second_release' || scenario === 'rerun') {
 }
 const output = outputs.join('\n')
 assert(!output.includes(secret), 'runtime secret leaked to output')
-const success = ['staging_web', 'production_web', 'staging_cms', 'production_cms', 'second_release', 'rerun', 'bootstrap_success'].includes(scenario)
+const success = ['staging_web', 'production_web', 'staging_cms', 'production_cms', 'staging_crm', 'production_crm', 'second_release', 'rerun', 'bootstrap_success'].includes(scenario)
 assert.equal(result.status === 0, success, output)
 if (bootstrap) {
-  for (const name of entries) assert.equal(fs.readFileSync('/usr/local/sbin/' + name, 'utf8'), success ? launcher : oldHelper)
+  // The legacy installer manages its four original entries only. CRM is
+  // provisioned separately and must remain untouched by that installer.
+  for (const name of entries) assert.equal(fs.readFileSync('/usr/local/sbin/' + name, 'utf8'), success && !name.includes('crm') ? launcher : oldHelper)
   assert(!fs.existsSync('/test/payload-calls'), 'bootstrap deployed an application')
   for (const [file, content] of Object.entries(initialConfigs)) assert.equal(fs.readFileSync(file, 'utf8'), content)
 } else {
@@ -154,7 +162,7 @@ if (bootstrap) {
   }
   const calls = fs.existsSync('/test/payload-calls') ? fs.readFileSync('/test/payload-calls', 'utf8').trim().split('\n') : []
   assert.equal(calls.length, scenario === 'second_release' || scenario === 'rerun' ? 2 : success || scenario === 'payload_failure' ? 1 : 0, output)
-  const marker = `/var/lib/eth-release/${cms ? 'cms' : 'web'}-${scope}/last-successful-sha`
+  const marker = `/var/lib/eth-release/${app}-${scope}/last-successful-sha`
   assert.equal(fs.existsSync(marker), success)
   if (success) assert.equal(fs.readFileSync(marker, 'utf8').trim(), scenario === 'second_release' ? nextSha : sha)
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stable root-owned entry point installed under the four existing sudo paths.
+# Stable root-owned entry point installed under fixed deployment sudo paths.
 # Release helpers and Compose files are versioned payloads, never this launcher.
 set -Eeuo pipefail
 IFS=$' \t\n'
@@ -32,6 +32,10 @@ case "$0" in
     scope=production; app=cms; source_helper=deploy-cms-production.sh ;;
   /usr/local/sbin/deploy-eth-web)
     scope=production; app=web; source_helper=deploy-web.sh ;;
+  /usr/local/sbin/deploy-eth-crm-staging)
+    scope=staging; app=crm; source_helper=deploy-crm.sh ;;
+  /usr/local/sbin/deploy-eth-crm-production)
+    scope=production; app=crm; source_helper=deploy-crm.sh ;;
   *) fail 'launcher must run from an installed deployment entry point' ;;
 esac
 readonly scope app source_helper
@@ -54,12 +58,16 @@ if [[ "$app" == web ]]; then
     compose_path=/etc/eth-web/web.compose.yaml
   fi
 fi
+if [[ "$app" == crm ]]; then
+  source_compose="crm-${scope}.compose.yaml"
+  compose_path="/etc/eth-crm/${scope}/crm.compose.yaml"
+fi
 readonly source_compose compose_path
 root_file "$compose_path" 644
 [[ -d "$REPO_DIR/.git" ]] || fail 'deployment repository is missing'
 
 # The descriptor is inherited by the payload while its existing locks use 7–9.
-# All four entry points share this lock, so payload/config synchronization and
+# All managed entry points share this lock, so payload/config synchronization and
 # execution cannot overlap with another managed deployment.
 exec 10>/run/lock/eth-release-deploy.lock
 flock -n 10 || fail 'another managed release is running'
@@ -96,6 +104,10 @@ if [[ "$app" == cms ]]; then
     API_ENV_FILE="/etc/eth-cms/${scope}/api.env" \
     CMS_ENV_FILE="/etc/eth-cms/${scope}/cms.env" CMS_NETWORK_ALIAS="cms-${scope}" \
     docker compose --project-name "eth-cms-${scope}" --env-file /dev/null \
+      --file "${candidate}/compose.yaml" config --quiet
+elif [[ "$app" == crm ]]; then
+  env -i HOME=/root PATH="$PATH" IMAGE_TAG="$requested_sha" \
+    docker compose --project-name "eth-crm-${scope}" --env-file /dev/null \
       --file "${candidate}/compose.yaml" config --quiet
 elif [[ "$scope" == staging ]]; then
   env -i HOME=/root PATH="$PATH" IMAGE_TAG="$requested_sha" \
@@ -135,7 +147,7 @@ if ! cmp --silent "$compose_path" "${bundle}/compose.yaml"; then
   log "synchronized Compose from ${requested_sha}; backup=${backup}"
 fi
 log "running ${source_helper} from immutable release ${requested_sha}"
-if printf '%s\n' "$requested_sha" | env -i HOME=/root PATH="$PATH" \
+if printf '%s\n' "$requested_sha" | env -i HOME=/root PATH="$PATH" ETH_RELEASE_SCOPE="$scope" \
   /bin/bash "${bundle}/helper.sh"; then
   printf '%s\n' "$requested_sha" > "${target_root}/last-successful-sha"
   log "completed ${app}/${scope} ${requested_sha}"

@@ -34,6 +34,13 @@ manual di VM lagi setelah migrasi ini.
 4. Workflow **Release production to VM** mempromosikan artifact CMS/API staging,
    lalu merilis web dari exact SHA merge production.
 
+**Tambahan CRM disiapkan 2 Desember, belum diaktifkan di VM:** workflow menambahkan
+langkah CRM sesudah web, sebelum maintenance. Langkah ini menunggu marker
+`/etc/eth-crm/<environment>/ready` dari operator. Staging membangun CRM;
+production memakai artifact staging dengan image ID yang sama. Alur provisioning,
+domain, rollback, dan penerimaan ada di [deployment CRM](crm.md). Empat launcher
+CMS/web existing tetap dipakai; installer CRM memasang dua entry baru terpisah.
+
 Kedua workflow berbagi antrean `eth-vm-release`, tidak membatalkan run aktif,
 dan memproses setiap push branch rilis. Filter path dihapus agar commit web-only
 atau docs-only tetap memiliki kandidat CMS staging dengan source tree lengkap
@@ -56,6 +63,14 @@ yang sudah diizinkan sudoers:
 | `/usr/local/sbin/deploy-eth-web-staging` | `staging` | `deploy/deploy-web-staging.sh` | `/etc/eth-web/staging/web.compose.yaml` |
 | `/usr/local/sbin/deploy-eth-cms-production` | `main` | `deploy/deploy-cms-production.sh` | `/etc/eth-cms/production/cms.compose.yaml` |
 | `/usr/local/sbin/deploy-eth-web` | `main` | `deploy/deploy-web.sh` | `/etc/eth-web/web.compose.yaml` |
+
+Source launcher juga mendukung dua entry CRM berikut. Keduanya belum terpasang
+di VM; gunakan `install-crm-deploy.sh`, bukan bootstrap ulang keempat entry lama.
+
+| Entry point CRM | Branch tetap | Payload | Compose root-owned |
+| --- | --- | --- | --- |
+| `/usr/local/sbin/deploy-eth-crm-staging` | `staging` | `deploy/deploy-crm.sh` | `/etc/eth-crm/staging/crm.compose.yaml` |
+| `/usr/local/sbin/deploy-eth-crm-production` | `main` | `deploy/deploy-crm.sh` | `/etc/eth-crm/production/crm.compose.yaml` |
 
 Launcher tidak menerima argumen; stdin wajib tepat satu SHA 40 karakter.
 Nama entry point menentukan target, sehingga caller tidak memasok branch,
@@ -137,7 +152,8 @@ tidak memerlukan bootstrap launcher lagi. Cleanup manual yang sudah memulihkan
 disk VM dicatat di [ringkasan insiden](README.md#insiden-disk-penuh-dan-pemulihan--1-desember-2026).
 
 Payload CMS staging, web staging, dan web production menjalankan kebijakan yang
-sama sebelum setiap build image yang benar-benar diperlukan:
+sama sebelum setiap build image yang benar-benar diperlukan. Payload CRM staging
+yang baru disiapkan juga mengikuti kebijakan ini:
 
 1. Bersihkan unused build cache dengan target 10 GB. CLI Buildx modern memakai
    `--max-used-space 10GB --min-free-space 25GB --reserved-space 0`; CLI legacy
@@ -158,8 +174,13 @@ direferensikan image atau build aktif tetap dilindungi Docker.
 
 Retensi image rilis dan worktree lama terpisah dari batas build cache. Pada
 2 Desember 2026, operator menyelesaikan cleanup manual dan dry-run ulang, lalu
-memverifikasi `enabled=true` serta timer aktif menunggu jadwal 03.15 WIB. Hasil
-eksekusi otomatis pertama belum terverifikasi. Lihat
+memverifikasi `enabled=true` serta timer aktif menunggu jadwal 03.15 WIB. Pada
+3 Desember, journal membuktikan timer menjalankan mode APPLY sekitar tiga detik
+dan selesai sukses, tanpa kandidat cleanup; ruang tersedia saat run 45,46 GiB.
+Lihat [hasil timer harian](storage-lifecycle.md#hasil-timer-harian--3-desember-2026).
+Cleanup otomatis setelah rilis
+staging sudah terverifikasi dari log PR #24: mode APPLY selesai dalam 14 detik.
+Lihat
 [bukti penerimaan VM](storage-lifecycle.md#status-vm--2-desember-2026).
 
 Jika footprint image
@@ -178,6 +199,8 @@ bash deploy/tests/test-release-launcher.sh
 bash deploy/tests/test-web-staging.sh
 bash deploy/tests/test-web-production.sh
 bash deploy/tests/test-build-storage.sh
+bash deploy/tests/test-crm.sh
+bash deploy/tests/test-crm-install.sh
 bash deploy/tests/test-cms-production.sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/tests -p 'test_storage_lifecycle.py' -v
 git diff --check

@@ -1,0 +1,2 @@
+github-runner ALL=(root) NOPASSWD: /usr/local/sbin/deploy-eth-crm-staging ""
+github-runner ALL=(root) NOPASSWD: /usr/local/sbin/deploy-eth-crm-production ""

@@ -3,6 +3,28 @@
 Tahap pertama mengatur retensi image dan source rilis. Build berdasarkan aplikasi
 yang berubah memerlukan pembaruan catatan rilis tersendiri dan belum dikerjakan.
 
+## Hasil timer harian — 3 Desember 2026
+
+Output operator dari `systemctl list-timers` dan journal service membuktikan
+maintenance terjadwal sudah berjalan sukses. Journal menggunakan UTC; waktu
+mulai `2026-12-02T20:15:01+00:00` adalah **3 Desember 2026 pukul 03.15.01 WIB**.
+Service selesai pukul 03.15.04 WIB, sekitar tiga detik kemudian.
+
+| Pemeriksaan | Hasil dari journal |
+| --- | --- |
+| Mode | `APPLY`, `keep_previous=2`, `min_age_hours=24` |
+| Kandidat cleanup | `images=0 worktrees=0 manifests=0`; tidak ada resource yang dihapus atau manifest yang diarsipkan pada run ini. |
+| Kapasitas sebelum/sesudah | Tetap 45,46 GiB dan 5.139.481 inode bebas pada seluruh lokasi yang diperiksa; angka per lokasi tidak dijumlahkan. |
+| Artifact | Image yang dirujuk container, migration aktif, kandidat branch, dan riwayat rollback tercatat `KEEP`. |
+| Penyelesaian | `Deactivated successfully` dan `Finished eth-storage-maintenance.service`; tidak ada error, `WARNING`, `NOTICE`, atau `STOP` di log yang diberikan. |
+| Jadwal berikutnya | 4 Desember 2026 pukul 03.15 WIB, sesuai `NEXT` 3 Desember pukul 20.15 UTC. |
+
+Tidak ada kandidat berarti belum ada resource yang memenuhi syarat penghapusan
+pada run tersebut; ini hasil maintenance yang normal. Ruang 45,46 GiB adalah
+snapshot saat timer berjalan, bukan pengukuran baru setelah semua aktivitas hari
+ini. Log ini tidak memverifikasi HTTPS publik, promosi source terbaru ke main,
+atau aktivasi CRM. Notifikasi eksternal masih belum disiapkan.
+
 ## Status VM — 2 Desember 2026
 
 Tool dipasang dari commit `63cf98908414bd6840d7cc6c2d0be2d79336ae84`, yang
@@ -30,9 +52,36 @@ Snapshot runtime dari `docker ps --all` pasca-cleanup:
 
 Policy VM terverifikasi `enabled=true`, dengan `keep_previous=2`,
 `min_age_hours=24`, `min_free_gib=20`, dan `min_free_inodes=500000` tidak berubah.
-Timer terverifikasi `enabled` dan `active (waiting)` setelah edit, dengan trigger
-berikutnya **3 Desember 2026 pukul 03.15 WIB** (2 Desember pukul 20.15 UTC).
-Eksekusi otomatis pertama belum terverifikasi; cek log service setelah jadwal.
+Pada pemeriksaan 2 Desember, timer terverifikasi `enabled` dan `active (waiting)`
+setelah edit, menunggu **3 Desember 2026 pukul 03.15 WIB**. Hasil run itu kini
+sudah terverifikasi pada [catatan timer harian](#hasil-timer-harian--3-desember-2026).
+
+Log PR #24 sudah membuktikan **cleanup otomatis setelah deploy staging**
+`25c9c62cfd6c`: rilis sukses dalam 9m 05s, maintenance mode APPLY selama 14 detik,
+5 image dan 4 worktree dihapus, 1 manifest diarsipkan. Image staging aktif,
+termasuk migration, tetap KEEP. Ruang kosong saat maintenance naik dari 57,54
+ke 60,42 GiB, dengan 5.675.988 inode bebas. Angka ini adalah snapshot sesudah
+rilis tersebut; 65,09 GiB pada tabel berasal dari cleanup manual sebelumnya.
+Bukti GitHub Actions ini tidak membuktikan eksekusi timer atau health HTTPS
+production pada saat yang sama.
+
+## Tambahan CRM — source siap, update VM belum dilakukan
+
+Tool repository kini mengenali keluarga image `eth-crm`, dua scope CRM,
+worktree/jurnalnya, dan lock deployment/promosi CRM. Lokasi CRM bersifat opsional
+sebelum bootstrap sehingga VM existing tetap bisa diperiksa. Jika container CRM
+sudah ada, container tersebut wajib running dan healthy sebelum cleanup.
+
+Update tool storage dari exact SHA yang ditinjau **sebelum memasang launcher
+CRM**; installer CRM menolak jika source tool terpasang belum identik. Gunakan
+installer lifecycle existing, yang mempertahankan policy termasuk enabled,
+kemudian periksa dry-run. Jangan menyimpulkan tool di VM sudah mengenali CRM
+hanya karena perubahan source ini tersedia. Urutannya ada di [runbook CRM](crm.md).
+
+Jurnal CRM per environment melindungi image ID baru/sebelumnya serta source dan
+artifact SHA. Minimal tiga revisi artifact terbaru, referensi kandidat/aktif,
+dan catatan di bawah umur minimum disimpan. Catatan kedaluwarsa diarsipkan;
+image/worktree yang sudah tidak dilindungi baru menjadi kandidat cleanup.
 
 ## Snapshot awal sebelum pemasangan
 
@@ -82,7 +131,7 @@ hilang/tidak valid menghentikan cleanup.
 - Image rilis yang belum berumur 24 jam; retensi dan umur minimum dapat diperbesar.
 
 Hanya tag image `eth-cms-api`, `eth-cms-api-migrate`, `eth-cms-web`, `eth-web-web`,
-dan `eth-web-staging` dengan tag SHA serta label revision yang cocok yang dapat
+`eth-web-staging`, dan (setelah update tool) `eth-crm` dengan tag SHA serta label revision yang cocok yang dapat
 menjadi kandidat hapus. Image untagged, label yang tidak bisa dibuktikan, atau
 image yang juga punya tag/digest milik project lain dilewati. Penghapusan memakai
 tag tertentu melalui `docker image rm` tanpa `--force`.
@@ -93,13 +142,16 @@ artifact rilis tersebut tidak lagi dijamin tersedia untuk rollback. Tool membaca
 format manifest lama maupun format promosi merge PR; file asli tidak ditulis ulang.
 Manifest yang masih dalam retensi melindungi image dan source yang dirujuknya.
 
-Worktree hanya boleh dihapus lewat Git dari empat lokasi managed berikut:
+Worktree hanya boleh dihapus lewat Git dari lokasi managed berikut (dua lokasi
+CRM opsional ditambahkan dalam update tool):
 
 ```text
 /var/lib/eth-cms-deploy/staging/releases/<sha>
 /var/lib/eth-cms-deploy/production/releases/<sha>
 /var/lib/eth-web-deploy/releases/<sha>
 /var/lib/eth-web-staging-deploy/releases/<sha>
+/var/lib/eth-crm-deploy/staging/releases/<sha>
+/var/lib/eth-crm-deploy/production/releases/<sha>
 ```
 
 Nama folder harus cocok dengan HEAD detached, tidak terkunci, tidak berisi

@@ -5,7 +5,10 @@ Keputusan di dalamnya dapat berkembang bersama kebutuhan produk, tetapi struktur
 dasarnya sebaiknya tetap konsisten.
 
 Keputusan CMS 27 November 2026: dashboard menjadi aplikasi Nuxt terpisah di
-`apps/cms`; CRM menyusul di `apps/crm`. UI dasar, token warna, serta Poppins
+`apps/cms`; fondasi CRM tersedia di `apps/crm` dengan placeholder Segera hadir
+dan development port 3003. CRM belum terhubung ke API atau database; integrasi
+nanti memakai `apps/api` serta database CMS pada masing-masing environment.
+Lihat [README CRM](../apps/crm/README.md). UI dasar, token warna, serta Poppins
 dibagikan melalui Nuxt Layer `packages/ui`. Struktur pengembangan di bawah tetap
 menjadi pedoman untuk `apps/web`; contoh admin/dashboard di tree bukan instruksi
 menaruh CMS baru dalam aplikasi marketing. Rincian implementasi dan checklist ada
