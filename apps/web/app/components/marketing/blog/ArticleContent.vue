@@ -440,7 +440,7 @@ onBeforeUnmount(() => {
 }
 .article-body :deep(a:hover) { color: var(--color-primary-600); }
 
-.article-body :deep(img) { max-width: 100%; height: auto; border-radius: 12px; }
+.article-body :deep(img) { margin-top: 12px; max-width: 100%; height: auto; border-radius: 12px; }
 .article-body :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .article-body :deep(th),
 .article-body :deep(td) { min-width: 110px; border: 1px solid #e2e5ea; padding: 8px 10px; text-align: left; vertical-align: top; }
