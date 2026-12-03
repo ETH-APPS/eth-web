@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatArticleSchedule } from '~/utils/article-schedule'
 import axios from 'axios'
-import { Pencil, Trash2 } from 'lucide-vue-next'
+import { LoaderCircle, Pencil, Trash2 } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { deleteArticleDraft } from '~/services/api/articles'
 
@@ -23,6 +23,7 @@ const {
   error,
 } = useArticles()
 const { remove, isDeleting } = useCreateArticle()
+const { openRevision, pendingArticleId, revisionError } = useArticleRevision()
 const queryClient = useQueryClient()
 const { $api } = useNuxtApp()
 
@@ -42,10 +43,9 @@ const articleStatus = {
   SCHEDULED: { label: 'Terjadwal', css: 'bg-[#fffbeb] text-warning-700' },
 } satisfies Record<ArticleItem['status'], { label: string; css: string }>
 
-function editPath(article: ArticleItem) {
+function editPath(article: Pick<ArticleItem, 'id' | 'status'>) {
   if (article.status === 'DRAFT') return `/articles/${article.id}/edit?draft=1`
-  if (article.status === 'SCHEDULED') return `/articles/${article.id}/edit?cms=1`
-  return `/articles/${article.slug}/edit`
+  return `/articles/${article.id}/edit?cms=1`
 }
 
 function submitFilters() {
@@ -132,6 +132,8 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
     </header>
 
     <p v-if="listMessage" role="status" class="rounded-lg border border-border-200 bg-bg-100 px-4 py-3 text-[12px] text-green-800">{{ listMessage }}</p>
+    <p v-if="pendingArticleId" role="status" class="sr-only">Membuka draft revisi…</p>
+    <p v-if="revisionError" role="alert" class="rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">{{ revisionError }}</p>
 
   <section class="grid grid-cols-1 overflow-hidden rounded-xl border border-border-200 bg-bg-0 sm:grid-cols-2 lg:grid-cols-4" aria-label="Ringkasan artikel">
       <div class="border-b border-border-200 px-5 py-4 sm:border-r sm:border-b-0 sm:px-6">
@@ -216,7 +218,11 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
               <div><dt class="text-text-disable">Diperbarui</dt><dd class="mt-1 text-text-tertiary">{{ formatDate(article.updatedAt) }}</dd></div>
             </dl>
             <div class="mt-3 flex justify-end gap-1">
-                <NuxtLink :to="editPath(article)" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-11']">
+                <button v-if="article.status === 'PUBLISHED'" type="button" :disabled="!!pendingArticleId" :aria-busy="pendingArticleId === article.id" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-11 disabled:opacity-50']" @click="openRevision(article.id)">
+                  <LoaderCircle v-if="pendingArticleId === article.id" :size="16" class="motion-safe:animate-spin" aria-hidden="true" />
+                  <Pencil v-else :size="16" aria-hidden="true" />
+                </button>
+                <NuxtLink v-else :to="editPath(article)" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-11']">
                 <Pencil :size="16" aria-hidden="true" />
               </NuxtLink>
               <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-11']" @click="askDelete(article)">
@@ -252,10 +258,14 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
                 <td class="px-5 py-3 text-center"><span v-if="article.category" class="inline-block rounded-full bg-primary-50 px-3 py-1.5 text-[11px] font-medium leading-tight text-primary-500">{{ article.category.name }}</span><span v-else>—</span></td>
                 <td class="px-5 py-3 text-[11px] text-text-tertiary">{{ firstName(article.author.name) }}</td>
                 <td class="whitespace-nowrap px-5 py-3 text-[11px] text-text-tertiary">{{ formatDate(article.updatedAt) }}</td>
-                <td class="px-6 py-3"><span :class="articleStatus[article.status].css" class="inline-block rounded-full px-2.5 py-1 text-[10px] font-medium">{{ articleStatus[article.status].label }}</span><time v-if="article.status === 'SCHEDULED'" :datetime="article.publishedAt" class="mt-1 block text-[10px] text-text-tertiary">{{ formatArticleSchedule(article.publishedAt) }}</time></td>
+                <td class="px-6 py-3"><span :class="articleStatus[article.status].css" class="inline-block rounded-full px-2.5 py-1 text-[10px] font-medium">{{ articleStatus[article.status].label }}</span><span v-if="article.status === 'DRAFT' && article.articleId" class="ml-1 inline-block rounded-full bg-primary-50 px-2 py-1 text-[10px] text-primary-600">Revisi</span><time v-if="article.status === 'SCHEDULED'" :datetime="article.publishedAt" class="mt-1 block text-[10px] text-text-tertiary">{{ formatArticleSchedule(article.publishedAt) }}</time></td>
                 <td class="py-2 pr-6 pl-2">
                   <div class="flex items-center justify-end gap-0.5">
-                    <NuxtLink :to="editPath(article)" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-9']">
+                    <button v-if="article.status === 'PUBLISHED'" type="button" :disabled="!!pendingArticleId" :aria-busy="pendingArticleId === article.id" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-9 disabled:opacity-50']" @click="openRevision(article.id)">
+                      <LoaderCircle v-if="pendingArticleId === article.id" :size="16" class="motion-safe:animate-spin" aria-hidden="true" />
+                      <Pencil v-else :size="16" aria-hidden="true" />
+                    </button>
+                    <NuxtLink v-else :to="editPath(article)" :aria-label="`Ubah artikel ${article.title || 'Tanpa judul'}`" title="Ubah" :class="[actionClass, 'size-9']">
                       <Pencil :size="16" aria-hidden="true" />
                     </NuxtLink>
                     <button type="button" :aria-label="`Hapus artikel ${article.title}`" title="Hapus" :class="[actionClass, 'size-9']" @click="askDelete(article)">

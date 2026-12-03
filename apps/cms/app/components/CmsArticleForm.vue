@@ -20,6 +20,7 @@ const emit = defineEmits<{ saved: [article: CreatedArticle] }>()
 
 const initial = props.initial
 const draftPayload = props.draft?.payload
+const isRevision = props.mode === 'draft' && !!props.draft?.articleId
 const faq = useArticleFaq(initial, props.draft)
 const { state: faqState, content: faqContent, errors: faqErrors, panel: faqPanel, loading: faqLoading } = faq
 const queryClient = useQueryClient()
@@ -78,7 +79,7 @@ const publicationReview = useTemplateRef<HTMLDialogElement>('publicationReview')
 const pendingScheduledAt = ref<string>()
 const reviewTime = ref<string>()
 const confirmingPublication = ref(false)
-const submitLabel = computed(() => props.mode === 'edit' ? 'Simpan perubahan' : !canSchedule ? 'Terbitkan artikel' : publicationMode.value === 'schedule' ? 'Jadwalkan artikel' : publicationMode.value === 'now' ? 'Terbitkan artikel' : 'Pilih waktu terbit')
+const submitLabel = computed(() => props.mode === 'edit' ? 'Simpan perubahan' : isRevision ? 'Terbitkan revisi' : publicationMode.value === 'schedule' ? 'Jadwalkan artikel' : publicationMode.value === 'now' ? 'Terbitkan artikel' : 'Pilih waktu terbit')
 const errors = reactive({ title: '', slug: '', metaDescription: '', seoTitle: '', seoDescription: '', seoKeywords: '', cover: '', coverAlt: '', body: '', category: '', keyPoints: '' })
 const { user } = useAuth()
 const {
@@ -107,7 +108,7 @@ const {
   publishResult,
   publishErrorMessage,
   publishErrorCode,
-  publishConflict,
+  draftPublishErrorCode,
   publicationUncertain,
   fieldErrors,
   verificationWarning,
@@ -116,6 +117,7 @@ const { $api } = useNuxtApp()
 const draftId = ref(props.draft?.id ?? '')
 const draftVersion = ref(props.draft?.version ?? 0)
 const saveState = ref<'idle' | 'saving' | 'saved' | 'failed' | 'conflict'>('idle')
+const liveRevisionConflict = computed(() => draftPublishErrorCode.value === 'ARTICLE_REVISION_CONFLICT')
 const isPreparingDraftPublish = ref(false)
 const isPublishing = computed(() => confirmingPublication.value || isPreparingDraftPublish.value || isPublishingArticle.value)
 const faqBusy = computed(() => isPublishing.value || saveState.value === 'saving' || !!publishResult.value)
@@ -191,7 +193,7 @@ function toSlug(value: string) {
 }
 
 watch(title, value => {
-  if (!slugEdited.value)
+  if (!isRevision && !slugEdited.value)
     slug.value = toSlug(value)
 })
 
@@ -517,7 +519,7 @@ async function handleDelete() {
 }
 
 async function handlePublish() {
-  if (isPublishing.value || saveState.value === 'saving' || publishResult.value || publicationUncertain.value) return
+  if (isPublishing.value || saveState.value === 'saving' || saveState.value === 'conflict' || liveRevisionConflict.value || publishResult.value || publicationUncertain.value) return
   publicationError.value = ''
   scheduleError.value = ''
   let scheduledAt: string | undefined
@@ -617,7 +619,9 @@ async function publishConfirmed(scheduledAt?: string) {
       else window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch {
       applyApiFieldErrors()
-      if (publishConflict.value) saveState.value = 'conflict'
+      if (draftPublishErrorCode.value === 'ARTICLE_DRAFT_VERSION_CONFLICT') saveState.value = 'conflict'
+      // A stale base revision cannot be published, but this draft remains editable.
+      if (liveRevisionConflict.value) saveState.value = 'idle'
     } finally {
       isPreparingDraftPublish.value = false
     }
@@ -667,11 +671,11 @@ async function publishConfirmed(scheduledAt?: string) {
     <div class="mb-7 flex flex-wrap items-end justify-between gap-5">
       <div>
         <p class="text-[10px] font-semibold uppercase tracking-[0.17em] text-primary-500">{{ mode === 'edit' ? 'ARTIKEL / EDIT' : mode === 'draft' ? 'ARTIKEL / DRAFT' : 'ARTIKEL / BARU' }}</p>
-        <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.04em] text-black sm:text-[32px]">{{ mode === 'edit' ? 'Edit artikel' : mode === 'draft' ? 'Edit draft artikel' : 'Tulis artikel' }}</h1>
+        <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.04em] text-black sm:text-[32px]">{{ mode === 'edit' ? 'Edit artikel' : isRevision ? 'Edit draft revisi' : mode === 'draft' ? 'Edit draft artikel' : 'Tulis artikel' }}</h1>
         <p class="mt-1 text-[12px] text-text-disable">Susun konten dan periksa tampilannya sebelum dipublikasikan.</p>
       </div>
       <div class="flex w-full flex-wrap gap-2 sm:w-auto">
-        <button v-if="mode !== 'edit' && !publishResult" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
+        <button v-if="mode !== 'edit' && !publishResult" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved' || saveState === 'conflict'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
         <button v-if="saveState === 'conflict'" type="button" class="min-h-11 rounded-lg border border-error-600 px-3 text-[11px] text-error-700" @click="reloadServerDraft">Muat ulang versi server</button>
         <button type="button" class="min-h-11 rounded-lg border border-primary-500 px-4 text-[12px] font-semibold text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openPreview">Pratinjau</button>
         <button v-if="(mode === 'edit' && initial) || (mode === 'draft' && !publishResult)" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
@@ -680,13 +684,18 @@ async function publishConfirmed(scheduledAt?: string) {
 
     <p v-if="notice" role="alert" class="mb-5 rounded-lg border border-primary-100 bg-primary-50 px-4 py-3 text-[12px] text-primary-600">{{ notice }}</p>
     <div v-if="publishResult" role="status" class="mb-5 rounded-lg border border-[#b9e4cc] bg-[#effaf4] px-4 py-3 text-[12px] text-[#187548]">
-      <p class="font-semibold">{{ savedSchedule ? 'Jadwal tayang tersimpan.' : mode === 'edit' ? 'Perubahan artikel tersimpan.' : 'Artikel berhasil diterbitkan.' }}</p>
+      <p class="font-semibold">{{ savedSchedule ? 'Jadwal tayang tersimpan.' : mode === 'edit' ? 'Perubahan artikel tersimpan.' : isRevision ? 'Revisi berhasil diterbitkan.' : 'Artikel berhasil diterbitkan.' }}</p>
       <p v-if="savedSchedule" class="mt-1">Waktu tayang: {{ formatArticleSchedule(savedSchedule) }}.</p>
       <p class="mt-1">{{ publishResult.title }} · ID {{ publishResult.id }} · /artikel/{{ publishResult.slug }}</p>
       <NuxtLink v-if="savedSchedule || (mode === 'draft' && verificationWarning)" to="/articles" class="mt-2 inline-block font-semibold underline">Lihat daftar artikel</NuxtLink>
     </div>
     <p v-if="scheduleNotice" role="alert" class="mb-5 rounded-lg border border-warning-400 bg-[#fffbeb] px-4 py-3 text-[12px] text-warning-700">{{ scheduleNotice }}</p>
-    <p v-if="publishErrorMessage && !(publishErrorCode === 'ARTICLE_ALREADY_PUBLISHED' && scheduleNotice)" role="alert" class="mb-5 rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">{{ publishErrorMessage }}</p>
+    <div v-if="liveRevisionConflict" role="alert" class="mb-5 rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">
+      <p>Artikel publik sudah berubah sejak draft ini dibuat. Draft tetap tersimpan dan revisi ini tidak dapat diterbitkan. Tinjau versi publik terbaru dan salin pekerjaan Anda sebelum menghapus draft lama dan memulai revisi baru.</p>
+      <a v-if="draftPayload?.slug" :href="`https://ethcargoindo.com/artikel/${encodeURIComponent(draftPayload.slug)}`" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex min-h-11 items-center font-semibold underline">Tinjau artikel publik (tab baru)</a>
+    </div>
+    <p v-else-if="publishErrorMessage && !(publishErrorCode === 'ARTICLE_ALREADY_PUBLISHED' && scheduleNotice)" role="alert" class="mb-5 rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">{{ publishErrorMessage }}</p>
+    <p v-if="isRevision && !publishResult" class="mb-5 rounded-lg border border-border-200 bg-bg-100 px-4 py-3 text-[12px] text-text-secondary">Versi publik tetap sama sampai revisi ini diterbitkan.</p>
     <p v-if="verificationWarning" role="alert" class="mb-5 rounded-lg border border-warning-400 bg-[#fffbeb] px-4 py-3 text-[12px] text-warning-700">{{ verificationWarning }}</p>
 
     <fieldset v-if="canSchedule && !publishResult" :disabled="isPublishing" class="mb-5 rounded-lg border border-border-200 bg-bg-0 px-5 py-4">
@@ -729,7 +738,8 @@ async function publishConfirmed(scheduledAt?: string) {
             </div>
             <div>
               <label for="article-slug" :class="labelClass">Slug URL <span class="text-primary-500">*</span></label>
-              <input id="article-slug" v-model="slug" type="text" maxlength="180" autocomplete="off" placeholder="panduan-dokumen-impor-china" :class="inputClass" :aria-invalid="!!errors.slug" :aria-describedby="errors.slug ? 'article-slug-error' : undefined" @input="handleSlugInput">
+              <input id="article-slug" v-model="slug" type="text" maxlength="180" autocomplete="off" placeholder="panduan-dokumen-impor-china" :readonly="isRevision" :class="inputClass" :aria-invalid="!!errors.slug" :aria-describedby="errors.slug ? 'article-slug-error' : isRevision ? 'revision-slug-help' : undefined" @input="handleSlugInput">
+              <p v-if="isRevision" id="revision-slug-help" class="mt-1 text-[11px] text-text-tertiary">Slug artikel terbit tidak dapat diubah.</p>
               <p class="mt-1 break-all text-[10px] text-text-disable">ethcargoindo.com/artikel/{{ slug || 'slug-artikel' }}</p>
               <p v-if="errors.slug" id="article-slug-error" class="mt-1 text-[11px] text-error-600">{{ errors.slug }}</p>
             </div>
@@ -1007,14 +1017,14 @@ async function publishConfirmed(scheduledAt?: string) {
     <button
       v-if="!publishResult"
       type="submit"
-      :disabled="isPublishing || publicationUncertain"
+      :disabled="isPublishing || publicationUncertain || saveState === 'saving' || saveState === 'conflict' || liveRevisionConflict"
       :title="submitLabel"
       :aria-label="submitLabel"
-      :class="currentSchedule || (canSchedule && publicationMode !== 'now') ? 'h-14 gap-2 px-5 text-[12px] font-semibold' : 'size-14'"
+      :class="isRevision || currentSchedule || (canSchedule && publicationMode !== 'now') ? 'h-14 gap-2 px-5 text-[12px] font-semibold' : 'size-14'"
       class="fixed right-6 bottom-6 z-30 flex items-center justify-center rounded-full bg-primary-500 text-white shadow-lg transition-colors hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
     >
       <Send :size="22" :stroke-width="1.9" aria-hidden="true" />
-      <span v-if="currentSchedule || (canSchedule && publicationMode !== 'now')">{{ submitLabel }}</span>
+      <span v-if="isRevision || currentSchedule || (canSchedule && publicationMode !== 'now')">{{ submitLabel }}</span>
     </button>
   </form>
 </template>

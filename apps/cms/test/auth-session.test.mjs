@@ -24,6 +24,12 @@ let backendOrigin
 const articleWrites = []
 const scheduledPath = '/cms/articles/6a853c73-db62-450d-b02a-b7cdeeebc4aa'
 let scheduledArticle = { title: 'Terjadwal', bodyHtml: '<p>Isi privat</p>', publishedAt: '2099-01-04T02:00:55.000Z', status: 'SCHEDULED' }
+const livePath = '/articles/published-revision-fixture'
+const revisionArticleId = '1d5b52f1-9813-405c-980d-ef74b5debaf7'
+const startRevisionPath = `/cms/articles/${revisionArticleId}/draft`
+let liveArticle = { id: revisionArticleId, slug: 'published-revision-fixture', title: 'Judul publik', bodyHtml: '<p>Isi publik</p>', faq: null, publishedAt: '2026-12-02T00:00:00Z', status: 'PUBLISHED' }
+let revisionDraft
+let liveRevision = 1
 
 function tokens(expiresInSeconds) {
   const accessToken = randomBytes(32).toString('base64url')
@@ -58,9 +64,41 @@ const backend = createServer(async (req, res) => {
     res.writeHead(204).end()
     return
   }
+  if (req.url === livePath) return send(200, liveArticle)
   if (!accessTokens.has(req.headers.authorization?.slice(7))) return send(401, {})
   if (req.url === '/auth/me')
     return send(200, { ...user, permissions: allowCms ? ['CMS_ACCESS'] : [] })
+  if (req.url.split('?')[0] === '/cms/articles' && req.method === 'GET') {
+    const items = [liveArticle, ...(revisionDraft ? [{ ...revisionDraft, status: 'DRAFT' }] : [])]
+    return send(200, { items, pagination: { page: 1, limit: 12, total: items.length, totalPages: 1 }, stats: { draft: items.length - 1, published: 1, scheduled: 0, categories: [] } })
+  }
+  if (req.url === startRevisionPath && req.method === 'POST') {
+    if (!allowCms) return send(403, {})
+    revisionDraft ??= { id: `revision-${randomBytes(6).toString('hex')}`, articleId: liveArticle.id, title: liveArticle.title, version: 1, baseRevision: liveRevision, payload: { title: liveArticle.title, slug: liveArticle.slug, bodyHtml: liveArticle.bodyHtml, faq: liveArticle.faq } }
+    return send(200, revisionDraft)
+  }
+  if (/^\/cms\/article-drafts\/revision-[a-f0-9]+(?:\/publish)?$/.test(req.url)) {
+    if (!revisionDraft || req.url.split('/')[3] !== revisionDraft.id) return send(404, {})
+    if (req.method === 'GET') return send(200, revisionDraft)
+    const conflict = code => {
+      res.writeHead(409, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { code } }))
+    }
+    if (body.version !== revisionDraft.version) return conflict('ARTICLE_DRAFT_VERSION_CONFLICT')
+    if (req.method === 'PUT') {
+      const { version, ...payload } = body
+      revisionDraft = { ...revisionDraft, payload, title: payload.title, version: version + 1 }
+      return send(200, revisionDraft)
+    }
+    if (req.url.endsWith('/publish')) {
+      assert.equal(Object.hasOwn(body, 'scheduledAt'), false)
+      if (revisionDraft.baseRevision !== liveRevision) return conflict('ARTICLE_REVISION_CONFLICT')
+      liveArticle = { ...liveArticle, ...revisionDraft.payload }
+      liveRevision++
+      revisionDraft = undefined
+      return send(200, liveArticle)
+    }
+  }
   if (req.url === scheduledPath) {
     if (!allowCms) return send(403, {})
     if (req.method === 'GET') return send(200, scheduledArticle)
@@ -196,6 +234,52 @@ test('proxies private scheduled detail, content edits, rescheduling and publicat
   } finally {
     allowCms = true
   }
+})
+
+test('lists, starts, saves, reopens and publishes a revision without changing public content before publish', async () => {
+  const cookie = await login()
+  assert.equal((await request(`/api${startRevisionPath}`, null, 'POST')).status, 401)
+  const list = await request('/api/cms/articles', cookie)
+  assert.equal(list.status, 200)
+  const session = cookieOf(list) ?? cookie
+  const [article] = (await list.json()).data.items
+  assert.equal(article.status, 'PUBLISHED')
+  const start = () => request(`/api/cms/articles/${article.id}/draft`, session, 'POST')
+  allowCms = false
+  try { assert.equal((await start()).status, 403) } finally { allowCms = true }
+  const opened = await start()
+  assert.equal(opened.status, 200)
+  assert.match(opened.headers.get('cache-control'), /no-store/)
+  const draft = (await opened.json()).data
+  const draftUrl = `/api/cms/article-drafts/${draft.id}`
+  const readPublic = async () => (await (await request(`/api${livePath}`)).json()).data
+  const before = await readPublic()
+  const changes = { ...draft.payload, title: 'Judul revisi', bodyHtml: '<p>Isi baru</p>', faq: { subtitle: 'FAQ', description: 'Ringkasan', items: [] } }
+  const saved = await request(draftUrl, session, 'PUT', { ...changes, version: draft.version })
+  assert.equal(saved.status, 200)
+  const reopened = (await (await request(draftUrl, session)).json()).data
+  assert.deepEqual(reopened.payload, changes)
+  assert.equal(reopened.version, draft.version + 1)
+  assert.equal((await (await start()).json()).data.id, draft.id)
+  assert.deepEqual(await readPublic(), before)
+  const stale = await request(draftUrl, session, 'PUT', { ...changes, version: draft.version })
+  assert.equal(stale.status, 409)
+  assert.equal((await stale.json()).data.error.code, 'ARTICLE_DRAFT_VERSION_CONFLICT')
+  const published = await request(`${draftUrl}/publish`, session, 'POST', { version: reopened.version })
+  assert.equal(published.status, 200)
+  assert.deepEqual(await readPublic(), { ...before, ...changes })
+  assert.equal((await request(draftUrl, session)).status, 404)
+  assert.equal((await (await request('/api/cms/articles', session)).json()).data.stats.draft, 0)
+
+  const next = (await (await start()).json()).data
+  assert.notEqual(next.id, draft.id)
+  assert.deepEqual(next.payload, changes)
+  liveRevision++ // Simulate an update from another API client.
+  const skipped = await request(`/api/cms/article-drafts/${next.id}/publish`, session, 'POST', { version: next.version })
+  assert.equal(skipped.status, 409)
+  assert.equal((await skipped.json()).data.error.code, 'ARTICLE_REVISION_CONFLICT')
+  assert.deepEqual((await (await request(`/api/cms/article-drafts/${next.id}`, session)).json()).data, next)
+  assert.deepEqual(await readPublic(), { ...before, ...changes })
 })
 
 test('refreshes after idle and saves the edit without exposing tokens', async () => {
