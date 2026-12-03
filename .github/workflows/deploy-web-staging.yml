@@ -26,6 +26,14 @@ jobs:
       - name: Release web for the same revision
         shell: bash
         run: printf '%s\n' "$GITHUB_SHA" | sudo -n /usr/local/sbin/deploy-eth-web-staging
+      - name: Release CRM for the same revision
+        shell: bash
+        run: |
+          if [[ -f /etc/eth-crm/staging/ready ]]; then
+            printf '%s\n' "$GITHUB_SHA" | sudo -n /usr/local/sbin/deploy-eth-crm-staging
+          else
+            printf 'CRM staging not activated; complete VM provisioning before creating the readiness marker.\n'
+          fi
       - name: Review release storage and capacity
         shell: bash
         run: |

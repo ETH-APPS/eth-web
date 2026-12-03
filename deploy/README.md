@@ -1,10 +1,19 @@
 # Deployment ETH Cargo
 
-**Diperbarui 2 Desember 2026 (WIB).** Dokumen ini menjadi sumber
+**Diperbarui 3 Desember 2026 (WIB).** Dokumen ini menjadi sumber
 utama status layanan dan alur rilis. Peta dokumentasi ada di
 [docs/README.md](../docs/README.md), konfigurasi web staging di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md), dan detail CMS production
 di [cms-production.md](cms-production.md).
+
+## Persiapan CRM — belum aktif di VM
+
+CI/CD CRM disiapkan untuk `crm-staging.ethcargoindo.com` dan
+`crm.ethcargoindo.com`, dengan check PR, build staging, promosi image staging
+yang sama ke production, rollback, dan retensi storage. Langkah CRM berada
+sesudah web dan hanya aktif jika marker provisioning environment sudah dibuat
+operator. Bootstrap dua launcher baru, update tool storage, route Caddy, dan
+Named Tunnel belum dijalankan. Baca [runbook CRM](crm.md) sebelum aktivasi.
 
 ## Status VM dan lifecycle storage — 2 Desember 2026
 
@@ -15,9 +24,16 @@ Dry-run ulang tidak menemukan kandidat. Container yang wajib sehat lulus cek,
 image migration aktif dan rollback masih tersedia, dan operator mengonfirmasi
 health HTTPS web/CMS kedua environment.
 
-Timer tetap aktif menunggu setelah perubahan policy. Trigger berikutnya saat
-pemeriksaan adalah **3 Desember 2026 pukul 03.15 WIB**. Eksekusi otomatis pertama
-belum terverifikasi. Snapshot image, Docker storage, dan bukti penerimaan ada di
+**Pembaruan 3 Desember:** timer harian sudah terbukti menjalankan maintenance
+mode APPLY pada 03.15.01–03.15.04 WIB dan service selesai sukses. Tidak ada
+kandidat cleanup (`images=0 worktrees=0 manifests=0`). Saat run itu tersedia
+45,46 GiB dan 5.139.481 inode bebas, sebelum maupun sesudah maintenance. Jadwal
+berikutnya 4 Desember pukul 03.15 WIB. Bukti lengkap ada di
+[hasil timer harian](storage-lifecycle.md#hasil-timer-harian--3-desember-2026).
+
+Cleanup otomatis setelah rilis staging juga sudah terbukti di log
+PR #24: mode APPLY 14 detik, 5 image dan 4 worktree dihapus, 1 manifest diarsipkan;
+ruang kosong naik dari 57,54 ke 60,42 GiB. Snapshot image, Docker storage, dan bukti penerimaan ada di
 [runbook lifecycle storage](storage-lifecycle.md#status-vm--2-desember-2026).
 Patch sudah masuk `staging`; promosi ke `main` belum disetujui. Policy VM dan
 status promosi source adalah dua hal terpisah.
@@ -88,9 +104,9 @@ saat kapasitas kurang. Patch tersebut tidak membatasi seluruh pemakaian disk:
 image rilis, worktree, log, backup, dan data database tetap bisa bertambah.
 Pemeriksaan sebelum build juga bukan reservasi ruang sepanjang build berjalan.
 
-**Pembaruan 2 Desember:** tahap pertama sudah dipasang, diperiksa setelah cleanup
-manual, dan diaktifkan di VM. Eksekusi terjadwal pertama masih perlu dicek di log
-service. Notifikasi eksternal dan retensi backup/log/bundle tidak termasuk tahap
+**Pembaruan 3 Desember:** tahap pertama sudah dipasang, diperiksa setelah cleanup
+manual, dan diaktifkan di VM. Maintenance setelah deploy staging serta timer
+harian pertama sudah terverifikasi sukses. Notifikasi eksternal dan retensi backup/log/bundle tidak termasuk tahap
 pertama.
 Tujuannya menjaga pertumbuhan storage tanpa menghilangkan kandidat promosi,
 kemampuan rollback, atau data aplikasi.
@@ -112,8 +128,9 @@ kemampuan rollback, atau data aplikasi.
   build/deploy aktif. Kegagalan cleanup harus tercatat dan tidak dianggap sukses.
 - [x] Periksa ruang kosong dan inode pada filesystem runner, Docker, dan release;
   jadwalkan pemeriksaan harian dan catat hasil di log.
-- [ ] Periksa hasil eksekusi otomatis pertama dan tentukan tujuan notifikasi
-  eksternal agar penurunan kapasitas terlihat sebelum build berikutnya.
+- [x] Periksa hasil maintenance otomatis setelah deploy dan timer harian pertama.
+- [ ] Tentukan tujuan notifikasi eksternal agar penurunan kapasitas terlihat
+  sebelum build berikutnya.
 
 Kriteria penerimaan PR: dry-run dan cleanup terbukti melindungi artifact aktif,
 promosi, dan rollback; pemeriksaan health CMS/API/web tetap lulus; pengulangan

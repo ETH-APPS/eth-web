@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 
 const scenario = process.env.SCENARIO
-const helpers = ['deploy-cms-staging.sh', 'deploy-web-staging.sh', 'deploy-web.sh']
+const helpers = ['deploy-cms-staging.sh', 'deploy-web-staging.sh', 'deploy-web.sh', 'deploy-crm.sh']
 const policies = helpers.map(name => {
   const text = fs.readFileSync('/work/deploy/' + name, 'utf8')
   assert.equal((text.match(/^\s+docker build\b/gm) ?? []).length, 1, 'all image builds must use the capacity wrapper')
