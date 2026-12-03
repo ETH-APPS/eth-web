@@ -18,7 +18,10 @@ import {
 } from './article-response.mapper.js';
 import { ArticleBodyService } from './article-body.service.js';
 import { sanitizeArticleFaq } from './article-faq.js';
-import type { CreateArticleDto } from './dto/create-article.dto.js';
+import type {
+  CreateArticleDto,
+  UpdateArticleDto,
+} from './dto/create-article.dto.js';
 import type { CreateBannerDto } from './dto/create-banner.dto.js';
 import type { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
 import type { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
@@ -149,6 +152,21 @@ export class ArticleService {
       ...toArticleResponse(article),
       bodyHtml: article.bodyHtml,
       updatedAt: article.updatedAt,
+    };
+  }
+
+  async getCmsArticle(authorId: string, id: string) {
+    const article = await this.prisma.article.findFirst({
+      where: { id, authorId },
+      include: articleInclude,
+    });
+    if (!article) throw new NotFoundException('Article not found');
+    return {
+      ...toArticleResponse(article),
+      bodyHtml: article.bodyHtml,
+      updatedAt: article.updatedAt,
+      status:
+        article.publishedAt.getTime() > Date.now() ? 'SCHEDULED' : 'PUBLISHED',
     };
   }
 
@@ -351,7 +369,7 @@ export class ArticleService {
   async updateArticle(
     authorId: string,
     articleId: string,
-    input: CreateArticleDto,
+    input: UpdateArticleDto,
     db?: Prisma.TransactionClient,
     expectedRevision?: number,
   ): Promise<ReturnType<typeof toArticleResponse>> {
@@ -369,9 +387,13 @@ export class ArticleService {
     }
     const existing = await db.article.findFirst({
       where: { id: articleId, authorId },
-      select: { slug: true, revision: true },
+      select: { slug: true, revision: true, publishedAt: true },
     });
     if (!existing) throw new NotFoundException('Article not found');
+    const publishedAt =
+      input.scheduledAt === undefined ? undefined : new Date(input.scheduledAt);
+    if (publishedAt)
+      assertCanReschedule(existing.publishedAt, publishedAt, new Date());
     if (
       expectedRevision !== undefined &&
       existing.revision !== expectedRevision
@@ -384,11 +406,24 @@ export class ArticleService {
       });
     }
     const prepared = await this.prepareArticleFields(authorId, input, db);
+    if (publishedAt) {
+      // Wait for a concurrent write before checking the publication deadline.
+      const [locked] = await db.$queryRaw<
+        { publishedAt: Date; revision: number }[]
+      >`
+        SELECT "publishedAt", revision FROM "Article"
+        WHERE id = ${articleId}::uuid AND "authorId" = ${authorId}::uuid FOR UPDATE`;
+      if (!locked) throw articleRevisionConflict();
+      assertCanReschedule(locked.publishedAt, publishedAt, new Date());
+      if (locked.revision !== existing.revision)
+        throw articleRevisionConflict();
+    }
     try {
       const article = await db.article.update({
         where: { id: articleId, authorId, revision: existing.revision },
         data: {
           ...prepared.fields,
+          ...(publishedAt ? { publishedAt } : {}),
           revision: { increment: 1 },
           tags: {
             deleteMany: {},
@@ -664,6 +699,18 @@ export class ArticleService {
     if (!slug) throw fieldValidationException({ name: ['INVALID_FORMAT'] });
     return { name, normalizedName, slug };
   }
+}
+
+function assertCanReschedule(current: Date, next: Date, now: Date) {
+  if (current <= now) {
+    throw new ConflictException({
+      code: 'ARTICLE_ALREADY_PUBLISHED',
+      message:
+        'The article has already been published; its publication time cannot be changed',
+    });
+  }
+  if (!(next > now))
+    throw fieldValidationException({ scheduledAt: ['MUST_BE_FUTURE'] });
 }
 export function articleRevisionConflict() {
   return new ConflictException({

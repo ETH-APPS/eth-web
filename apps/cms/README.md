@@ -149,10 +149,21 @@ file yang sama.
 
 Untuk artikel baru (termasuk draft baru), pilih **Jadwalkan** pada **Waktu terbit**,
 isi tanggal dan jam dalam **WIB**, lalu klik **Jadwalkan artikel**. Upload dan
-validasi dilakukan saat itu juga. Daftar CMS menampilkan label **Terjadwal**
+validasi dilakukan saat itu juga. Form tidak memilih waktu terbit secara otomatis;
+pilih **Terbitkan sekarang** atau **Jadwalkan**, lalu periksa ringkasan terakhir
+sebelum mengonfirmasi. Daftar CMS menampilkan label **Terjadwal**
 dan jam tayang. Sebelum tayang, jadwal dapat dibatalkan dengan menghapus artikel
-terjadwal; pengubahan jam dan penjadwalan revisi artikel live tidak termasuk versi ini.
+terjadwal. Editor tidak bisa menjadwalkan ulang artikel yang sudah tayang atau
+menjadwalkan draft revisi.
 Editor tidak perlu tetap membuka CMS agar artikel tayang.
+
+Untuk mengubah artikel **Terjadwal**, pilih **Ubah** dari kartu mobile atau tabel
+desktop. Form memuat detail privat menurut ID dan menampilkan jadwal dalam WIB.
+Simpan isi saja atau pilih waktu tayang baru, lalu periksa judul, slug, dan jam
+tayang sebelum memilih **Simpan, tetap terjadwal**. Detail publik tetap tidak
+tersedia sebelum waktunya. Jika artikel mulai tayang saat form terbuka, CMS
+memuat ulang status dan mempertahankan perubahan isi yang belum disimpan. Jadwal
+tidak bisa diubah lagi; pilih **Simpan perubahan** untuk menyimpan isi saja.
 Halaman dashboard dan manajemen lain masih placeholder. Sidebar dan header
 berasal dari `app/layouts/dashboard.vue` untuk seluruh halaman dashboard.
 

@@ -4,6 +4,7 @@ import {
   createArticle,
   deleteArticle,
   getArticle,
+  getCmsArticle,
   updateArticle,
   publishArticleDraft,
   uploadArticleAsset,
@@ -33,10 +34,11 @@ function errorMessage(error: unknown, stage: PublishStage) {
   const detail = errorDetail(error)
   if (error instanceof Error && !axios.isAxiosError(error)) return error.message
   if (status === 401) return 'Sesi berakhir. Silakan masuk kembali sebelum menerbitkan.'
+  if (status === 403) return 'Akun ini tidak lagi memiliki akses CMS.'
   if (detail?.code === 'ARTICLE_SLUG_CONFLICT') return 'Slug sudah digunakan artikel lain. Ubah slug lalu coba kembali.'
   if (detail?.code === 'AUTHOR_PROFILE_REQUIRED') return 'Profil penulis akun ini belum lengkap.'
   if (detail?.code === 'DEFAULT_BANNER_NOT_CONFIGURED') return 'Pilih banner karena banner default belum tersedia.'
-  if (detail?.code === 'ARTICLE_REVISION_CONFLICT') return 'Draft sudah tertinggal dari revisi live. Salin perubahan dan buat ulang draft dari artikel terbaru.'
+  if (detail?.code === 'ARTICLE_REVISION_CONFLICT') return 'Artikel berubah saat disimpan. Salin perubahan Anda dan buka ulang versi terbaru sebelum mencoba lagi.'
   if (detail?.code === 'ARTICLE_DRAFT_VERSION_CONFLICT') return 'Versi draft sudah berubah. Salin perubahan dan muat ulang versi server.'
   if (status === 413) return stage === 'cover' || stage === 'body' ? 'Ukuran gambar melebihi batas 5 MB.' : articleJsonError
   if (status === 502 || (axios.isAxiosError(error) && !error.response))
@@ -135,7 +137,7 @@ export function useCreateArticle() {
 
   const mutation = useMutation({
     retry: false,
-    mutationFn: async ({ draft, scheduledAt }: { draft: ArticleDraft; scheduledAt?: string }) => {
+    mutationFn: async ({ draft, scheduledAt, privateDetail }: { draft: ArticleDraft; scheduledAt?: string; privateDetail?: boolean }) => {
       stage.value = 'cover'
       const cover = draft.coverFile
         ? await uploadAsset(draft.coverFile, 'ARTICLE_COVER')
@@ -170,7 +172,7 @@ export function useCreateArticle() {
       stage.value = 'article'
       let article: CreatedArticle
       if (draft.articleId) {
-        article = await updateArticle($api, draft.articleId, payload)
+        article = await updateArticle($api, draft.articleId, { ...payload, scheduledAt })
       } else {
         try {
           article = await createArticle($api, { ...payload, scheduledAt })
@@ -184,6 +186,17 @@ export function useCreateArticle() {
         }
       }
 
+      if (privateDetail && draft.articleId) {
+        stage.value = 'verify'
+        const verified = await getCmsArticle($api, draft.articleId).catch(() => null)
+        const text = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent
+        if (verified) queryClient.setQueryData(['articles', 'cms-detail', article.id], verified)
+        if (!verified || verified.title !== draft.title || verified.publishedAt !== article.publishedAt
+          || text(verified.bodyHtml) !== text(payload.bodyHtml) || !matchesFaq(verified.faq, draft.faq)) {
+          verificationWarning.value = 'Perubahan tersimpan, tetapi isi atau waktu tayang belum dapat diverifikasi. Buka ulang artikel untuk memeriksanya.'
+        }
+        return article
+      }
       if (!matchesFaq(article.faq, draft.faq)) {
         verificationWarning.value = 'Artikel tersimpan, tetapi FAQ belum dapat dikonfirmasi. Periksa hasil publikasi.'
         return article
@@ -203,13 +216,15 @@ export function useCreateArticle() {
     mutationFn: (id: string) => deleteArticle($api, id),
   })
 
-  async function publish(draft: ArticleDraft, scheduledAt?: string) {
+  async function publish(draft: ArticleDraft, scheduledAt?: string, privateDetail?: boolean) {
     mutation.reset()
     fieldErrors.value = {}
     verificationWarning.value = ''
     try {
-      const article = await mutation.mutateAsync({ draft, scheduledAt })
+      const article = await mutation.mutateAsync({ draft, scheduledAt, privateDetail })
       invalidateArticle()
+      if (draft.articleId && !privateDetail)
+        void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-detail', draft.articleId], refetchType: 'inactive' })
       return article
     } catch (error) {
       failedStage.value = stage.value
@@ -235,6 +250,7 @@ export function useCreateArticle() {
     deleteError: computed(() => deleteMutation.error.value),
     publishResult: computed(() => mutation.data.value ?? draftMutation.data.value),
     publishError: computed(() => mutation.error.value ?? draftMutation.error.value),
+    publishErrorCode: computed(() => errorDetail(mutation.error.value)?.code),
     publishErrorMessage: computed(() => {
       const error = mutation.error.value ?? draftMutation.error.value
       if (publicationUncertain.value) return 'Hasil publikasi belum dapat dikonfirmasi. Periksa daftar atau detail artikel dan muat ulang sebelum mencoba lagi.'

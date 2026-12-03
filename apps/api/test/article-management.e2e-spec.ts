@@ -5,6 +5,7 @@ import request from 'supertest';
 import sharp from 'sharp';
 import { AppModule } from '../src/app.module.js';
 import { ArticleObjectStorage } from '../src/articles/article-object-storage.js';
+import { ArticleBodyService } from '../src/articles/article-body.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { hashPassword } from '../src/auth/password.js';
 import { configureLogging } from '../src/logging/configure-logging.js';
@@ -1197,7 +1198,212 @@ describe('Article management regressions', () => {
     expect(await db.article.count({ where: { authorId: ownerId } })).toBe(0);
   });
 
-  it('schedules new drafts atomically but does not schedule edits or revision drafts', async () => {
+  it('reads a scheduled article privately and saves content with or without a new schedule', async () => {
+    const server = app.getHttpServer();
+    const original = new Date(Date.now() + 60_000).toISOString();
+    const {
+      body: { data: created },
+    } = await request(server)
+      .post('/cms/articles')
+      .set(auth)
+      .send({ ...input, scheduledAt: original })
+      .expect(201);
+    const path = `/cms/articles/${created.id}`;
+    const publicPath = `/articles/${input.slug}`;
+    const detail = await request(server)
+      .get(path)
+      .set(auth)
+      .expect('Cache-Control', /no-store/)
+      .expect(200);
+    expect(detail.body.data).toMatchObject({
+      ...created,
+      status: 'SCHEDULED',
+      bodyHtml: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+    expect(detail.body.data).toHaveProperty('faq', null);
+    await request(server).get(path).set(otherAuth).expect(404);
+    await request(server).get(path).set(noPermissionAuth).expect(403);
+    await request(server).get(path).expect(401);
+    await request(server).get('/cms/articles/invalid-id').set(auth).expect(400);
+    await request(server).get(publicPath).expect(404);
+
+    const contentOnly = { ...input, title: 'Content only' };
+    const unchanged = await request(server)
+      .put(path)
+      .set(auth)
+      .send(contentOnly)
+      .expect(200);
+    expect(unchanged.body.data.publishedAt).toBe(original);
+    const finalTime = new Date(Date.now() + 120_000).toISOString();
+    const wibTime = new Date(Date.parse(finalTime) + 7 * 3_600_000)
+      .toISOString()
+      .replace('Z', '+07:00');
+    const updated = {
+      ...input,
+      title: 'Content and schedule',
+      bodyHtml: '<p>Updated scheduled content.</p>',
+      scheduledAt: wibTime,
+    };
+    await request(server).put(path).set(otherAuth).send(updated).expect(404);
+    await request(server)
+      .put(path)
+      .set(noPermissionAuth)
+      .send(updated)
+      .expect(403);
+    const saved = await request(server)
+      .put(path)
+      .set(auth)
+      .send(updated)
+      .expect(200);
+    expect(saved.body.data).toMatchObject({
+      title: updated.title,
+      publishedAt: finalTime,
+    });
+    try {
+      vi.setSystemTime(new Date(original));
+      await request(server).get(publicPath).expect(404);
+      const cms = await request(server)
+        .get('/cms/articles')
+        .set(auth)
+        .expect(200);
+      expect(cms.body.data.items).toMatchObject([
+        {
+          id: created.id,
+          title: updated.title,
+          publishedAt: finalTime,
+          status: 'SCHEDULED',
+        },
+      ]);
+      expect(cms.body.data.stats).toMatchObject({ published: 0, scheduled: 1 });
+      vi.setSystemTime(new Date(finalTime));
+      const visible = await request(server).get(publicPath).expect(200);
+      expect(visible.body.data).toMatchObject({
+        title: updated.title,
+        bodyHtml: updated.bodyHtml,
+        publishedAt: finalTime,
+      });
+      const ownerView = await request(server).get(path).set(auth).expect(200);
+      expect(ownerView.body.data).toMatchObject({
+        status: 'PUBLISHED',
+        bodyHtml: updated.bodyHtml,
+      });
+      const rejected = await request(server)
+        .put(path)
+        .set(auth)
+        .send({ ...input, scheduledAt: '2100-01-01T00:00:00Z' })
+        .expect(409);
+      expect(rejected.body.error.code).toBe('ARTICLE_ALREADY_PUBLISHED');
+      const stillVisible = await request(server).get(publicPath).expect(200);
+      expect(stillVisible.body.data).toEqual(visible.body.data);
+      const liveEdit = await request(server)
+        .put(path)
+        .set(auth)
+        .send(contentOnly)
+        .expect(200);
+      expect(liveEdit.body.data).toMatchObject({
+        title: contentOnly.title,
+        publishedAt: finalTime,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects invalid reschedules and immutable slugs without changing the article', async () => {
+    const server = app.getHttpServer();
+    const scheduledAt = new Date(Date.now() + 60_000).toISOString();
+    const created = await request(server)
+      .post('/cms/articles')
+      .set(auth)
+      .send({ ...input, scheduledAt })
+      .expect(201);
+    const path = `/cms/articles/${created.body.data.id}`;
+    const before = await request(server).get(path).set(auth).expect(200);
+    for (const [when, code] of [
+      ['2000-01-01T00:00:00Z', 'MUST_BE_FUTURE'],
+      ['2099-11-04T09:30:00', 'INVALID_FORMAT'],
+      ['2099-02-30T09:30:00Z', 'INVALID_VALUE'],
+      [null, 'REQUIRED'],
+    ] as const) {
+      const result = await request(server)
+        .put(path)
+        .set(auth)
+        .send({ ...input, title: 'Must not save', scheduledAt: when })
+        .expect(400);
+      expect(result.body.error.code).toBe('VALIDATION_ERROR');
+      expect(result.body.error.fields.scheduledAt).toContain(code);
+    }
+    const conflict = await request(server)
+      .put(path)
+      .set(auth)
+      .send({ ...input, slug: `${input.slug}-changed`, scheduledAt })
+      .expect(409);
+    expect(conflict.body.error.code).toBe('ARTICLE_SLUG_IMMUTABLE');
+    const after = await request(server).get(path).set(auth).expect(200);
+    expect(after.body.data).toEqual(before.body.data);
+  });
+
+  it.each(['publication deadline', 'revision change'])(
+    'rechecks a reschedule after preparing content: %s',
+    async (race) => {
+      const server = app.getHttpServer();
+      const deadline = new Date(Date.now() + 60_000).toISOString();
+      const result = await request(server)
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, scheduledAt: deadline })
+        .expect(201);
+      const id = result.body.data.id as string;
+      const path = `/cms/articles/${id}`;
+      const before = await request(server).get(path).set(auth).expect(200);
+      const body = app.get(ArticleBodyService);
+      const sanitize = body.sanitize.bind(body);
+      const step = vi
+        .spyOn(body, 'sanitize')
+        .mockImplementationOnce(async (...args) => {
+          const html = await sanitize(...args);
+          if (race === 'publication deadline')
+            vi.setSystemTime(new Date(deadline));
+          else
+            await db.article.update({
+              where: { id },
+              data: { title: 'Concurrent edit', revision: { increment: 1 } },
+            });
+          return html;
+        });
+      try {
+        const rejected = await request(server)
+          .put(path)
+          .set(auth)
+          .send({
+            ...input,
+            title: 'Rejected edit',
+            scheduledAt: '2099-01-01T09:30:00+07:00',
+          })
+          .expect(409);
+        expect(rejected.body.error.code).toBe(
+          race === 'publication deadline'
+            ? 'ARTICLE_ALREADY_PUBLISHED'
+            : 'ARTICLE_REVISION_CONFLICT',
+        );
+        const after = await request(server).get(path).set(auth).expect(200);
+        expect(after.body.data).toMatchObject({
+          title:
+            race === 'publication deadline'
+              ? before.body.data.title
+              : 'Concurrent edit',
+          bodyHtml: before.body.data.bodyHtml,
+          publishedAt: deadline,
+        });
+      } finally {
+        step.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('schedules new drafts atomically but does not reschedule live articles or revision drafts', async () => {
     const server = app.getHttpServer();
     const scheduledAt = '2099-11-04T09:30:00+07:00';
     const draft = await createDraft();
@@ -1223,11 +1429,12 @@ describe('Article management regressions', () => {
       .send({ ...input, slug: `${input.slug}-live` })
       .expect(201);
     const liveId = live.body.data.id as string;
-    await request(server)
+    const rejectedLive = await request(server)
       .put(`/cms/articles/${liveId}`)
       .set(auth)
       .send({ ...input, slug: live.body.data.slug, scheduledAt })
-      .expect(400);
+      .expect(409);
+    expect(rejectedLive.body.error.code).toBe('ARTICLE_ALREADY_PUBLISHED');
     const revision = await request(server)
       .post(`/cms/articles/${liveId}/draft`)
       .set(auth)
@@ -1644,9 +1851,17 @@ describe('Article management regressions', () => {
     for (const dto of [
       schemas.PublishNewArticleDto,
       schemas.PublishArticleDraftDto,
+      schemas.UpdateArticleDto,
     ]) {
       expect(dto.properties.scheduledAt.format).toBe('date-time');
       expect(dto.required).not.toContain('scheduledAt');
     }
+    expect(schemas.CmsArticleDetailResponseDto.properties.status.enum).toEqual([
+      'PUBLISHED',
+      'SCHEDULED',
+    ]);
+    expect(
+      response.body.paths['/cms/articles/{id}'].get.responses['404'],
+    ).toBeDefined();
   });
 });

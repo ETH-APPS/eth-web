@@ -116,6 +116,10 @@ export interface PublishedArticle extends CreatedArticle {
   updatedAt: string
 }
 
+export interface CmsArticleDetail extends PublishedArticle {
+  status: 'PUBLISHED' | 'SCHEDULED'
+}
+
 export interface CreateArticlePayload {
   faq?: ArticleFaq | null
   title: string
@@ -134,6 +138,7 @@ export interface CreateArticlePayload {
 }
 
 export type PublishNewArticlePayload = CreateArticlePayload & { scheduledAt?: string }
+export type UpdateArticlePayload = CreateArticlePayload & { scheduledAt?: string }
 export type PublishArticleDraftPayload = { version: number; scheduledAt?: string }
 
 export interface SaveArticleDraftPayload {

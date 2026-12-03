@@ -22,6 +22,8 @@ let cms
 let cmsOrigin
 let backendOrigin
 const articleWrites = []
+const scheduledPath = '/cms/articles/6a853c73-db62-450d-b02a-b7cdeeebc4aa'
+let scheduledArticle = { title: 'Terjadwal', bodyHtml: '<p>Isi privat</p>', publishedAt: '2099-01-04T02:00:55.000Z', status: 'SCHEDULED' }
 
 function tokens(expiresInSeconds) {
   const accessToken = randomBytes(32).toString('base64url')
@@ -59,6 +61,17 @@ const backend = createServer(async (req, res) => {
   if (!accessTokens.has(req.headers.authorization?.slice(7))) return send(401, {})
   if (req.url === '/auth/me')
     return send(200, { ...user, permissions: allowCms ? ['CMS_ACCESS'] : [] })
+  if (req.url === scheduledPath) {
+    if (!allowCms) return send(403, {})
+    if (req.method === 'GET') return send(200, scheduledArticle)
+    if (body.scheduledAt && scheduledArticle.status === 'PUBLISHED') {
+      res.writeHead(409, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { code: 'ARTICLE_ALREADY_PUBLISHED' } }))
+    }
+    articleWrites.push({ path: req.url, body })
+    scheduledArticle = { ...scheduledArticle, title: body.title, publishedAt: body.scheduledAt ? new Date(body.scheduledAt).toISOString() : scheduledArticle.publishedAt }
+    return send(200, scheduledArticle)
+  }
   if (/^\/cms\/(?:articles|article-drafts)(?:\/|$)/.test(req.url) && ['POST', 'PUT'].includes(req.method)) {
     articleWrites.push({ path: req.url, body })
     if (body.faq?.subtitle === 'Reject') {
@@ -148,6 +161,41 @@ after(async () => {
   await stopCms()
   backend.closeAllConnections()
   await new Promise(resolve => backend.close(resolve))
+})
+
+test('proxies private scheduled detail, content edits, rescheduling and publication conflicts', async () => {
+  const path = `/api${scheduledPath}`
+  assert.equal((await request(path)).status, 401)
+  const cookie = await login()
+  const detail = await request(path, cookie)
+  assert.equal(detail.status, 200)
+  assert.match(detail.headers.get('cache-control'), /no-store/)
+  const original = (await detail.json()).data
+  assert.equal(original.status, 'SCHEDULED')
+  assert.equal(original.bodyHtml, '<p>Isi privat</p>')
+  const session = cookieOf(detail) ?? cookie
+  const content = await request(path, session, 'PUT', { title: 'Isi baru' })
+  assert.equal(content.status, 200)
+  assert.equal((await content.json()).data.publishedAt, original.publishedAt)
+  assert.equal(Object.hasOwn(articleWrites.at(-1).body, 'scheduledAt'), false)
+  const scheduledAt = '2099-01-05T09:30:00+07:00'
+  const moved = await request(path, session, 'PUT', { title: 'Jadwal baru', scheduledAt })
+  assert.equal(moved.status, 200)
+  assert.equal(articleWrites.at(-1).body.scheduledAt, scheduledAt)
+  const reread = await request(path, session)
+  assert.equal((await reread.json()).data.publishedAt, '2099-01-05T02:30:00.000Z')
+  scheduledArticle = { ...scheduledArticle, status: 'PUBLISHED' }
+  const conflict = await request(path, session, 'PUT', { title: 'Ditolak', scheduledAt })
+  assert.equal(conflict.status, 409)
+  assert.equal((await conflict.json()).data.error.code, 'ARTICLE_ALREADY_PUBLISHED')
+  const live = await request(path, session)
+  assert.equal((await live.json()).data.status, 'PUBLISHED')
+  allowCms = false
+  try {
+    assert.equal((await request(path, session)).status, 403)
+  } finally {
+    allowCms = true
+  }
 })
 
 test('refreshes after idle and saves the edit without exposing tokens', async () => {

@@ -138,3 +138,8 @@ export class PublishNewArticleDto extends IntersectionType(
   CreateArticleDto,
   ArticleScheduleDto,
 ) {}
+
+export class UpdateArticleDto extends IntersectionType(
+  CreateArticleDto,
+  ArticleScheduleDto,
+) {}

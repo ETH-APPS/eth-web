@@ -220,7 +220,8 @@ pada penulis yang login; kategori, tag, dan banner tetap reusable bersama.
 | Method | Path | Fungsi |
 | --- | --- | --- |
 | GET | `/cms/articles` | Kartu artikel terbit, terjadwal, dan draft milik sendiri, pagination dan statistik |
-| PUT, DELETE | `/cms/articles/:id` | Ganti isi atau hapus artikel sendiri |
+| GET | `/cms/articles/:id` | Detail privat artikel terjadwal/terbit milik sendiri, termasuk `bodyHtml`, `faq`, `updatedAt`, dan `status` |
+| PUT, DELETE | `/cms/articles/:id` | Ganti isi (dan jadwal sebelum tayang) atau hapus artikel sendiri |
 | POST, GET | `/cms/article-drafts` | Simpan draft baru atau baca ringkasan draft sendiri |
 | GET, PUT, DELETE | `/cms/article-drafts/:id` | Buka, replace dengan `version`, atau hapus draft sendiri |
 | POST | `/cms/article-drafts/:id/publish` | Validasi lalu publish dengan `version`; draft baru dapat dijadwalkan |
@@ -278,12 +279,29 @@ Kirim `scheduledAt` secara opsional pada `POST /cms/articles` atau pada
 ISO dengan detik dan offset eksplisit, misalnya `2027-01-04T09:00:00+07:00`.
 Tanpa field ini, artikel terbit langsung seperti sebelumnya. Waktu yang tidak
 lagi di masa depan ditolak dengan 400 `VALIDATION_ERROR` (`MUST_BE_FUTURE`).
-Draft revisi menolak jadwal (`NEW_ARTICLE_ONLY`); `PUT /cms/articles/:id` tidak
-menerima field ini. Validasi publish dan reservasi slug terjadi saat disimpan.
+Draft revisi menolak jadwal (`NEW_ARTICLE_ONLY`). Validasi publish dan reservasi
+slug terjadi saat disimpan.
 
 API menyimpan waktu tayang di `publishedAt` tanpa worker atau migrasi schema.
 Daftar, homepage, detail publik, dan sitemap tidak memuat artikel sebelum
 waktunya. URL media Spaces tetap publik bagi siapa pun yang mengetahui URL-nya.
+
+#### Edit artikel terjadwal
+
+`GET /cms/articles/:id` menerima UUID dan hanya tersedia untuk penulis dengan
+`CMS_ACCESS` (`404` untuk ID yang tidak ditemukan atau milik penulis lain). Detail
+setara dengan detail publik, ditambah `status: SCHEDULED | PUBLISHED`, dan tidak
+boleh di-cache oleh perantara.
+
+`PUT /cms/articles/:id` tetap menerima payload artikel lengkap dengan slug yang
+sama. Hilangkan `scheduledAt` untuk menyimpan isi tanpa mengubah `publishedAt`;
+`null` bukan nilai yang valid. Jika dikirim, format dan validasi waktu mengikuti
+create. Isi dan jadwal baru tersimpan secara atomik selama artikel belum tayang.
+Jika waktu tayang sudah tercapai, perubahan jadwal ditolak dengan `409
+ARTICLE_ALREADY_PUBLISHED`. Baca ulang detail privat sebelum menyimpan isi tanpa
+`scheduledAt`. Konflik penulisan bersamaan tetap menghasilkan `409
+ARTICLE_REVISION_CONFLICT`; PUT tidak mendeteksi semua form lama yang dikirim
+setelah penulisan lain selesai.
 
 ### FAQ per artikel
 
