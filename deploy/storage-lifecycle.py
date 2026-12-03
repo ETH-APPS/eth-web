@@ -23,10 +23,11 @@ from dataclasses import dataclass, field
 SHA = re.compile(r"[0-9a-f]{40}")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 FAMILIES = ("eth-cms-api", "eth-cms-api-migrate", "eth-cms-web",
-            "eth-web-web", "eth-web-staging")
+            "eth-web-web", "eth-web-staging", "eth-crm")
 LOCK_NAMES = ("eth-release-deploy", "eth-cms-production-deploy",
-              "eth-cms-staging-deploy", "eth-web-deploy", "eth-web-staging-deploy")
-SCOPES = ("cms-production", "cms-staging", "web-production", "web-staging")
+              "eth-cms-staging-deploy", "eth-web-deploy", "eth-web-staging-deploy",
+              "eth-crm-staging-deploy", "eth-crm-production-deploy", "eth-crm-staging-promotion")
+SCOPES = ("cms-production", "cms-staging", "web-production", "web-staging", "crm-production", "crm-staging")
 ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
        "HOME": "/root", "LC_ALL": "C"}
 
@@ -44,6 +45,8 @@ class Paths:
                        Path("/var/lib/eth-cms-deploy/production/releases"),
                        Path("/var/lib/eth-web-deploy/releases"),
                        Path("/var/lib/eth-web-staging-deploy/releases"))
+    crm_releases: tuple = (Path("/var/lib/eth-crm-deploy/staging/releases"),
+                           Path("/var/lib/eth-crm-deploy/production/releases"))
     policy: Path = Path("/etc/eth-release/storage-policy.json")
     locks: Path = Path("/run/lock")
     runner: Path = Path("/opt/actions-runner")
@@ -179,6 +182,12 @@ class Lifecycle:
                     ("eth-web-named-tunnel", "cloudflared")}
         required.update(("eth-cms-" + scope, service)
                         for scope in ("staging", "production") for service in ("api", "cms", "postgres"))
+        # CRM is optional until provisioned. Once present it must be healthy.
+        for scope in ("staging", "production"):
+            key = ("eth-crm-" + scope, "crm-" + scope)
+            if any(((item.get("Config", {}).get("Labels") or {}).get("com.docker.compose.project"),
+                    (item.get("Config", {}).get("Labels") or {}).get("com.docker.compose.service")) == key for item in containers):
+                required.add(key)
         for item in containers:
             labels = item.get("Config", {}).get("Labels") or {}
             key = (labels.get("com.docker.compose.project"), labels.get("com.docker.compose.service"))
@@ -249,6 +258,7 @@ class Lifecycle:
                 protect_sha(marker.read_text().strip(), "last successful " + scope)
 
         self.manifests(plan, protect, protect_sha, images)
+        self.crm_manifests(plan, protect, protect_sha)
         cutoff = self.now - self.policy.min_age_hours * 3600
         for family in FAMILIES:
             candidates = sorted((image for image in images if managed_family(image) == family), key=image_time, reverse=True)
@@ -337,8 +347,51 @@ class Lifecycle:
                     if any(tag == family + ":" + old_tag for family in FAMILIES[:3] for tag in image.get("RepoTags") or []):
                         protect_sha(revision(image), "previous image in retained manifest")
 
+    def crm_manifests(self, plan, protect, protect_sha):
+        for releases in self.paths.crm_releases:
+            root = releases.parent / "manifests"
+            plain_path(root)
+            if not root.exists():
+                continue
+            records = []
+            for path in sorted(root.glob("*.json"), reverse=True):
+                value = json_file(path)
+                for key in ("sourceSha", "artifactSourceSha"):
+                    if not SHA.fullmatch(value.get(key, "")):
+                        raise Stop("invalid CRM manifest revision")
+                if not IMAGE_ID.fullmatch(value.get("imageId", "")):
+                    raise Stop("invalid CRM manifest image")
+                previous_id = value.get("previousImageId", "")
+                previous_sha = value.get("previousArtifactSha", "")
+                if bool(previous_id) != bool(previous_sha) or (previous_id and
+                    (not IMAGE_ID.fullmatch(previous_id) or not SHA.fullmatch(previous_sha))):
+                    raise Stop("invalid CRM rollback identity")
+                records.append((path, value))
+            distinct = list(dict.fromkeys(value["artifactSourceSha"] for _, value in records))
+            retained = set(distinct[:self.policy.keep_previous + 1])
+            initial = set(plan.protected_revisions)
+            for path, value in records:
+                if (value["artifactSourceSha"] not in retained and value["sourceSha"] not in initial
+                    and value["artifactSourceSha"] not in initial
+                    and path.stat().st_mtime <= self.now - self.policy.min_age_hours * 3600):
+                    destination = root / "archive" / path.name
+                    plain_path(destination)
+                    if destination.exists():
+                        raise Stop("CRM manifest archive destination exists")
+                    plan.archive_manifests.append((path, destination, path.read_bytes()))
+                    continue
+                for key in ("sourceSha", "artifactSourceSha", "previousArtifactSha"):
+                    if value.get(key):
+                        protect_sha(value[key], "retained CRM manifest source")
+                for key in ("imageId", "previousImageId"):
+                    if value.get(key) in plan.inventory:
+                        protect(value[key], "retained CRM manifest image")
+                    elif value.get(key):
+                        plan.notes.append("historical CRM rollback image already unavailable: %s" % value[key])
+
     def worktrees(self, plan, cutoff):
-        for root in self.paths.releases:
+        roots = (*self.paths.releases, *self.paths.crm_releases)
+        for root in roots:
             plain_path(root)
         output = self.cmd.git(self.paths.repo, "worktree", "list", "--porcelain")
         for block in output.strip().split("\n\n"):
@@ -346,7 +399,7 @@ class Lifecycle:
             if not lines or not lines[0].startswith("worktree "):
                 raise Stop("invalid worktree inventory")
             path = Path(lines[0][9:])
-            if path.parent not in self.paths.releases or not SHA.fullmatch(path.name):
+            if path.parent not in roots or not SHA.fullmatch(path.name):
                 continue
             plain_path(path)
             head = next((line[5:] for line in lines if line.startswith("HEAD ")), "")
@@ -424,7 +477,8 @@ def capacity(paths, commands, policy):
     if not docker_root.is_absolute() or not docker_root.is_dir():
         raise Stop("Docker data directory unavailable")
     low = False
-    for path in dict.fromkeys((paths.runner, docker_root, paths.repo, *paths.releases)):
+    crm_roots = tuple(root for root in paths.crm_releases if root.exists())
+    for path in dict.fromkeys((paths.runner, docker_root, paths.repo, *paths.releases, *crm_roots)):
         if not path.is_dir():
             raise Stop("capacity path unavailable: %s" % path)
         usage = shutil.disk_usage(path)

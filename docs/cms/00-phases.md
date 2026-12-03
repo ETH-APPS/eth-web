@@ -21,7 +21,8 @@ rutin berikutnya. Penerimaan browser/content production belum lengkap. Lihat
 
 - [x] CMS menjadi aplikasi Nuxt/Vue terpisah di `apps/cms`, dalam monorepo ini.
   `apps/web` tetap website publik; `apps/api` tetap backend NestJS bersama.
-  CRM kelak menjadi `apps/crm`; folder dan aplikasinya belum dibuat sekarang.
+  Fondasi CRM tersedia di `apps/crm` dengan placeholder Segera hadir; autentikasi
+  serta fitur CRM belum dihubungkan. Lihat [README CRM](../../apps/crm/README.md).
 - [x] Komponen dasar, token warna, dan font dibagikan melalui Nuxt Layer
   `packages/ui`. Nilai serta nama token mengikuti CSS web existing, termasuk
   Poppins. Komponen bersama dibuat saat memang dibutuhkan oleh UI.

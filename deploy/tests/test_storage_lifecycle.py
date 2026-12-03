@@ -115,12 +115,12 @@ class FakeCommands:
         if args == ("worktree", "list", "--porcelain"):
             return "\n\n".join("worktree %s\nHEAD %s\ndetached\n%s" %
                 (path, self.worktree_heads.get(path, path.name), self.worktree_extra.get(path, ""))
-                for root in self.paths.releases for path in root.iterdir()) + "\n"
+                for root in (*self.paths.releases, *self.paths.crm_releases) if root.exists() for path in root.iterdir()) + "\n"
         if args == ("status", "--porcelain", "--untracked-files=all", "--ignored"):
             return self.dirty.get(repo, "")
         if args[:2] == ("worktree", "remove"):
             target = Path(args[2])
-            assert target.parent in self.paths.releases and storage.SHA.fullmatch(target.name)
+            assert target.parent in (*self.paths.releases, *self.paths.crm_releases) and storage.SHA.fullmatch(target.name)
             assert not self.dirty.get(target)
             self.changes.append(["git", *args])
             shutil.rmtree(target)
@@ -134,7 +134,8 @@ class RetentionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         base = Path(self.temp.name).resolve()
         self.paths = storage.Paths(repo=base / "repo", state=base / "state", manifests=base / "manifests",
-            releases=tuple(base / ("release-" + scope) for scope in storage.SCOPES),
+            releases=tuple(base / ("release-" + scope) for scope in storage.SCOPES[:4]),
+            crm_releases=tuple(base / ("crm-" + scope) / "releases" for scope in ("staging", "production")),
             policy=base / "policy.json", locks=base / "locks", runner=base / "runner")
         for path in (self.paths.repo, self.paths.state, self.paths.manifests, *self.paths.releases):
             path.mkdir()
@@ -312,6 +313,54 @@ class RetentionTests(unittest.TestCase):
     def test_default_policy_is_dry_run(self):
         self.assertFalse(storage.read_policy(self.paths).enabled)
         self.assertEqual(storage.read_policy(self.paths).keep_previous, 2)
+
+    def test_crm_is_optional_until_deployed_and_protected_afterward(self):
+        image = self.cmd.find("eth-crm", 7)
+        self.cmd.container_records.append({"Id": "crm", "Image": image["Id"],
+            "Config": {"Labels": {"com.docker.compose.project": "eth-crm-staging", "com.docker.compose.service": "crm-staging"}},
+            "State": {"Running": True, "Health": {"Status": "healthy"}}})
+        self.assertIn(image["Id"], self.lifecycle.plan().keep)
+        self.cmd.container_records[-1]["State"]["Health"]["Status"] = "unhealthy"
+        with self.assertRaises(storage.Stop):
+            self.lifecycle.plan()
+
+    def test_crm_history_protects_rollback_and_expires_old_sources(self):
+        root = self.paths.crm_releases[0]
+        root.mkdir(parents=True)
+        manifests = root.parent / "manifests"
+        manifests.mkdir()
+        for number in range(1, 8):
+            path = manifests / ("20261201T0000%02dZ-%s.json" % (number, sha(number)))
+            path.write_text(json.dumps({"sourceSha": sha(number), "artifactSourceSha": sha(number),
+                "imageId": image_id("eth-crm" + sha(number)),
+                "previousImageId": image_id("eth-crm" + sha(number-1)) if number > 1 else "",
+                "previousArtifactSha": sha(number-1) if number > 1 else ""}))
+            os.utime(path, (NOW-864000, NOW-864000))
+            worktree = root / sha(number)
+            worktree.mkdir()
+            (worktree / ".git").write_text("gitdir: fixture")
+            os.utime(worktree, (NOW-864000, NOW-864000))
+        plan = self.lifecycle.plan()
+        self.assertIn(self.cmd.find("eth-crm", 4)["Id"], plan.keep)
+        self.assertNotIn(root / sha(4), plan.remove_worktrees)
+        self.assertIn(root / sha(1), plan.remove_worktrees)
+        self.assertTrue(any(source.parent == manifests for source, _, _ in plan.archive_manifests))
+        self.lifecycle.apply(plan)
+        self.assertFalse((root / sha(1)).exists())
+        self.assertTrue((root / sha(4)).exists())
+        self.assertTrue((manifests / "archive").is_dir())
+        self.assertIsNotNone(self.cmd.find("eth-crm", 4))
+
+    def test_invalid_crm_manifest_stops_cleanup_before_mutation(self):
+        manifests = self.paths.crm_releases[0].parent / "manifests"
+        manifests.mkdir(parents=True)
+        (manifests / "invalid.json").write_text(json.dumps({
+            "sourceSha": sha(7), "artifactSourceSha": sha(7),
+            "imageId": image_id("eth-crm" + sha(7)),
+            "previousImageId": image_id("missing"), "previousArtifactSha": ""}))
+        with self.assertRaises(storage.Stop):
+            self.lifecycle.plan()
+        self.assertEqual(self.cmd.changes, [])
 
     def test_legacy_manifests_are_understood_without_rewriting_them(self):
         path = self.manifest(1)

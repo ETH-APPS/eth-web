@@ -39,8 +39,9 @@ packages/
 Tree menunjukkan lokasi kepemilikan, bukan instruksi membuat semua folder kosong.
 Pada Fase 1 cukup file yang diperlukan placeholder dan CSS bersama; server/auth,
 HTTP client, composable integrasi, serta editor dibuat pada fasenya.
-`apps/crm` belum dibuat. Hindari factory client, base composable, repository
-frontend, atau wrapper per fungsi tanpa tanggung jawab nyata.
+`apps/crm` kini berisi fondasi placeholder, belum terhubung ke API. Hindari factory
+client, base composable, repository frontend, atau wrapper per fungsi tanpa
+tanggung jawab nyata.
 
 CMS memakai Nuxt 4 dan Tailwind 4 yang kompatibel dengan workspace. Default CMS
 adalah halaman client-rendered (`ssr: false`) dengan runtime Nitro/Node tetap

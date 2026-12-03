@@ -1,0 +1,51 @@
+name: Check CRM
+on:
+  pull_request:
+    branches: [dev, staging, main]
+    paths:
+      - 'apps/crm/**'
+      - 'packages/ui/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.dockerignore'
+      - 'deploy/*crm*'
+      - '.github/workflows/ci-crm.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: crm-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and typecheck CRM
+        run: docker build --target check --file apps/crm/Dockerfile --tag eth-crm-check:ci .
+      - name: Build runtime
+        run: docker build --target runtime --file apps/crm/Dockerfile --tag eth-crm:ci .
+      - name: Smoke test isolated runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm --force eth-crm-ci >/dev/null 2>&1 || true' EXIT
+          docker run --detach --network none --name eth-crm-ci eth-crm:ci
+          for attempt in {1..30}; do
+            if docker exec eth-crm-ci node -e "fetch('http://127.0.0.1:3000/api/health').then(async r=>{if(r.status!==200||(await r.json()).status!=='ok')process.exit(1)}).catch(()=>process.exit(1))"; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec eth-crm-ci node --input-type=module -e '
+            for (const path of ["/", "/login", "/logo.png", "/api/health"]) {
+              const response = await fetch("http://127.0.0.1:3000" + path);
+              if (response.status !== 200) throw new Error(path + ": " + response.status);
+              if (path === "/api/health" && (await response.json()).status !== "ok") throw new Error("Invalid health body");
+              console.log(path + " HTTP 200");
+            }
+          '

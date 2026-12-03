@@ -1,6 +1,6 @@
 # Peta dokumentasi ETH Cargo
 
-**Diperbarui 1 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
+**Diperbarui 2 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
 Status deployment paling baru diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
 menggambarkan kondisi VM sekarang.
@@ -13,10 +13,12 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
 | Kebutuhan | Baca |
 | --- | --- |
+| Menjalankan semua aplikasi lokal / memperbaiki dependency | [Panduan development lokal](development.md) |
 | Kondisi layanan, alur branch, dan deployment | [Ringkasan deployment](../deploy/README.md), lalu [web staging dan alur branch](web-staging-plan.md) |
 | Mengubah backend/API | [AGENTS.md](../AGENTS.md), [backend guidelines](backend-guidelines.md), [API README](../apps/api/README.md) |
 | Mengubah web publik/UI | [AGENTS.md](../AGENTS.md), [arsitektur frontend](frontend-architecture.md), [responsive guidelines](responsive-guidelines.md) |
 | Mengubah CMS | [CMS README](../apps/cms/README.md), [fase CMS](cms/00-phases.md) |
+| Mengembangkan fondasi CRM / CI/CD | [CRM README](../apps/crm/README.md), [deployment CRM](../deploy/crm.md) |
 | Mengintegrasikan artikel web dengan API | [fase artikel](article-cms/00-phases.md), [rencana frontend artikel](article-cms/02-frontend-plan.md) |
 
 ## Aturan dan aplikasi
@@ -25,6 +27,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | --- | --- |
 | [docs/README.md](README.md) | Indeks seluruh dokumen Markdown repository dan titik awal handoff. |
 | [AGENTS.md](../AGENTS.md) | Instruksi wajib agent untuk perubahan repository. |
+| [development.md](development.md) | Command dev dari root, port aplikasi, arti log, dan pemulihan dependency lokal. |
 | [CONTEXT.md](../CONTEXT.md) | Istilah dan model domain cargo shipment. |
 | [backend-guidelines.md](backend-guidelines.md) | Konvensi NestJS, validasi, pengujian API, dan verifikasi. |
 | [frontend-architecture.md](frontend-architecture.md) | Struktur dan keputusan arsitektur frontend Nuxt. |
@@ -32,6 +35,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [logging.md](logging.md) | Aturan dan konfigurasi logging backend. |
 | [apps/api/README.md](../apps/api/README.md) | Menjalankan API, database lokal, auth, artikel, dan endpoint lain. |
 | [apps/cms/README.md](../apps/cms/README.md) | Menjalankan CMS lokal dan lokasi halaman/komponen UI. |
+| [apps/crm/README.md](../apps/crm/README.md) | Fondasi CRM, placeholder Segera hadir, port 3003, dan arah integrasi backend bersama. |
 | [apps/web/README.md](../apps/web/README.md) | README aplikasi web; saat ini masih template Nuxt, perlu diperbarui. |
 | [apps/web/app/content/README.md](../apps/web/app/content/README.md) | Sumber artikel lokal yang masih dipakai website. |
 
@@ -53,6 +57,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [deploy/README.md](../deploy/README.md) | **Sumber utama kondisi deployment**, alur approval PR, routing, lokasi VM, dan hasil verifikasi. |
 | [deploy/release-flow.md](../deploy/release-flow.md) | Launcher stabil, sinkronisasi payload/Compose exact SHA, workflow CMS → web, dan bootstrap VM satu kali. |
 | [deploy/storage-lifecycle.md](../deploy/storage-lifecycle.md) | Retensi image/source, proteksi promosi dan rollback, dry-run, serta pemeriksaan kapasitas VM. |
+| [deploy/crm.md](../deploy/crm.md) | CI, deploy/promosi CRM, alur domain → tunnel → Caddy, dan aktivasi VM yang masih menunggu operator. |
 | [deploy/cms-production.md](../deploy/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
 | [web-staging-plan.md](web-staging-plan.md) | Konfigurasi web staging aktif, aturan branch/PR, helper deployment, dan hasil verifikasi alias serta canonical. |
 | [alur-akses-website.md](alur-akses-website.md) | Penjelasan Cloudflare Tunnel, Caddy, DNS, dan akses browser ke VM. |
