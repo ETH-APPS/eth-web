@@ -21,6 +21,7 @@ let allowCms = true
 let cms
 let cmsOrigin
 let backendOrigin
+const articleWrites = []
 
 function tokens(expiresInSeconds) {
   const accessToken = randomBytes(32).toString('base64url')
@@ -58,7 +59,14 @@ const backend = createServer(async (req, res) => {
   if (!accessTokens.has(req.headers.authorization?.slice(7))) return send(401, {})
   if (req.url === '/auth/me')
     return send(200, { ...user, permissions: allowCms ? ['CMS_ACCESS'] : [] })
-  if (req.url === '/cms/article-drafts') return send(201, { id: 'saved-draft' })
+  if (/^\/cms\/(?:articles|article-drafts)(?:\/|$)/.test(req.url) && ['POST', 'PUT'].includes(req.method)) {
+    articleWrites.push({ path: req.url, body })
+    if (body.faq?.subtitle === 'Reject') {
+      res.writeHead(400, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ error: { code: 'VALIDATION_ERROR', fields: { 'faq.items.0.answerHtml': ['UNSUPPORTED_HTML'] } } }))
+    }
+    return send(req.method === 'PUT' ? 200 : 201, { id: 'saved-draft' })
+  }
   return send(404, {})
 })
 
@@ -152,6 +160,37 @@ test('refreshes after idle and saves the edit without exposing tokens', async ()
   assert.equal(publicSession.user.id, user.id)
   for (const field of ['secure', 'accessToken', 'refreshToken'])
     assert.ok(!JSON.stringify(publicSession).includes(field), `${field} stays server-side`)
+})
+
+test('article and draft proxies preserve FAQ object/null/absence and publish version', async () => {
+  const loginCookie = await login()
+  const scenarios = [
+    ['/api/cms/articles', 'POST', { faq: { subtitle: 'Pengiriman', description: 'Panduan', items: [{ question: 'Kapan?', answerHtml: '<p>Besok</p>' }] } }],
+    ['/api/cms/articles/live-id', 'PUT', { faq: null }],
+    ['/api/cms/article-drafts', 'POST', { faq: { items: [{}] } }],
+    ['/api/cms/article-drafts/draft-id', 'PUT', { title: 'Legacy', version: 1 }],
+    ['/api/cms/article-drafts/draft-id/publish', 'POST', { version: 2, scheduledAt: '2099-01-01T00:00:00.000Z' }],
+  ]
+  let cookie = loginCookie
+  for (const [path, method, body] of scenarios) {
+    const response = await request(path, cookie, method, body)
+    assert.equal(response.status, method === 'PUT' ? 200 : 201)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(articleWrites.at(-1), { path: path.slice(4), body })
+    cookie = cookieOf(response) ?? cookie
+  }
+  const response = await request('/api/cms/articles', cookie, 'POST', { faq: { subtitle: 'Reject' } })
+  assert.equal(response.status, 400)
+  assert.deepEqual((await response.json()).data.error.fields, { 'faq.items.0.answerHtml': ['UNSUPPORTED_HTML'] })
+})
+
+test('rejects over-4-MiB article JSON before forwarding', async () => {
+  const cookie = await login()
+  const count = articleWrites.length
+  const oversized = { bodyHtml: '\u0001'.repeat(500_000), faq: { items: Array.from({ length: 20 }, () => ({ answerHtml: '\u0001'.repeat(10_000) })) } }
+  const response = await request('/api/cms/article-drafts', cookie, 'POST', oversized)
+  assert.equal(response.status, 413)
+  assert.equal(articleWrites.length, count)
 })
 
 test('shares one rotation for parallel requests and a late request with the old cookie', async () => {

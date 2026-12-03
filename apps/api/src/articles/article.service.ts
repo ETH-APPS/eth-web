@@ -17,6 +17,7 @@ import {
   toTaxonomyResponse,
 } from './article-response.mapper.js';
 import { ArticleBodyService } from './article-body.service.js';
+import { sanitizeArticleFaq } from './article-faq.js';
 import type { CreateArticleDto } from './dto/create-article.dto.js';
 import type { CreateBannerDto } from './dto/create-banner.dto.js';
 import type { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
@@ -516,6 +517,12 @@ export class ArticleService {
     }
 
     const bodyHtml = await this.body.sanitize(authorId, input.bodyHtml, db);
+    const faq =
+      input.faq === undefined
+        ? undefined
+        : input.faq === null
+          ? Prisma.DbNull
+          : sanitizeArticleFaq(input.faq);
     return {
       tagIds: tags.map((tag) => tag.id),
       fields: {
@@ -528,6 +535,7 @@ export class ArticleService {
         coverMediaId: cover.id,
         coverImageAlt,
         bodyHtml,
+        ...(faq === undefined ? {} : { faq }),
         keyPoints,
         categoryId: category.id,
         bannerId: selectedBanner.id,

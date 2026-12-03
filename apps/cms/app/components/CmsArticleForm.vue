@@ -5,6 +5,9 @@ import { createArticleDraft, updateArticleDraft, uploadArticleAsset, deleteArtic
 import type { ApiErrorDetail, ApiErrorResponse } from '#shared/types/api'
 import { Send } from 'lucide-vue-next'
 import { formatArticleSchedule } from '~/utils/article-schedule'
+import { useQueryClient } from '@tanstack/vue-query'
+import { articleJsonError, faqLimits } from '~/utils/article-faq'
+import { articleJsonLimit } from '#shared/utils/article-json'
 
 const props = defineProps<{
   mode: 'create' | 'edit' | 'draft'
@@ -16,6 +19,10 @@ const emit = defineEmits<{ saved: [article: CreatedArticle] }>()
 
 const initial = props.initial
 const draftPayload = props.draft?.payload
+const faq = useArticleFaq(initial, props.draft)
+const { state: faqState, content: faqContent, errors: faqErrors, panel: faqPanel, loading: faqLoading } = faq
+const queryClient = useQueryClient()
+let faqRequestKeys: number[] = []
 const title = ref(initial?.title ?? draftPayload?.title ?? '')
 const slug = ref(initial?.slug ?? draftPayload?.slug ?? '')
 const slugEdited = ref(false)
@@ -90,6 +97,8 @@ const {
   isPublishing: isPublishingArticle,
   publishResult,
   publishErrorMessage,
+  publishConflict,
+  publicationUncertain,
   fieldErrors,
   verificationWarning,
 } = useCreateArticle()
@@ -99,6 +108,45 @@ const draftVersion = ref(props.draft?.version ?? 0)
 const saveState = ref<'idle' | 'saving' | 'saved' | 'failed' | 'conflict'>('idle')
 const isPreparingDraftPublish = ref(false)
 const isPublishing = computed(() => isPreparingDraftPublish.value || isPublishingArticle.value)
+const faqBusy = computed(() => isPublishing.value || saveState.value === 'saving' || !!publishResult.value)
+const faqSignature = computed(() => JSON.stringify([faqState.value, faqContent.subtitle, faqContent.description, faqContent.items]))
+const savedFaqSignature = ref(faqSignature.value)
+// Fetching the live FAQ for a legacy revision is initialization, not an edit.
+watch(faqSignature, () => {
+  if (faqLoading.value && faqState.value !== 'unknown') savedFaqSignature.value = faqSignature.value
+  if (saveState.value === 'saved') saveState.value = 'idle'
+}, { flush: 'sync' })
+function toggleFaq(enabled: boolean) {
+  faqErrors.value = {}
+  faq.toggle(enabled)
+}
+function moveFaq(index: number, direction: number) {
+  const items = faqContent.items
+  const target = index + direction
+  if (faqBusy.value || target < 0 || target >= items.length) return
+  const active = document.activeElement as HTMLElement | null
+  const [item] = items.splice(index, 1)
+  if (item) items.splice(target, 0, item)
+  void nextTick(() => {
+    if (active?.isConnected && !active.matches(':disabled')) active.focus()
+    else document.getElementById(`faq-${item?.uiKey}-question`)?.focus()
+  })
+}
+function removeFaq(index: number) {
+  const item = faqContent.items[index]
+  if (!item || faqBusy.value) return
+  if ((item.question.trim() || item.answerHtml.replace(/<p><\/p>/g, '').trim()) && !window.confirm('Hapus pertanyaan beserta jawabannya?')) return
+  faqContent.items.splice(index, 1)
+  delete faqErrors.value[`${item.uiKey}.question`]
+  delete faqErrors.value[`${item.uiKey}.answerHtml`]
+  void nextTick(() => document.getElementById('faq-add')?.focus())
+}
+function addFaq() {
+  if (faqBusy.value || faqContent.items.length >= faqLimits.items) return
+  const item = faq.newItem()
+  faqContent.items.push(item)
+  void nextTick(() => document.getElementById(`faq-${item.uiKey}-question`)?.focus())
+}
 let allowLeave = false
 
 function isApiError(error: unknown): ApiErrorDetail | undefined {
@@ -115,7 +163,8 @@ const seoKeywords = computed(() => seoKeywordsInput.value.split(',').map(keyword
 const selectedCategory = computed(() => categories.value.find(item => item.id === categoryId.value))
 const selectedTags = computed(() => availableTags.value.filter(item => selectedTagIds.value.includes(item.id)))
 const isDirty = computed(() => Boolean(
-  title.value
+  faqSignature.value !== savedFaqSignature.value
+  || title.value
   || metaDescription.value
   || seoTitle.value
   || seoDescription.value
@@ -313,6 +362,7 @@ function validate() {
 }
 
 function applyApiFieldErrors() {
+  faq.applyErrors(fieldErrors.value, faqRequestKeys)
   if (fieldErrors.value.scheduledAt?.length) scheduleError.value = 'Pilih tanggal dan jam tayang yang belum lewat (WIB).'
   if (fieldErrors.value.title?.length) errors.title = 'Judul artikel tidak valid.'
   if (fieldErrors.value.slug?.length) errors.slug = 'Slug artikel tidak valid atau sudah digunakan.'
@@ -327,9 +377,11 @@ function applyApiFieldErrors() {
   if (fieldErrors.value.keyPoints?.length) errors.keyPoints = 'Poin utama tidak valid.'
 }
 
-function draftPayloadSnapshot(): SaveArticleDraftPayload {
+function draftPayloadSnapshot(faqInput: SaveArticleDraftPayload['faq']): SaveArticleDraftPayload {
+  const faqFields = faqInput === undefined ? {} : { faq: faqInput }
   const normalizedBody = typeof DOMParser === 'undefined' ? null : new DOMParser().parseFromString(bodyHtml.value, 'text/html').body
   if (!normalizedBody) return {
+    ...faqFields,
     title: title.value || null, slug: slug.value || null, metaDescription: metaDescription.value || null,
     seoTitle: seoTitle.value || null, seoDescription: seoDescription.value || null, seoKeywords: seoKeywords.value,
     coverMediaId: coverMediaId.value || null, coverImageAlt: coverAlt.value || null, bodyHtml: bodyHtml.value || null,
@@ -344,6 +396,7 @@ function draftPayloadSnapshot(): SaveArticleDraftPayload {
     image.removeAttribute('data-local-image-id')
   }
   return {
+    ...faqFields,
     title: title.value || null, slug: slug.value || null, metaDescription: metaDescription.value || null,
     seoTitle: seoTitle.value || null, seoDescription: seoDescription.value || null,
     seoKeywords: seoKeywords.value, coverMediaId: coverMediaId.value || null, coverImageAlt: coverAlt.value || null,
@@ -353,9 +406,16 @@ function draftPayloadSnapshot(): SaveArticleDraftPayload {
 }
 
 
-async function performSave(): Promise<boolean> {
+async function performSave(forPublish = false): Promise<boolean> {
   if (saveState.value === 'conflict') return false
   if (saveState.value === 'saving') return false
+  if (!faq.validate(forPublish)) {
+    notice.value = 'Periksa kembali FAQ sebelum menyimpan draft.'
+    return false
+  }
+  fieldErrors.value = {}
+  faqRequestKeys = faqContent.items.map(item => item.uiKey)
+  const faqInput = faq.snapshot(forPublish)
   saveState.value = 'saving'
   try {
     if (coverFile.value) {
@@ -371,12 +431,20 @@ async function performSave(): Promise<boolean> {
       image.previewUrl = uploadedBodyImage.url
       image.file = undefined
     }
-    const payload = draftPayloadSnapshot()
+    const payload = { ...draftPayloadSnapshot(faqInput), ...(draftId.value ? { version: draftVersion.value } : {}) }
+    if (new TextEncoder().encode(JSON.stringify(payload)).byteLength > articleJsonLimit) {
+      saveState.value = 'failed'
+      notice.value = articleJsonError
+      return false
+    }
     const result = draftId.value
       ? await updateArticleDraft($api, draftId.value, { ...payload, version: draftVersion.value })
       : await createArticleDraft($api, payload)
     draftId.value = result.id
     draftVersion.value = result.version
+    savedFaqSignature.value = faqSignature.value
+    void queryClient.invalidateQueries({ queryKey: ['articles', 'draft', result.id], refetchType: 'inactive' })
+    void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
     saveState.value = 'saved'
     return true
   } catch (error) {
@@ -384,6 +452,7 @@ async function performSave(): Promise<boolean> {
     if (detail) {
       saveState.value = detail.code === 'ARTICLE_DRAFT_VERSION_CONFLICT' ? 'conflict' : 'failed'
       if (detail.fields) fieldErrors.value = detail.fields
+      applyApiFieldErrors()
       notice.value = detail.code === 'ARTICLE_DRAFT_VERSION_CONFLICT'
         ? 'Draft ini diubah di tempat lain. Muat ulang versi server sebelum menyimpan kembali.'
         : detail.message
@@ -391,6 +460,8 @@ async function performSave(): Promise<boolean> {
       saveState.value = 'failed'
       notice.value = 'Draft gagal disimpan. Periksa koneksi lalu coba lagi.'
     }
+    const response = (error as { response?: { status?: number; config?: { url?: string } } })?.response
+    if (response?.status === 413) notice.value = response.config?.url?.endsWith('/assets') ? 'Ukuran gambar melebihi batas 5 MB.' : articleJsonError
     return false
   }
 }
@@ -405,8 +476,9 @@ async function saveDraftAndExit() {
 
 async function reloadServerDraft() {
   if (!draftId.value) return
+  if (!window.confirm('Muat versi server? Salin perubahan yang belum disimpan terlebih dahulu.')) return
   allowLeave = true
-  await navigateTo(`/articles/${draftId.value}/edit?draft=1`, { replace: true })
+  window.location.assign(`/articles/${draftId.value}/edit?draft=1`)
 }
 
 const deleteErrorMessage = computed(() => deleteError.value ? 'Artikel gagal dihapus. Coba lagi.' : '')
@@ -435,7 +507,7 @@ async function handleDelete() {
 }
 
 async function handlePublish() {
-  if (isPublishing.value || saveState.value === 'saving' || publishResult.value) return
+  if (isPublishing.value || saveState.value === 'saving' || publishResult.value || publicationUncertain.value) return
   scheduleError.value = ''
   let scheduledAt: string | undefined
   if (canSchedule && publicationMode.value === 'schedule') {
@@ -446,10 +518,13 @@ async function handlePublish() {
       scheduledAt = date.toISOString()
     }
   }
-  if (!validate() || scheduleError.value) {
+  const validArticle = validate()
+  const validFaq = faq.validate(true)
+  if (!validArticle || !validFaq || scheduleError.value) {
     notice.value = 'Periksa kembali kolom yang ditandai sebelum menyimpan artikel.'
     return
   }
+  faqRequestKeys = faqContent.items.map(item => item.uiKey)
   if (props.mode === 'draft') {
     if (saveState.value === 'conflict') return
     isPreparingDraftPublish.value = true
@@ -457,18 +532,19 @@ async function handlePublish() {
     fieldErrors.value = {}
     try {
       // Publish the version that contains the current form, including new body images.
-      if (!await performSave()) {
+      if (!await performSave(true)) {
         applyApiFieldErrors()
         return
       }
-      const article = await publishDraft(draftId.value, draftVersion.value, scheduledAt)
+      const article = await publishDraft(draftId.value, draftVersion.value, faq.snapshot(true), scheduledAt)
       if (scheduledAt) savedSchedule.value = article.publishedAt
       emit('saved', article)
       allowLeave = true
-      if (!scheduledAt) await navigateTo('/articles')
+      if (!scheduledAt && !verificationWarning.value) await navigateTo('/articles')
       else window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch {
       applyApiFieldErrors()
+      if (publishConflict.value) saveState.value = 'conflict'
     } finally {
       isPreparingDraftPublish.value = false
     }
@@ -490,6 +566,7 @@ async function handlePublish() {
       ...(coverFile.value ? { coverFile: coverFile.value } : { existingCoverMediaId: coverMediaId.value }),
       coverImageAlt: coverAlt.value.trim(),
       bodyHtml: bodyHtml.value,
+      faq: faq.snapshot(true),
       bodyImages: bodyImages.value,
       keyPoints: keyPoints.value.map(point => point.value.trim()).filter(Boolean),
       categoryId: categoryId.value,
@@ -515,10 +592,10 @@ async function handlePublish() {
         <p class="mt-1 text-[12px] text-text-disable">Susun konten dan periksa tampilannya sebelum dipublikasikan.</p>
       </div>
       <div class="flex w-full flex-wrap gap-2 sm:w-auto">
-        <button v-if="mode !== 'edit'" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
+        <button v-if="mode !== 'edit' && !publishResult" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
         <button v-if="saveState === 'conflict'" type="button" class="min-h-11 rounded-lg border border-error-600 px-3 text-[11px] text-error-700" @click="reloadServerDraft">Muat ulang versi server</button>
         <button type="button" class="min-h-11 rounded-lg border border-primary-500 px-4 text-[12px] font-semibold text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openPreview">Pratinjau</button>
-        <button v-if="(mode === 'edit' && initial) || mode === 'draft'" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
+        <button v-if="(mode === 'edit' && initial) || (mode === 'draft' && !publishResult)" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
       </div>
     </div>
 
@@ -527,7 +604,7 @@ async function handlePublish() {
       <p class="font-semibold">{{ savedSchedule ? 'Jadwal tayang tersimpan.' : 'Artikel berhasil diterbitkan.' }}</p>
       <p v-if="savedSchedule" class="mt-1">Waktu tayang: {{ formatArticleSchedule(savedSchedule) }}.</p>
       <p class="mt-1">{{ publishResult.title }} · ID {{ publishResult.id }} · /artikel/{{ publishResult.slug }}</p>
-      <NuxtLink v-if="savedSchedule" to="/articles" class="mt-2 inline-block font-semibold underline">Lihat daftar artikel</NuxtLink>
+      <NuxtLink v-if="savedSchedule || (mode === 'draft' && verificationWarning)" to="/articles" class="mt-2 inline-block font-semibold underline">Lihat daftar artikel</NuxtLink>
     </div>
     <p v-if="publishErrorMessage" role="alert" class="mb-5 rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">{{ publishErrorMessage }}</p>
     <p v-if="verificationWarning" role="alert" class="mb-5 rounded-lg border border-warning-400 bg-[#fffbeb] px-4 py-3 text-[12px] text-warning-700">{{ verificationWarning }}</p>
@@ -596,6 +673,63 @@ async function handlePublish() {
           </div>
           <CmsArticleEditor v-model="bodyHtml" v-model:images="bodyImages" />
           <p v-if="errors.body" class="border-t border-border-200 px-5 py-2 text-[11px] text-error-600">{{ errors.body }}</p>
+        </section>
+
+        <section ref="faqPanel" tabindex="-1" class="min-w-0 rounded-lg border border-border-200 bg-bg-0" aria-labelledby="faq-title">
+          <header class="border-b border-border-200 px-4 py-5 sm:px-6">
+            <h2 id="faq-title" class="text-[16px] font-semibold text-primary-500">FAQ Artikel</h2>
+            <p class="mt-1 text-[11px] text-text-tertiary">Opsional. Tambahkan pertanyaan dan jawaban khusus artikel ini.</p>
+          </header>
+          <fieldset :disabled="faqBusy" class="min-w-0 space-y-4 px-4 py-4 sm:px-6">
+            <div v-if="faqState === 'unknown'" class="space-y-2 text-xs text-text-secondary">
+              <p>{{ faqLoading ? 'Memuat FAQ artikel asal…' : 'FAQ artikel asal belum diketahui. Simpan draft untuk mempertahankannya, atau pilih pengganti sebelum menerbitkan.' }}</p>
+              <div class="flex flex-wrap gap-2">
+                <button v-if="draft?.articleId && draftPayload?.slug" type="button" :disabled="faqLoading" class="faq-button" @click="faq.loadLive">Muat FAQ asal</button>
+                <button type="button" class="faq-button" @click="toggleFaq(true)">Buat FAQ pengganti</button>
+                <button type="button" class="faq-button" @click="toggleFaq(false)">Tetapkan tanpa FAQ</button>
+              </div>
+            </div>
+            <label v-else class="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-text-secondary">
+              <input type="checkbox" class="size-4 accent-primary-500" :checked="faqState === 'enabled'" @change="toggleFaq(($event.target as HTMLInputElement).checked)">
+              Tampilkan FAQ
+            </label>
+            <p v-if="faqErrors.faq" role="alert" class="text-xs wrap-anywhere text-error-700">{{ faqErrors.faq }}</p>
+            <div v-if="faqState === 'enabled'" class="min-w-0 space-y-4">
+              <div>
+                <label for="faq-subtitle" :class="labelClass">Subjudul FAQ (maks. 180 karakter)</label>
+                <input id="faq-subtitle" v-model="faqContent.subtitle" type="text" :class="[inputClass, 'min-h-11 min-w-0']" :aria-invalid="!!faqErrors.subtitle" :aria-describedby="faqErrors.subtitle ? 'faq-subtitle-error' : undefined">
+                <p v-if="faqErrors.subtitle" id="faq-subtitle-error" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors.subtitle }}</p>
+              </div>
+              <div>
+                <label for="faq-description" :class="labelClass">Deskripsi FAQ (maks. 1.000 karakter)</label>
+                <textarea id="faq-description" v-model="faqContent.description" rows="3" :class="[inputClass, 'min-w-0 resize-y']" :aria-invalid="!!faqErrors.description" :aria-describedby="faqErrors.description ? 'faq-description-error' : undefined" />
+                <p v-if="faqErrors.description" id="faq-description-error" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors.description }}</p>
+              </div>
+              <ol class="min-w-0 space-y-3">
+                <li v-for="(item, index) in faqContent.items" :key="item.uiKey" class="min-w-0 space-y-3 rounded-lg border border-border-200 p-3 sm:p-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h3 class="text-xs font-semibold text-text-secondary">Pertanyaan {{ index + 1 }}</h3>
+                    <div class="flex flex-wrap gap-1">
+                      <button type="button" class="faq-button" :aria-label="`Naikkan pertanyaan ${index + 1}`" :disabled="index === 0" @click="moveFaq(index, -1)">Naik</button>
+                      <button type="button" class="faq-button" :aria-label="`Turunkan pertanyaan ${index + 1}`" :disabled="index === faqContent.items.length - 1" @click="moveFaq(index, 1)">Turun</button>
+                      <button type="button" class="faq-button text-error-700" :aria-label="`Hapus pertanyaan ${index + 1}`" @click="removeFaq(index)">Hapus</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label :for="`faq-${item.uiKey}-question`" :class="labelClass">Pertanyaan (maks. 300 karakter)</label>
+                    <input :id="`faq-${item.uiKey}-question`" v-model="item.question" type="text" :class="[inputClass, 'min-h-11 min-w-0']" :aria-invalid="!!faqErrors[`${item.uiKey}.question`]" :aria-describedby="faqErrors[`${item.uiKey}.question`] ? `faq-${item.uiKey}-question-error` : undefined">
+                    <p v-if="faqErrors[`${item.uiKey}.question`]" :id="`faq-${item.uiKey}-question-error`" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors[`${item.uiKey}.question`] }}</p>
+                  </div>
+                  <CmsArticleFaqAnswerEditor :id="`faq-${item.uiKey}-answer`" v-model="item.answerHtml" :disabled="faqBusy" :error="faqErrors[`${item.uiKey}.answerHtml`]" />
+                </li>
+              </ol>
+              <div tabindex="-1" :aria-invalid="!!faqErrors.items" :aria-describedby="faqErrors.items ? 'faq-items-error' : undefined" class="flex flex-wrap items-center gap-2">
+                  <button id="faq-add" type="button" class="faq-button text-primary-600" :disabled="faqContent.items.length >= faqLimits.items" @click="addFaq">Tambah pertanyaan</button>
+                <span class="text-xs text-text-tertiary">{{ faqContent.items.length }} / {{ faqLimits.items }}</span>
+              </div>
+              <p v-if="faqErrors.items" id="faq-items-error" class="text-xs wrap-anywhere text-error-700">{{ faqErrors.items }}</p>
+            </div>
+          </fieldset>
         </section>
       </div>
 
@@ -717,6 +851,16 @@ async function handlePublish() {
         <div v-if="bodyHtml" class="article-preview text-[14px] leading-7 text-text-secondary" v-html="bodyHtml" />
         <p v-else class="text-[14px] leading-7 text-text-secondary">Isi artikel akan tampil di sini.</p>
         <ul v-if="keyPoints.some(point => point.value.trim())" class="list-disc space-y-1 pl-5 text-[13px] text-text-secondary"><li v-for="point in keyPoints.filter(item => item.value.trim())" :key="point.id">{{ point.value }}</li></ul>
+        <section v-if="faqState === 'enabled'" class="min-w-0 space-y-3 border-t border-border-200 pt-4 text-sm wrap-anywhere" aria-labelledby="faq-preview-title">
+          <h3 id="faq-preview-title" class="font-semibold text-primary-600">FAQ Artikel</h3>
+          <p class="text-xs text-text-tertiary">Pratinjau editor; validasi akhir dilakukan saat publikasi.</p>
+          <p v-if="faqContent.subtitle" class="font-semibold">{{ faqContent.subtitle }}</p>
+          <p v-if="faqContent.description" class="whitespace-pre-wrap">{{ faqContent.description }}</p>
+          <div v-for="item in faqContent.items" :key="item.uiKey" class="space-y-1">
+            <p class="font-semibold">{{ item.question || 'Pertanyaan belum diisi' }}</p>
+            <CmsArticleFaqPreview v-if="item.answerHtml" :html="item.answerHtml" />
+          </div>
+        </section>
       </div>
     </dialog>
 
@@ -760,7 +904,7 @@ async function handlePublish() {
     <button
       v-if="!publishResult"
       type="submit"
-      :disabled="isPublishing"
+      :disabled="isPublishing || publicationUncertain"
       :title="submitLabel"
       :aria-label="submitLabel"
       :class="publicationMode === 'schedule' ? 'h-14 gap-2 px-5 text-[12px] font-semibold' : 'size-14'"
@@ -773,6 +917,17 @@ async function handlePublish() {
 </template>
 
 <style scoped>
+.faq-button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 0.625rem;
+  border: 1px solid var(--color-border-200);
+  border-radius: 0.375rem;
+  background: var(--color-bg-0);
+  font-size: 0.75rem;
+}
+.faq-button:disabled { opacity: 0.5; }
+.faq-button:focus-visible { outline: 2px solid var(--color-primary-500); }
 @media (forced-colors: active) {
   .publication-radio { appearance: auto; }
 }

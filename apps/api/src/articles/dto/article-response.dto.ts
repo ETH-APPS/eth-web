@@ -1,5 +1,6 @@
-import { ApiProperty, PickType } from '@nestjs/swagger';
+import { ApiExtraModels, ApiProperty, PickType } from '@nestjs/swagger';
 import { MediaKind } from '../../generated/prisma/client.js';
+import { ArticleFaqResponseDto, nullableFaqSchema } from './article-faq.dto.js';
 
 export class MediaAssetResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -72,7 +73,14 @@ export class ArticleAuthorResponseDto {
   linkedinUrl!: string;
 }
 
+@ApiExtraModels(ArticleFaqResponseDto)
 export class CreatedArticleResponseDto {
+  @ApiProperty({
+    ...nullableFaqSchema(ArticleFaqResponseDto),
+    description: 'Sanitized FAQ, or null when the article has no FAQ.',
+  })
+  faq!: ArticleFaqResponseDto | null;
+
   @ApiProperty({ format: 'uuid' })
   id!: string;
 

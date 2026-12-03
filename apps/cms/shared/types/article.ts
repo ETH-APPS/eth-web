@@ -80,7 +80,20 @@ export interface ArticleList {
   }
 }
 
+export interface ArticleFaq {
+  subtitle: string
+  description: string
+  items: { question: string; answerHtml: string }[]
+}
+
+export interface DraftArticleFaq {
+  subtitle?: string
+  description?: string
+  items?: Partial<ArticleFaq['items'][number]>[]
+}
+
 export interface CreatedArticle {
+  faq: ArticleFaq | null
   id: string
   slug: string
   title: string
@@ -104,6 +117,7 @@ export interface PublishedArticle extends CreatedArticle {
 }
 
 export interface CreateArticlePayload {
+  faq?: ArticleFaq | null
   title: string
   slug: string
   metaDescription: string
@@ -123,6 +137,7 @@ export type PublishNewArticlePayload = CreateArticlePayload & { scheduledAt?: st
 export type PublishArticleDraftPayload = { version: number; scheduledAt?: string }
 
 export interface SaveArticleDraftPayload {
+  faq?: DraftArticleFaq | null
   title: string | null
   slug: string | null
   metaDescription: string | null

@@ -12,6 +12,18 @@ di `apps/cms`. Urutan rilis mengikuti [fase CMS](../cms/00-phases.md) dan
 dahulu melalui staging dan `main`; konsumsi API oleh website publik menyusul.
 Dokumen ini tetap menjadi sumber kontrak backend, bukan lokasi duplikasi rencana UI.
 
+## Kontrak aktif FAQ per artikel
+
+API mendukung FAQ opsional pada create/edit artikel, draft baru/revisi, dan
+publish langsung maupun terjadwal. Kontrak aktif ada di [README API: FAQ per
+artikel](../../apps/api/README.md#faq-per-artikel) dan OpenAPI `/docs-json`;
+keputusan teknis dan handoff CMS ada di [rencana FAQ](03-faq-api-plan.md).
+Detail dan respons mutasi artikel memuat `faq` (objek tersanitasi atau `null`),
+sedangkan kartu dan ringkasan tidak. PUT yang tidak menyertakan `faq`
+mempertahankan nilai sebelumnya; kirim `null` untuk menghapusnya. FAQ mentah yang
+belum lengkap hanya tersedia pada detail draft terautentikasi, dan publish tetap
+melakukan validasi ketat. Belum ada perubahan CMS, web, atau deployment FAQ.
+
 ## Jadwal terbit artikel baru
 
 `POST /cms/articles` dan publish draft artikel baru dapat menerima `scheduledAt`

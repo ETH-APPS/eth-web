@@ -414,6 +414,8 @@ export class ArticleController {
   @ApiOperation({
     summary:
       'Replace an article you authored (full payload, same rules as create; the published slug is immutable)',
+    description:
+      'Omit faq to preserve the existing section, send null to clear it, or send its replacement.',
   })
   @ApiDataResponse(200, CreatedArticleResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -506,6 +508,8 @@ export class ArticleController {
   @ApiOperation({
     summary:
       'Save a draft (full replace, also used for autosave). Send the last known version; a stale version returns 409',
+    description:
+      'Omitting faq preserves the saved section. Null records explicit removal on publish.',
   })
   @ApiDataResponse(200, ArticleDraftResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -539,6 +543,8 @@ export class ArticleController {
   @ApiOperation({
     summary:
       'Publish or schedule a new article, or publish a revision immediately. Validate and remove the draft atomically with the article write.',
+    description:
+      'The saved FAQ is validated using the article FAQ schema. A revision with no saved faq key preserves the live FAQ; an explicit null removes it.',
   })
   @ApiDataResponse(200, CreatedArticleResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })

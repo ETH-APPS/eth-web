@@ -49,12 +49,19 @@ export interface ArticleHomepage {
   allArticles: ArticleList
 }
 
+export interface ArticleFaq {
+  subtitle: string
+  description: string
+  items: { question: string, answerHtml: string }[]
+}
+
 export interface PublishedArticle extends Omit<ArticleCard, 'author'> {
   seoTitle: string | null
   seoDescription: string | null
   seoKeywords: string[]
   keyPoints: string[]
   bodyHtml: string
+  faq: ArticleFaq | null
   author: ArticleAuthor
   banner: {
     id: string

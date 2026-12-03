@@ -123,6 +123,10 @@ if (siteUrl) {
       :body-html="content.bodyHtml"
       :table-of-contents="content.toc"
       :related-articles="relatedArticles"
-    />
+    >
+      <template v-if="article.faq" #faq>
+        <MarketingBlogArticleFaq :key="article.slug" :faq="article.faq" />
+      </template>
+    </MarketingBlogArticleContent>
   </div>
 </template>

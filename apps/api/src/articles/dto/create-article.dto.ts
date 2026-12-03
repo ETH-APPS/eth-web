@@ -1,23 +1,40 @@
 import {
+  ApiExtraModels,
   ApiProperty,
   ApiPropertyOptional,
   IntersectionType,
 } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { ArticleFaqDto, nullableFaqSchema } from './article-faq.dto.js';
 import { ArticleScheduleDto } from './article-schedule.dto.js';
 
+@ApiExtraModels(ArticleFaqDto)
 export class CreateArticleDto {
+  @ApiPropertyOptional({
+    ...nullableFaqSchema(ArticleFaqDto),
+    description:
+      'Omit on create for no FAQ, or on update to preserve it. Send null to clear it, or an object to replace the entire FAQ.',
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ArticleFaqDto)
+  faq?: ArticleFaqDto | null;
+
   @ApiProperty({ maxLength: 180 })
   @IsString()
   @MinLength(1)

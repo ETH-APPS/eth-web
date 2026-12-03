@@ -26,15 +26,22 @@ export function fieldValidationException(fields: Record<string, string[]>) {
 }
 
 export function validationException(errors: ValidationError[]) {
-  const fields: Record<string, string[]> = {};
-  for (const error of errors) {
-    const codes =
-      error.value === undefined || error.value === null || error.value === ''
-        ? ['REQUIRED']
-        : Object.keys(error.constraints ?? {}).map(
-            (constraint) => constraintCodes[constraint] ?? 'INVALID_VALUE',
-          );
-    fields[error.property] = [...new Set(codes)];
+  const fields: Record<string, string[]> = Object.create(null);
+  function collect(error: ValidationError, path: string) {
+    const constraints = Object.keys(error.constraints ?? {});
+    if (constraints.length) {
+      const codes =
+        error.value === undefined || error.value === null || error.value === ''
+          ? ['REQUIRED']
+          : constraints.map(
+              (constraint) => constraintCodes[constraint] ?? 'INVALID_VALUE',
+            );
+      fields[path] = [...new Set([...(fields[path] ?? []), ...codes])];
+    }
+    for (const child of error.children ?? []) {
+      collect(child, `${path}.${child.property}`);
+    }
   }
+  for (const error of errors) collect(error, error.property);
   return fieldValidationException(fields);
 }

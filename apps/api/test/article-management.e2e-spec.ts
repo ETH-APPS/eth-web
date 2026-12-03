@@ -12,6 +12,23 @@ import { configureHttp } from '../src/http/configure-http.js';
 import { setupApiDocs } from '../src/openapi/setup-api-docs.js';
 import type { CreateArticleDto } from '../src/articles/dto/create-article.dto.js';
 
+const faq = {
+  subtitle: '  Seputar pengiriman  ',
+  description: 'Panduan ekspor & impor',
+  items: [
+    {
+      question: '  Apa itu kargo udara?  ',
+      answerHtml:
+        '<p><strong>Cepat</strong> dan <em>praktis</em>.<br><a href="/artikel/panduan?a=1&amp;b=2" target="_self" rel="opener">Baca panduan</a></p>',
+    },
+    {
+      question: 'Dokumen apa saja?',
+      answerHtml:
+        '<ul><li><a href="https://example.test/docs">Dokumen</a></li></ul><ol><li>Airwaybill ✈️</li></ol>',
+    },
+  ],
+};
+
 class FakeStorage {
   readonly rejectedDeletes = new Set<string>();
   readonly objects = new Set<string>();
@@ -42,7 +59,7 @@ describe('Article management regressions', () => {
   let auth: { Authorization: string };
   let otherAuth: { Authorization: string };
   let noPermissionAuth: { Authorization: string };
-  let input: Pick<CreateArticleDto, keyof CreateArticleDto>;
+  let input: Omit<CreateArticleDto, 'faq'>;
   let bodyMediaId: string;
   const userIds: string[] = [];
   const categoryIds: string[] = [];
@@ -219,6 +236,531 @@ describe('Article management regressions', () => {
       .expect(201);
     return response.body.data as { id: string; version: number };
   }
+
+  it('persists an independent ordered FAQ per article, with nullable details and lightweight lists', async () => {
+    const http = request(app.getHttpServer());
+    const first = (
+      await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, faq })
+        .expect(201)
+    ).body.data;
+    const secondFaq = {
+      ...faq,
+      subtitle: 'Artikel lain',
+      items: [faq.items[1]!],
+    };
+    const second = (
+      await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, slug: `faq-${randomUUID()}`, faq: secondFaq })
+        .expect(201)
+    ).body.data;
+    const third = (
+      await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, slug: `faq-${randomUUID()}` })
+        .expect(201)
+    ).body.data;
+    expect(third.faq).toBeNull();
+    expect(first.faq).toMatchObject({
+      subtitle: 'Seputar pengiriman',
+      description: faq.description,
+    });
+    expect(
+      first.faq.items.map((item: { question: string }) => item.question),
+    ).toEqual(['Apa itu kargo udara?', 'Dokumen apa saja?']);
+    expect(first.faq.items[0].answerHtml).toBe(
+      '<p><strong>Cepat</strong> dan <em>praktis</em>.<br /><a href="/artikel/panduan?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Baca panduan</a></p>',
+    );
+    expect(first.faq.items[1].answerHtml).toContain(
+      '<ol><li>Airwaybill ✈️</li></ol>',
+    );
+    expect(first.faq.items[1].answerHtml).toContain(
+      'href="https://example.test/docs" target="_blank" rel="noopener noreferrer"',
+    );
+    for (const article of [first, second, third]) {
+      const detail = await http.get(`/articles/${article.slug}`).expect(200);
+      expect(detail.body.data.faq).toEqual(article.faq);
+      expect(
+        (await db.article.findUniqueOrThrow({ where: { id: article.id } })).faq,
+      ).toEqual(article.faq);
+    }
+    expect(second.faq.items).toHaveLength(1);
+    await createDraft({ ...input, faq });
+    const category = await db.articleCategory.findUniqueOrThrow({
+      where: { id: input.categoryId },
+    });
+    const list = await http
+      .get('/articles')
+      .query({ category: category.slug })
+      .expect(200);
+    expect(list.body.data.pagination.total).toBe(3);
+    expect(
+      list.body.data.items.find((item: { id: string }) => item.id === first.id),
+    ).not.toHaveProperty('faq');
+    const home = await http.get('/article-homepage').expect(200);
+    expect(
+      home.body.data.categories.find(
+        (section: { category: { id: string } }) =>
+          section.category.id === category.id,
+      ).items,
+    ).toHaveLength(3);
+    expect(JSON.stringify(home.body.data)).not.toContain('"answerHtml"');
+    const cms = await http
+      .get('/cms/articles')
+      .set(auth)
+      .query({ category: category.slug })
+      .expect(200);
+    expect(cms.body.data.items).toHaveLength(4);
+    expect(JSON.stringify(cms.body.data)).not.toContain('"faq"');
+    const summaries = await http
+      .get('/cms/article-drafts')
+      .set(auth)
+      .expect(200);
+    expect(summaries.body.data[0]).not.toHaveProperty('payload');
+  });
+
+  it('keeps FAQ on old-client update, replaces it atomically, and clears it as SQL NULL', async () => {
+    const http = request(app.getHttpServer());
+    const created = (
+      await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, faq })
+        .expect(201)
+    ).body.data;
+    const path = `/cms/articles/${created.id}`;
+    const before = await db.article.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+    const unchanged = await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, title: 'Judul baru' })
+      .expect(200);
+    expect(unchanged.body.data).toMatchObject({
+      title: 'Judul baru',
+      faq: created.faq,
+    });
+    const replacement = { ...faq, items: [...faq.items].reverse() };
+    const replaced = await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, faq: replacement })
+      .expect(200);
+    expect(replaced.body.data.faq.items[0].question).toBe(
+      faq.items[1]!.question,
+    );
+    const cleared = await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, faq: null })
+      .expect(200);
+    expect(cleared.body.data.faq).toBeNull();
+    const after = await db.article.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+    expect(after.revision).toBe(before.revision + 3);
+    expect(after.updatedAt.getTime()).toBeGreaterThan(
+      before.updatedAt.getTime(),
+    );
+    const [row] = await db.$queryRaw<
+      { sqlNull: boolean }[]
+    >`SELECT faq IS NULL AS "sqlNull" FROM "Article" WHERE id = ${after.id}::uuid`;
+    expect(row?.sqlNull).toBe(true);
+    await http.delete(path).set(auth).expect(204);
+    await http.get(`/articles/${input.slug}`).expect(404);
+  });
+
+  it('rejects invalid FAQ types, missing values, unknown keys and size limits with nested fields', async () => {
+    const http = request(app.getHttpServer());
+    const cases: [unknown, string, string?][] = [
+      [[], 'faq'],
+      ['FAQ', 'faq'],
+      [false, 'faq'],
+      [{ ...faq, unknown: 1 }, 'faq.unknown', 'UNKNOWN_FIELD'],
+      [{ ...faq, subtitle: '  ' }, 'faq.subtitle', 'REQUIRED'],
+      [{ ...faq, description: '\n ' }, 'faq.description', 'REQUIRED'],
+      [
+        { ...faq, description: 'a'.repeat(1001) },
+        'faq.description',
+        'MAX_LENGTH',
+      ],
+      [{ ...faq, subtitle: 'a'.repeat(181) }, 'faq.subtitle', 'MAX_LENGTH'],
+      [{ ...faq, items: [] }, 'faq.items'],
+      [{ ...faq, items: Array(21).fill(faq.items[0]) }, 'faq.items'],
+      [{ ...faq, items: [true] }, 'faq.items.0'],
+      [{ ...faq, items: [{}] }, 'faq.items.0.question', 'REQUIRED'],
+      [
+        { ...faq, items: [{ ...faq.items[0], extra: 'x' }] },
+        'faq.items.0.extra',
+        'UNKNOWN_FIELD',
+      ],
+      [
+        { ...faq, items: [{ ...faq.items[0], question: '   ' }] },
+        'faq.items.0.question',
+        'REQUIRED',
+      ],
+      [
+        { ...faq, items: [{ ...faq.items[0], question: 'x'.repeat(301) }] },
+        'faq.items.0.question',
+        'MAX_LENGTH',
+      ],
+      [
+        { ...faq, items: [{ ...faq.items[0], answerHtml: 'x'.repeat(10001) }] },
+        'faq.items.0.answerHtml',
+        'MAX_LENGTH',
+      ],
+      [
+        {
+          ...faq,
+          items: [{ ...faq.items[0], answerHtml: '<p>&nbsp;<br>&#32;</p>' }],
+        },
+        'faq.items.0.answerHtml',
+        'REQUIRED',
+      ],
+    ];
+    for (const [invalid, field, code] of cases) {
+      const response = await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, faq: invalid })
+        .expect(400);
+      expect(response.body.error.code).toBe('VALIDATION_ERROR');
+      expect(response.body.error.fields[field]?.length).toBeGreaterThan(0);
+      if (code) expect(response.body.error.fields[field]).toContain(code);
+    }
+    expect(await db.article.count({ where: { authorId: ownerId } })).toBe(0);
+  });
+
+  it('rejects unsupported tags, attributes and decoded unsafe links for FAQ answers', async () => {
+    const http = request(app.getHttpServer());
+    const invalidAnswers = [
+      '<script>test</script>',
+      '<h2>Heading</h2>',
+      '<img alt="X">',
+      '<table><tr><td>X</td></tr></table>',
+      '<p style="color:red">Text</p>',
+      '<p onclick="test">Text</p>',
+      '<a href="/ok" title="x">Text</a>',
+      ...[
+        'javascript:test',
+        'data:text/plain,test',
+        'vbscript:test',
+        '//example.test',
+        '/\\example.test',
+        '/with space',
+        '/&#9;example.test',
+        '/&#127;example.test',
+        'javascript&colon;test',
+        '&#47;&#47;example.test',
+        'https:///example.test',
+      ].map((href) => `<a href="${href}">Text</a>`),
+    ];
+    for (const answerHtml of invalidAnswers) {
+      const response = await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({
+          ...input,
+          faq: { ...faq, items: [{ question: 'A?', answerHtml }] },
+        })
+        .expect(400);
+      expect(response.body.error.fields).toEqual({
+        'faq.items.0.answerHtml': ['UNSUPPORTED_HTML'],
+      });
+    }
+    expect(await db.article.count({ where: { authorId: ownerId } })).toBe(0);
+  });
+
+  it('keeps incomplete FAQ and raw editor HTML in drafts without exposing or publishing it', async () => {
+    const http = request(app.getHttpServer());
+    const incomplete = { items: [{ answerHtml: '<h2>Masih draf</h2>' }] };
+    const draft = await createDraft({ ...input, faq: incomplete });
+    const path = `/cms/article-drafts/${draft.id}`;
+    await http.get(path).expect(401);
+    await http.get(path).set(noPermissionAuth).expect(403);
+    await http.get(path).set(otherAuth).expect(404);
+    await http
+      .put(path)
+      .set(otherAuth)
+      .send({ version: 1, faq: null })
+      .expect(404);
+    await http.get(`/articles/${input.slug}`).expect(404);
+    const read = await http.get(path).set(auth).expect(200);
+    expect(read.body.data.payload.faq).toEqual(incomplete);
+
+    const publish = () => http.post(`${path}/publish`).set(auth);
+    const omitted = await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, version: 1 })
+      .expect(200);
+    expect(omitted.body.data.payload.faq).toEqual(incomplete);
+    const invalid = await publish().send({ version: 2 }).expect(400);
+    expect(invalid.body.error.fields['faq.items.0.question']).toEqual([
+      'REQUIRED',
+    ]);
+    expect(
+      (await db.articleDraft.findUniqueOrThrow({ where: { id: draft.id } }))
+        .version,
+    ).toBe(2);
+
+    // Simulate a payload already persisted by a client/version that did not validate nested keys.
+    const malformed = { ...faq, items: [{ ...faq.items[0], extra: 'x' }] };
+    const save = await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, version: 2, faq: malformed })
+      .expect(400);
+    expect(save.body.error.fields['faq.items.0.extra']).toEqual([
+      'UNKNOWN_FIELD',
+    ]);
+    await db.articleDraft.update({
+      where: { id: draft.id },
+      data: { payload: { ...input, faq: malformed } },
+    });
+    const rejected = await publish().send({ version: 2 }).expect(400);
+    expect(rejected.body.error.fields['faq.items.0.extra']).toEqual([
+      'UNKNOWN_FIELD',
+    ]);
+    const raw = {
+      ...faq,
+      items: [
+        { question: 'Sudah lengkap?', answerHtml: '<h2>Belum layak</h2>' },
+      ],
+    };
+    await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, version: 2, faq: raw })
+      .expect(200);
+    const unsafe = await publish().send({ version: 3 }).expect(400);
+    expect(unsafe.body.error.fields['faq.items.0.answerHtml']).toEqual([
+      'UNSUPPORTED_HTML',
+    ]);
+    expect(await db.article.count({ where: { authorId: ownerId } })).toBe(0);
+
+    await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, version: 3, faq: null })
+      .expect(200);
+    const preserved = await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, version: 4 })
+      .expect(200);
+    expect(preserved.body.data.payload.faq).toBeNull();
+    expect(
+      (await publish().send({ version: 5 }).expect(200)).body.data.faq,
+    ).toBeNull();
+    expect(
+      await db.articleDraft.findUnique({ where: { id: draft.id } }),
+    ).toBeNull();
+  });
+
+  it('snapshots FAQ in revisions and protects both draft and live FAQ on stale saves and publishes', async () => {
+    const http = request(app.getHttpServer());
+    const live = (
+      await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, faq })
+        .expect(201)
+    ).body.data;
+    const articlePath = `/cms/articles/${live.id}`;
+    const startRevision = async () =>
+      (await http.post(`${articlePath}/draft`).set(auth).expect(200)).body.data;
+    const readLive = async () =>
+      (await http.get(`/articles/${input.slug}`).expect(200)).body.data;
+    const revision = await startRevision();
+    expect(revision.payload.faq).toEqual(live.faq);
+    await http
+      .put(articlePath)
+      .send({ ...input, faq: null })
+      .expect(401);
+    await http
+      .put(articlePath)
+      .set(noPermissionAuth)
+      .send({ ...input, faq: null })
+      .expect(403);
+    await http
+      .put(articlePath)
+      .set(otherAuth)
+      .send({ ...input, faq: null })
+      .expect(404);
+    const draftPath = `/cms/article-drafts/${revision.id}`;
+    const editedFaq = { ...faq, subtitle: 'Hasil revisi' };
+    await http
+      .put(draftPath)
+      .set(auth)
+      .send({ ...input, version: 1, faq: editedFaq })
+      .expect(200);
+    const staleVersion = await http
+      .put(draftPath)
+      .set(auth)
+      .send({ ...input, version: 1 })
+      .expect(409);
+    expect(staleVersion.body.error.code).toBe('ARTICLE_DRAFT_VERSION_CONFLICT');
+    expect((await readLive()).faq).toEqual(live.faq);
+    const published = await http
+      .post(`${draftPath}/publish`)
+      .set(auth)
+      .send({ version: 2 })
+      .expect(200);
+    expect((await readLive()).faq.subtitle).toBe(editedFaq.subtitle);
+    expect(
+      await db.articleDraft.findUnique({ where: { id: revision.id } }),
+    ).toBeNull();
+
+    const legacy = await startRevision();
+    await db.articleDraft.update({
+      where: { id: legacy.id },
+      data: { payload: { ...input } },
+    });
+    const legacyResult = await http
+      .post(`/cms/article-drafts/${legacy.id}/publish`)
+      .set(auth)
+      .send({ version: 1 })
+      .expect(200);
+    expect(legacyResult.body.data.faq).toEqual(published.body.data.faq);
+
+    const stale = await startRevision();
+    const stalePath = `/cms/article-drafts/${stale.id}`;
+    await http
+      .put(stalePath)
+      .set(auth)
+      .send({ ...input, version: 1, faq: null })
+      .expect(200);
+    await http
+      .put(articlePath)
+      .set(auth)
+      .send({ ...input, faq })
+      .expect(200);
+    const conflict = await http
+      .post(`${stalePath}/publish`)
+      .set(auth)
+      .send({ version: 2 })
+      .expect(409);
+    expect(conflict.body.error.code).toBe('ARTICLE_REVISION_CONFLICT');
+    expect((await readLive()).faq).toEqual(live.faq);
+    expect(
+      (await http.get(stalePath).set(auth).expect(200)).body.data.payload.faq,
+    ).toBeNull();
+    await http.delete(stalePath).set(auth).expect(204);
+
+    const removal = await startRevision();
+    const removalPath = `/cms/article-drafts/${removal.id}`;
+    await http
+      .put(removalPath)
+      .set(auth)
+      .send({ ...input, version: 1, faq: null })
+      .expect(200);
+    await http
+      .post(`${removalPath}/publish`)
+      .set(auth)
+      .send({ version: 2 })
+      .expect(200);
+    expect((await readLive()).faq).toBeNull();
+    expect((await startRevision()).payload.faq).toBeNull();
+  });
+
+  it('gates FAQ by publication time for direct and draft scheduling', async () => {
+    const http = request(app.getHttpServer());
+    const scheduledAt = new Date(Date.now() + 60_000).toISOString();
+    const direct = (
+      await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, faq, scheduledAt })
+        .expect(201)
+    ).body.data;
+    const draft = await createDraft({
+      ...input,
+      slug: `faq-scheduled-${randomUUID()}`,
+      faq,
+    });
+    const scheduled = (
+      await http
+        .post(`/cms/article-drafts/${draft.id}/publish`)
+        .set(auth)
+        .send({ version: 1, scheduledAt })
+        .expect(200)
+    ).body.data;
+    expect(
+      await db.articleDraft.findUnique({ where: { id: draft.id } }),
+    ).toBeNull();
+    for (const article of [direct, scheduled]) {
+      expect(article.faq.subtitle).toBe('Seputar pengiriman');
+      await http.get(`/articles/${article.slug}`).expect(404);
+    }
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(scheduledAt));
+      for (const article of [direct, scheduled]) {
+        const detail = await http.get(`/articles/${article.slug}`).expect(200);
+        expect(detail.body.data.faq).toEqual(article.faq);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('documents nested nullable FAQ schemas and rejects oversized combined JSON without writes', async () => {
+    const http = request(app.getHttpServer());
+    const docs = (await http.get('/docs-json').expect(200)).body;
+    const schemas = docs.components.schemas;
+    const nullSchema = { type: 'object', nullable: true, enum: [null] };
+    expect(schemas.PublishNewArticleDto.properties.faq).toMatchObject({
+      nullable: true,
+      anyOf: [{ $ref: '#/components/schemas/ArticleFaqDto' }, nullSchema],
+    });
+    expect(schemas.ArticleDetailResponseDto.required).toContain('faq');
+    expect(schemas.ArticleDetailResponseDto.properties.faq.anyOf).toEqual([
+      { $ref: '#/components/schemas/ArticleFaqResponseDto' },
+      nullSchema,
+    ]);
+    expect(
+      schemas.ArticleFaqItemResponseDto.properties.answerHtml.maxLength,
+    ).toBeUndefined();
+    expect(schemas.ArticleFaqDto.properties.items).toMatchObject({
+      minItems: 1,
+      maxItems: 20,
+    });
+    expect(schemas.DraftFaqDto.required).toBeUndefined();
+    expect(
+      schemas.ArticleDraftResponseDto.properties.payload.properties.faq,
+    ).toMatchObject({
+      nullable: true,
+      anyOf: [{ $ref: '#/components/schemas/DraftFaqDto' }, nullSchema],
+    });
+    expect(schemas.ArticleCardResponseDto.properties.faq).toBeUndefined();
+    expect(schemas.ApiErrorDetailDto.properties.fields.example).toHaveProperty([
+      'faq.items.0.answerHtml',
+    ]);
+
+    // JSON escapes controls to six bytes each; both HTML fields remain within their individual character limits.
+    const bodyHtml = `<p>${'\u0001'.repeat(499993)}</p>`;
+    const items = Array.from({ length: 20 }, () => ({
+      question: 'FAQ?',
+      answerHtml: '\u0001'.repeat(10000),
+    }));
+    const oversized = { ...input, bodyHtml, faq: { ...faq, items } };
+    const json = JSON.stringify(oversized);
+    expect(Buffer.byteLength(json)).toBeGreaterThan(4 * 1024 * 1024);
+    await http
+      .post('/cms/articles')
+      .set(auth)
+      .type('json')
+      .send(json)
+      .expect(413);
+    expect(await db.article.count({ where: { authorId: ownerId } })).toBe(0);
+  });
 
   it('lists registered media across authors, validates filters and pages, and includes new uploads', async () => {
     const server = app.getHttpServer();

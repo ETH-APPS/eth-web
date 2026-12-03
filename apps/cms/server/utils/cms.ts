@@ -1,9 +1,18 @@
-import { createError, getHeader, readRawBody, setResponseStatus, type H3Event } from 'h3'
+import { createError, getHeader, readBody, readRawBody, setResponseStatus, type H3Event } from 'h3'
 import type { ApiEnvelope } from '../../shared/types/api'
+import { articleJsonLimit } from '../../shared/utils/article-json'
 import { assertSameOrigin, backendApi, upstreamError } from './api'
 import { cmsAccessToken } from './auth'
 
 const MAX_MULTIPART_BYTES = 6 * 1024 * 1024
+
+export async function readCmsArticleJson<T>(event: H3Event) {
+  const tooLarge = () => createError({ status: 413, statusText: 'Article JSON exceeds 4 MiB' })
+  if (Number(getHeader(event, 'content-length')) > articleJsonLimit) throw tooLarge()
+  const raw = await readRawBody(event, false)
+  if (raw && raw.byteLength > articleJsonLimit) throw tooLarge()
+  return readBody<T>(event)
+}
 
 export async function forwardCmsMultipart<T>(event: H3Event, path: string, method: 'post' | 'put' = 'post') {
   assertSameOrigin(event)

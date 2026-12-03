@@ -1,16 +1,24 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiProperty,
+  ApiPropertyOptional,
+} from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
   Min,
   MaxLength,
+  ValidateNested,
 } from 'class-validator';
+import { DraftFaqDto, nullableFaqSchema } from './article-faq.dto.js';
 
 export const articleDraftFields = [
   'title',
@@ -28,7 +36,19 @@ export const articleDraftFields = [
   'bannerId',
 ] as const;
 
+@ApiExtraModels(DraftFaqDto)
 export class SaveArticleDraftDto {
+  @ApiPropertyOptional({
+    ...nullableFaqSchema(DraftFaqDto),
+    description:
+      'May be incomplete and contain raw, untrusted HTML. Omit to preserve on update; send null to remove FAQ on publish, or an object to replace the entire draft FAQ.',
+  })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => DraftFaqDto)
+  faq?: DraftFaqDto | null;
+
   @ApiPropertyOptional({ maxLength: 180, nullable: true })
   @IsOptional()
   @IsString()
@@ -82,7 +102,8 @@ export class SaveArticleDraftDto {
   @ApiPropertyOptional({
     format: 'uuid',
     nullable: true,
-    description: 'MediaAsset (kind ARTICLE_COVER) hasil POST cms/articles/assets',
+    description:
+      'MediaAsset (kind ARTICLE_COVER) hasil POST cms/articles/assets',
   })
   @IsOptional()
   @IsUUID('4')

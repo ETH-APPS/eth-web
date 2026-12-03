@@ -1,6 +1,6 @@
 import type { AxiosInstance } from 'axios'
 import type { ApiEnvelope } from '#shared/types/api'
-import type { ArticleHomepage, ArticleList, PublishedArticle } from '#shared/types/article'
+import type { ArticleFaq, ArticleHomepage, ArticleList, PublishedArticle } from '#shared/types/article'
 
 export async function getArticleHomepage(api: AxiosInstance, signal?: AbortSignal) {
   const response = await api.get<ApiEnvelope<ArticleHomepage>>('/article-homepage', { signal })
@@ -8,8 +8,20 @@ export async function getArticleHomepage(api: AxiosInstance, signal?: AbortSigna
 }
 
 export async function getArticle(api: AxiosInstance, slug: string, signal?: AbortSignal) {
-  const response = await api.get<ApiEnvelope<PublishedArticle>>(`/articles/${encodeURIComponent(slug)}`, { signal })
-  return response.data.data
+  const response = await api.get<ApiEnvelope<Omit<PublishedArticle, 'faq'> & { faq?: unknown }>>(`/articles/${encodeURIComponent(slug)}`, { signal })
+  const article = response.data.data
+  return { ...article, faq: isArticleFaq(article.faq) ? article.faq : null }
+}
+
+// Allow older API responses without FAQ; shape checking is not HTML sanitization.
+function isArticleFaq(value: unknown): value is ArticleFaq {
+  const isRecord = (entry: unknown): entry is Record<string, unknown> =>
+    typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+  const isText = (entry: unknown): entry is string => typeof entry === 'string' && entry.trim() !== ''
+
+  return isRecord(value) && isText(value.subtitle) && isText(value.description)
+    && Array.isArray(value.items) && value.items.length > 0
+    && value.items.every((item: unknown) => isRecord(item) && isText(item.question) && isText(item.answerHtml))
 }
 
 export async function listArticles(api: AxiosInstance, page: number, signal?: AbortSignal) {

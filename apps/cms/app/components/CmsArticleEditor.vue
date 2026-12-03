@@ -5,7 +5,7 @@ import Placeholder from '@tiptap/extension-placeholder'
 import { Table, TableKit, TableView } from '@tiptap/extension-table'
 import StarterKit from '@tiptap/starter-kit'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Link2, Maximize2, Minimize2 } from 'lucide-vue-next'
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Maximize2, Minimize2 } from 'lucide-vue-next'
 import type { ArticleBodyImageDraft } from '~/types/article'
 
 const props = defineProps<{
@@ -454,14 +454,11 @@ onBeforeUnmount(() => {
         <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('heading', { level: 2 }) }" class="min-h-9 shrink-0 rounded px-2 font-semibold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
         <button type="button" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('heading', { level: 3 }) }" class="min-h-9 shrink-0 rounded px-2 font-semibold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleHeading({ level: 3 }).run()">H3</button>
         <span class="mx-1 h-5 w-px shrink-0 bg-border-200" aria-hidden="true" />
-        <button type="button" aria-label="Tebal" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('bold') }" class="min-h-9 min-w-9 shrink-0 rounded font-bold hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleBold().run()">B</button>
-        <button type="button" aria-label="Miring" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('italic') }" class="min-h-9 min-w-9 shrink-0 rounded italic hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleItalic().run()">I</button>
-        <button type="button" :aria-pressed="editor?.isActive('link')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('link') }" class="flex min-h-9 shrink-0 items-center gap-1 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @mousedown.prevent @click="openLinkDialog"><Link2 :size="15" aria-hidden="true" /> Link</button>
+        <CmsArticleFormatButtons :editor="editor" group="inline" @link="openLinkDialog" />
         <span class="mx-1 h-5 w-px shrink-0 bg-border-200" aria-hidden="true" />
         <button v-for="alignment in textAlignments" :key="alignment.value" type="button" :aria-label="alignment.label" :title="alignment.label" :aria-pressed="editor?.isActive({ textAlign: alignment.value })" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive({ textAlign: alignment.value }) }" class="flex size-9 shrink-0 items-center justify-center rounded hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="setTextAlignment(alignment.value)"><component :is="alignment.icon" :size="16" aria-hidden="true" /></button>
         <span class="mx-1 h-5 w-px shrink-0 bg-border-200" aria-hidden="true" />
-        <button type="button" :aria-pressed="editor?.isActive('bulletList')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('bulletList') }" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleBulletList().run()">Bullet</button>
-        <button type="button" :aria-pressed="editor?.isActive('orderedList')" :class="{ 'bg-bg-100 text-primary-500': editor?.isActive('orderedList') }" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().toggleOrderedList().run()">Nomor</button>
+        <CmsArticleFormatButtons :editor="editor" group="list" />
         <button type="button" title="Sisipkan tabel 3 × 3" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()">Tabel</button>
         <button type="button" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().setHardBreak().run()">Baris baru</button>
         <button type="button" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="openImagePicker">Gambar</button>
