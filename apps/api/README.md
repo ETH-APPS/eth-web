@@ -220,7 +220,8 @@ pada penulis yang login; kategori, tag, dan banner tetap reusable bersama.
 | Method | Path | Fungsi |
 | --- | --- | --- |
 | GET | `/cms/articles` | Kartu artikel terbit, terjadwal, dan draft milik sendiri, pagination dan statistik |
-| PUT, DELETE | `/cms/articles/:id` | Ganti isi atau hapus artikel sendiri |
+| GET | `/cms/articles/:id` | Detail privat artikel terjadwal/terbit milik sendiri, termasuk `bodyHtml`, `faq`, `updatedAt`, dan `status` |
+| PUT, DELETE | `/cms/articles/:id` | Ganti isi (dan jadwal sebelum tayang) atau hapus artikel sendiri |
 | POST, GET | `/cms/article-drafts` | Simpan draft baru atau baca ringkasan draft sendiri |
 | GET, PUT, DELETE | `/cms/article-drafts/:id` | Buka, replace dengan `version`, atau hapus draft sendiri |
 | POST | `/cms/article-drafts/:id/publish` | Validasi lalu publish dengan `version`; draft baru dapat dijadwalkan |
@@ -244,8 +245,9 @@ hitungan nol. Semua data dibaca dalam satu snapshot `RepeatableRead`. Database
 menggabungkan kedua sumber sebelum pagination; aplikasi hanya memuat kartu serta
 referensi pada halaman yang diminta. OpenAPI mendokumentasikan kedua bentuk kartu.
 
-Semua field draft boleh belum lengkap. `PUT` mengganti seluruh payload dan
-menaikkan `version`; versi simpan/publish yang basi mendapat 409
+Semua field draft boleh belum lengkap. `PUT` mengganti seluruh payload (kecuali
+[FAQ yang tidak dikirim](#faq-per-artikel)) dan menaikkan `version`; versi
+simpan/publish yang basi mendapat 409
 `ARTICLE_DRAFT_VERSION_CONFLICT`. HTML draft belum disanitasi: referensi media
 rusak tidak menghalangi membuka draft untuk diperbaiki, tetapi publish mengembalikan
 400 `VALIDATION_ERROR` pada `bodyHtml`. Banner reusable dari penulis lain tetap
@@ -277,12 +279,101 @@ Kirim `scheduledAt` secara opsional pada `POST /cms/articles` atau pada
 ISO dengan detik dan offset eksplisit, misalnya `2027-01-04T09:00:00+07:00`.
 Tanpa field ini, artikel terbit langsung seperti sebelumnya. Waktu yang tidak
 lagi di masa depan ditolak dengan 400 `VALIDATION_ERROR` (`MUST_BE_FUTURE`).
-Draft revisi menolak jadwal (`NEW_ARTICLE_ONLY`); `PUT /cms/articles/:id` tidak
-menerima field ini. Validasi publish dan reservasi slug terjadi saat disimpan.
+Draft revisi menolak jadwal (`NEW_ARTICLE_ONLY`). Validasi publish dan reservasi
+slug terjadi saat disimpan.
 
 API menyimpan waktu tayang di `publishedAt` tanpa worker atau migrasi schema.
 Daftar, homepage, detail publik, dan sitemap tidak memuat artikel sebelum
 waktunya. URL media Spaces tetap publik bagi siapa pun yang mengetahui URL-nya.
+
+#### Edit artikel terjadwal
+
+`GET /cms/articles/:id` menerima UUID dan hanya tersedia untuk penulis dengan
+`CMS_ACCESS` (`404` untuk ID yang tidak ditemukan atau milik penulis lain). Detail
+setara dengan detail publik, ditambah `status: SCHEDULED | PUBLISHED`, dan tidak
+boleh di-cache oleh perantara.
+
+`PUT /cms/articles/:id` tetap menerima payload artikel lengkap dengan slug yang
+sama. Hilangkan `scheduledAt` untuk menyimpan isi tanpa mengubah `publishedAt`;
+`null` bukan nilai yang valid. Jika dikirim, format dan validasi waktu mengikuti
+create. Isi dan jadwal baru tersimpan secara atomik selama artikel belum tayang.
+Jika waktu tayang sudah tercapai, perubahan jadwal ditolak dengan `409
+ARTICLE_ALREADY_PUBLISHED`. Baca ulang detail privat sebelum menyimpan isi tanpa
+`scheduledAt`. Konflik penulisan bersamaan tetap menghasilkan `409
+ARTICLE_REVISION_CONFLICT`; PUT tidak mendeteksi semua form lama yang dikirim
+setelah penulisan lain selesai.
+
+### FAQ per artikel
+
+Kirim `faq` bersama payload artikel atau draft yang sudah ada; tidak ada endpoint
+FAQ mandiri. Contoh fragmen request:
+
+```json
+{
+  "faq": {
+    "subtitle": "Pertanyaan seputar pengiriman",
+    "description": "Panduan singkat untuk pengirim.",
+    "items": [
+      {
+        "question": "Dokumen apa yang diperlukan?",
+        "answerHtml": "<p>Baca <a href=\"/artikel/panduan\">panduan dokumen</a>.</p>"
+      }
+    ]
+  }
+}
+```
+
+| Operasi | `faq` tidak dikirim | `faq: null` | Objek `faq` |
+| --- | --- | --- | --- |
+| Create artikel | Tanpa FAQ | Tanpa FAQ | Simpan FAQ tersanitasi |
+| PUT artikel | Pertahankan FAQ live | Hapus FAQ live | Ganti seluruh FAQ |
+| Create draft | Tidak ada key FAQ | Simpan niat hapus | Simpan objek yang boleh belum lengkap |
+| PUT draft | Pertahankan key/nilai FAQ yang tersimpan | Simpan niat hapus | Ganti seluruh FAQ draft |
+| Publish draft baru | Tanpa FAQ | Tanpa FAQ | Validasi dan sanitasi FAQ |
+| Publish draft revisi | Pertahankan FAQ live jika key tidak ada di draft | Hapus FAQ live | Validasi dan ganti FAQ live |
+
+Publish draft tetap hanya menerima `version` dan, untuk artikel baru, opsional
+`scheduledAt`; FAQ diambil dari draft yang tersimpan. Draft revisi baru menyalin
+FAQ live termasuk `null`. Guard version/revision, slug dan akses tetap berlaku.
+
+Publish mensyaratkan `subtitle` 1–180, `description` 1–1.000, serta 1–20 item
+berurutan. `question` 1–300 karakter setelah trim; begitu juga pengantar dihitung
+setelah trim. `answerHtml` maksimal 10.000 karakter input dan harus berisi teks
+bermakna setelah sanitasi. Draft boleh menyimpan field yang absen, string kosong,
+array kosong, atau HTML yang belum valid, tetapi tetap memeriksa tipe, batas
+maksimum, dan field tak dikenal. `null` hanya berlaku untuk seluruh bagian FAQ,
+bukan untuk field di dalamnya. Batas total JSON tetap 4 MiB (413 bila terlampaui).
+
+Jawaban mendukung `p`, `strong`, `em`, `br`, `a`, `ul`, `ol`, `li`; hanya tautan
+boleh memiliki `href`, `target`, dan `rel`. URL harus HTTP(S) absolut dengan
+hostname atau path berawalan satu `/`, tanpa whitespace, karakter kontrol, atau
+backslash. API tidak mengecek keberadaan halaman tujuan. Link tersimpan selalu
+memakai `target="_blank" rel="noopener noreferrer"`. Field lainnya adalah teks
+biasa. Jangan render `payload.faq` dari draft sebagai HTML tepercaya.
+
+Respons create, update, publish, dan `GET /articles/:slug` selalu memuat
+`data.faq` berupa objek tersanitasi atau `null`. Detail publik tetap 404 sebelum
+jadwal terbit. Kartu publik, homepage, daftar CMS dan ringkasan draft tidak
+memuat FAQ. HTML keluaran bisa lebih panjang daripada input karena normalisasi.
+Contoh fragmen respons artikel tanpa FAQ: `{"data":{"faq":null}}`. Untuk FAQ
+aktif, `data.faq` berbentuk objek seperti contoh request, tetapi tautan jawaban
+telah dinormalisasi. Error validasi mengikuti envelope existing, misalnya:
+
+```json
+{
+  "request_id": "example-request-id",
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Payload Validation Failed",
+    "fields": { "faq.items.0.answerHtml": ["UNSUPPORTED_HTML"] }
+  }
+}
+```
+
+Migration `20261203120000_article_faq` menambah kolom nullable `Article.faq`
+(JSONB) tanpa backfill. Artikel lama tetap tanpa FAQ (SQL NULL); draft lama tetap
+memakai payload JSON yang ada. Terapkan migration sebelum menjalankan API baru.
+Schema detail, publish, dan draft tersedia di `/docs-json`.
 
 ### Google Sign-In untuk mobile
 

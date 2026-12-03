@@ -9,10 +9,16 @@ import {
   ArticleBannerResponseDto,
   ArticleCardAuthorResponseDto,
   ArticleCardResponseDto,
+  ArticleDetailResponseDto,
   ArticlePaginationResponseDto,
   MediaAssetResponseDto,
   TaxonomyResponseDto,
 } from './article-response.dto.js';
+
+export class CmsArticleDetailResponseDto extends ArticleDetailResponseDto {
+  @ApiProperty({ enum: ['PUBLISHED', 'SCHEDULED'] })
+  status!: 'PUBLISHED' | 'SCHEDULED';
+}
 
 export class CmsArticleCardResponseDto extends ArticleCardResponseDto {
   @ApiProperty({ enum: ['PUBLISHED', 'SCHEDULED'] })

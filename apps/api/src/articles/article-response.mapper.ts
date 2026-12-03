@@ -6,6 +6,7 @@ import type {
   MediaAsset,
   Prisma,
 } from '../generated/prisma/client.js';
+import { readArticleFaq } from './article-faq.js';
 
 export const articleInclude = {
   coverMedia: true,
@@ -110,6 +111,7 @@ export function toArticleResponse(article: ArticleWithRelations) {
     cover: toMediaResponse(article.coverMedia),
     coverImageAlt: article.coverImageAlt,
     keyPoints: article.keyPoints,
+    faq: readArticleFaq(article.faq),
     category: toTaxonomyResponse(article.category),
     tags: article.tags
       .map(({ tag }) => toTaxonomyResponse(tag))

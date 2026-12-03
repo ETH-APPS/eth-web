@@ -1,0 +1,1 @@
+export const articleJsonLimit = 4 * 1024 * 1024

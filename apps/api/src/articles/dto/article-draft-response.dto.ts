@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiExtraModels, ApiProperty } from '@nestjs/swagger';
+import { DraftFaqDto, nullableFaqSchema } from './article-faq.dto.js';
 
 export class ArticleDraftSummaryResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -26,10 +27,18 @@ export class ArticleDraftSummaryResponseDto {
   updatedAt!: Date;
 }
 
+@ApiExtraModels(DraftFaqDto)
 export class ArticleDraftResponseDto extends ArticleDraftSummaryResponseDto {
   @ApiProperty({
     type: 'object',
     additionalProperties: true,
+    properties: {
+      faq: {
+        ...nullableFaqSchema(DraftFaqDto),
+        description:
+          'Optional raw editor data. Null is an explicit removal intent.',
+      },
+    },
     description:
       'Isi form draft (key sama dengan CreateArticleDto, semua boleh kosong). Gambar direferensikan lewat coverMediaId dan data-media-id di bodyHtml',
   })

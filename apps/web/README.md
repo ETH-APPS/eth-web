@@ -32,6 +32,23 @@ Artikel lama yang belum dimigrasikan tidak muncul dan detailnya menghasilkan
 Verifikasi dari root: `pnpm --filter web typecheck`, `pnpm --filter web build`,
 `pnpm --filter web test:articles`, dan `git diff --check`.
 
+### FAQ artikel publik
+
+Detail `/artikel/:slug` merender `data.faq` dalam kolom isi artikel, sesudah
+banner CTA dan sebelum profil penulis, tanpa request tambahan. FAQ memakai
+layout satu kolom yang ringkas. FAQ null, field absen, atau bentuk tidak valid
+tidak membuat section. Hanya `answerHtml` dari detail publik yang sudah disanitasi API dirender
+sebagai HTML; urutan item dan atribut link dipertahankan tanpa batas panjang
+input CMS. FAQ layanan tetap memakai fallback teks biasa dan slot CTA existing.
+FAQ masuk HTML awal SSR dan cache detail per slug; perubahan konten terlihat
+pada fetch berikutnya, bukan melalui push dari CMS.
+
+Jalankan `pnpm --filter web test:articles:ssr` **setelah build**. Tes memulai
+Nitro dan API fixture di port loopback sementara, lalu memeriksa raw HTML,
+metadata, HTTP 200/404/502, dan cache header BFF tanpa database/Spaces nyata.
+Hasil Chrome, matriks viewport, screenshot, dan batas verifikasi lokal dicatat
+dalam [handoff web](../../docs/article-cms/05-faq-web-plan.md#hasil-implementasi-lokal).
+
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
 
 ## Setup

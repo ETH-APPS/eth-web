@@ -145,6 +145,7 @@ model ArticleBanner {
 }
 
 model Article {
+  faq              Json?
   id               String                 @id @default(uuid()) @db.Uuid
   slug             String                 @unique
   title            String

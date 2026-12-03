@@ -13,17 +13,63 @@ import iconFacebook from '~/assets/images/marketing/facebook.png'
 import iconInstagram from '~/assets/images/marketing/instagram.png?no-inline'
 import iconTiktok from '~/assets/images/marketing/tiktok.png?no-inline'
 import iconYoutube from '~/assets/images/marketing/youtube.png?no-inline'
+import linkedinIcon from '~/assets/images/marketing/linkedin.png'
 
 const currentYear = new Date().getFullYear()
 const route = useRoute()
 const isHomePage = computed(() => route.path === '/')
 
-const socials = [
-  { label: 'Facebook ETH Cargo', icon: iconFacebook },
-  { label: 'Instagram ETH Cargo', icon: iconInstagram },
-  { label: 'TikTok ETH Cargo', icon: iconTiktok },
-  { label: 'YouTube ETH Cargo', icon: iconYoutube },
+interface SocialItem {
+  label: string
+  icon: string
+  href: string
+  /** true = icon hitam/putih diwarnai merah lewat CSS mask */
+  tint?: boolean
+}
+
+const socials: SocialItem[] = [
+  {
+    label: 'Instagram ETH Cargo',
+    icon: iconInstagram,
+    href: 'https://www.instagram.com/ethcargoindonesia/',
+  },
+  {
+    label: 'LinkedIn ETH Cargo',
+    icon: linkedinIcon,
+    href: 'https://www.linkedin.com/company/ethcargoindonesia/?originalSubdomain=id',
+    tint: true,
+  },
+  {
+    label: 'Facebook ETH Cargo',
+    icon: iconFacebook,
+    href: 'https://www.facebook.com/ETHCargoIndonesia/',
+  },
+  {
+    label: 'YouTube ETH Cargo',
+    icon: iconYoutube,
+    href: 'https://www.youtube.com/channel/UCH1UeHnyxpqup9mNbikMyuw/',
+  },
+  {
+    label: 'TikTok ETH Cargo',
+    icon: iconTiktok,
+    href: 'https://www.tiktok.com/@ethcargo',
+  },
 ]
+
+// Pakai gambar sebagai mask, warnanya diambil dari class bg-* di elemen
+function getMaskStyle(src: string) {
+  const url = `url("${src}")`
+  return {
+    WebkitMaskImage: url,
+    maskImage: url,
+    WebkitMaskSize: 'contain',
+    maskSize: 'contain',
+    WebkitMaskRepeat: 'no-repeat',
+    maskRepeat: 'no-repeat',
+    WebkitMaskPosition: 'center',
+    maskPosition: 'center',
+  }
+}
 
 const marketplaceLogos = [
   { name: '1688', src: logo1688, width: 300, height: 105, class: 'h-6', mobileClass: 'h-5' },
@@ -132,11 +178,28 @@ const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
             <a
               v-for="social in socials"
               :key="social.label"
-              href="#footer"
+              :href="social.href"
+              target="_blank"
+              rel="noopener noreferrer"
               :aria-label="social.label"
               class="flex size-8 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
             >
-              <img :src="social.icon" alt="" aria-hidden="true" width="20" height="20" loading="lazy" class="size-5 object-contain">
+              <span
+                v-if="social.tint"
+                aria-hidden="true"
+                class="block size-[21px] bg-primary-500"
+                :style="getMaskStyle(social.icon)"
+              />
+              <img
+                v-else
+                :src="social.icon"
+                alt=""
+                aria-hidden="true"
+                width="20"
+                height="20"
+                loading="lazy"
+                class="size-5 object-contain"
+              >
             </a>
           </div>
         </div>
@@ -254,11 +317,20 @@ const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
             <a
               v-for="social in socials"
               :key="social.label"
-              href="#footer"
+              :href="social.href"
+              target="_blank"
+              rel="noopener noreferrer"
               :aria-label="social.label"
               class="rounded-md transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
             >
+              <span
+                v-if="social.tint"
+                aria-hidden="true"
+                class="block size-[17px] bg-primary-500"
+                :style="getMaskStyle(social.icon)"
+              />
               <img
+                v-else
                 :src="social.icon"
                 alt=""
                 aria-hidden="true"

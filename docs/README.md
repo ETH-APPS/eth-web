@@ -1,6 +1,6 @@
 # Peta dokumentasi ETH Cargo
 
-**Diperbarui 2 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
+**Diperbarui 3 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
 Status deployment paling baru diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
 menggambarkan kondisi VM sekarang.
@@ -46,6 +46,9 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [article-cms/00-phases.md](article-cms/00-phases.md) | Urutan fase artikel berbasis database dan checklist. |
 | [article-cms/01-api-plan.md](article-cms/01-api-plan.md) | Kontrak API artikel, media, kategori, tag, banner, dan public read. |
 | [article-cms/02-frontend-plan.md](article-cms/02-frontend-plan.md) | Rencana mengalihkan pembaca web dari katalog lokal ke API. |
+| [article-cms/03-faq-api-plan.md](article-cms/03-faq-api-plan.md) | Rencana, verifikasi API lokal, dan handoff FAQ per artikel. CMS/web dan deployment menyusul. |
+| [article-cms/04-faq-cms-plan.md](article-cms/04-faq-cms-plan.md) | Form/editor FAQ CMS, hasil verifikasi lokal, dan handoff ke web. Belum dirilis. |
+| [article-cms/05-faq-web-plan.md](article-cms/05-faq-web-plan.md) | Implementasi dan verifikasi lokal render FAQ publik, SSR, aksesibilitas, responsive, dan regresi layanan. Belum dirilis. |
 | [cms/00-phases.md](cms/00-phases.md) | Fase UI, sesi, create, dan rilis dashboard CMS; beberapa catatan branch lama bersifat riwayat. |
 | [cms/01-frontend-plan.md](cms/01-frontend-plan.md) | Struktur halaman CMS, integrasi form, HTTP, dan sesi. |
 | [cms/02-deployment-plan.md](cms/02-deployment-plan.md) | Checklist serta catatan rinci bootstrap CMS/API/database. Baca status terbaru di bagian atas. |
