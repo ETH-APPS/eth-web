@@ -8,6 +8,7 @@ import { homeFaqContent } from '~/constants/faq'
 import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
 
 const homeBanner = illustratedCtaBanners.cargo
+provideRmbRatePage('home')
 const siteName = 'ETH Cargo'
 const siteUrl = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useRequestURL().origin : '')
 

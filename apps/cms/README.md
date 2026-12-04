@@ -108,6 +108,34 @@ menyimpan perubahan artikel terjadwal.
 - `app/assets/css/main.css`: style khusus CMS dan import fondasi `@eth/ui`.
 - `../../packages/ui`: token warna dan font bersama web/CMS.
 
+## Pengaturan margin kurs RMB
+
+Buka menu **Kurs** (`/kurs`) dengan akun berizin `CMS_ACCESS`. Form
+menampilkan kurs jual BCA CNH TT Counter, waktu sumber dan perubahan margin
+dalam WIB, serta jadwal sumber read-only. Masukkan rupiah bulat per yuan (nol
+valid) untuk melihat preview dari kurs bank + input margin. Sumber yang belum
+tersedia atau kedaluwarsa tidak menghalangi penyimpanan, tetapi kurs tersebut
+tidak bisa dipakai untuk estimasi publik.
+
+Browser memakai `GET/PATCH /api/cms/rmb-rate`; BFF meneruskannya ke API NestJS
+melalui sesi CMS. Jika versi sudah berubah atau hasil simpan belum bisa
+dikonfirmasi, pilih **Muat ulang versi server**. Input dipertahankan; tinjau
+margin tersimpan sebelum memilih **Simpan margin** lagi. Saat simpan berhasil,
+nilai margin tersimpan diperbarui tanpa notifikasi sukses. Penyimpanan tidak
+memanggil provider. Public GET `/rmb-rate` membaca margin baru pada request
+berikutnya jika sumber tersedia.
+
+```sh
+pnpm --filter cms build
+pnpm --filter cms test:rmb-rate
+CHROME_BIN=/path/to/chrome node apps/cms/test/rmb-rate-browser.mjs
+```
+
+Kedua pengujian memakai backend fake di loopback. Browser smoke opsional
+membutuhkan Chrome/Chromium dan menulis screenshot 390/1440 ke direktori temp
+`cms-rmb-rate-artifacts` (override: `RMB_BROWSER_ARTIFACTS`). Bukti dan
+keterbatasan verifikasi ada di [handoff RMB CMS](../../docs/rmb-rate/02-cms-plan.md#7-handoff).
+
 ## Status UI create artikel
 
 ### FAQ per artikel

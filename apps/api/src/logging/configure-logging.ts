@@ -19,6 +19,11 @@ const errorCodes: Record<number, string> = {
   409: 'CONFLICT',
 };
 
+const publicUnavailableMessages = new Map([
+  ['RMB_RATE_UNAVAILABLE', 'RMB estimate rate is not available'],
+  ['RMB_RATE_EXPIRED', 'RMB estimate rate has expired'],
+]);
+
 function responseError(exception: unknown) {
   if (!(exception instanceof HttpException)) return null;
   const detail = exception.getResponse();
@@ -43,9 +48,13 @@ class HttpLoggingExceptionFilter extends BaseExceptionFilter {
           ? exception.statusCode
           : 500;
     const detail = responseError(exception);
+    const publicMessage =
+      status === 503 && typeof detail?.code === 'string'
+        ? publicUnavailableMessages.get(detail.code)
+        : undefined;
     const message =
       status >= 500
-        ? 'Internal Server Error'
+        ? (publicMessage ?? 'Internal Server Error')
         : typeof detail?.message === 'string'
           ? detail.message
           : exception instanceof HttpException

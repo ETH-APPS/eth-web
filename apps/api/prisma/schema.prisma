@@ -60,8 +60,73 @@ model User {
   articleBanners   ArticleBanner[]       @relation("BannerCreator")
   articles         Article[]             @relation("ArticleAuthor")
   articleDrafts    ArticleDraft[]        @relation("DraftAuthor")
+  rmbRateSettings  RmbRateSettings[]
   createdAt       DateTime             @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime             @updatedAt @db.Timestamptz(6)
+}
+
+enum RmbRateAttemptStatus {
+  IN_FLIGHT
+  SUCCEEDED
+  FAILED_RETRYABLE
+  FAILED_FINAL
+  UNKNOWN
+}
+
+model RmbRateSnapshot {
+  id              String                @id @default(uuid()) @db.Uuid
+  bankCode        String
+  currency        String
+  rateType        String
+  sellRate        Decimal               @db.Decimal(14, 2)
+  sourceFetchedAt DateTime              @db.Timestamptz(6)
+  receivedAt      DateTime              @db.Timestamptz(6)
+  settings        RmbRateSettings[]
+  attempts        RmbRateFetchAttempt[]
+
+  @@index([sourceFetchedAt])
+}
+
+model RmbRateSettings {
+  id                String           @id
+  marginRupiah      Int              @default(90)
+  marginVersion     Int              @default(1)
+  marginUpdatedAt   DateTime         @default(now()) @db.Timestamptz(6)
+  marginUpdatedById String?          @db.Uuid
+  marginUpdatedBy   User?            @relation(fields: [marginUpdatedById], references: [id], onDelete: SetNull)
+  currentSnapshotId String?          @db.Uuid
+  currentSnapshot   RmbRateSnapshot? @relation(fields: [currentSnapshotId], references: [id], onDelete: Restrict)
+}
+
+model RmbRateBudgetPeriod {
+  id           String                @id @default(uuid()) @db.Uuid
+  startsAt     DateTime              @unique @db.Timestamptz(6)
+  endsAt       DateTime              @db.Timestamptz(6)
+  limit        Int                   @default(100)
+  externalUsed Int
+  attemptsUsed Int                   @default(0)
+  exhausted    Boolean               @default(false)
+  reconciledAt DateTime              @db.Timestamptz(6)
+  attempts     RmbRateFetchAttempt[]
+}
+
+model RmbRateFetchAttempt {
+  id             String               @id @default(uuid()) @db.Uuid
+  slotAt         DateTime             @db.Timestamptz(6)
+  attemptNumber  Int
+  budgetPeriodId String               @db.Uuid
+  budgetPeriod   RmbRateBudgetPeriod  @relation(fields: [budgetPeriodId], references: [id], onDelete: Restrict)
+  status         RmbRateAttemptStatus
+  startedAt      DateTime             @db.Timestamptz(6)
+  finishedAt     DateTime?            @db.Timestamptz(6)
+  retryAt        DateTime?            @db.Timestamptz(6)
+  failureCode    String?
+  httpStatus     Int?
+  snapshotId     String?              @db.Uuid
+  snapshot       RmbRateSnapshot?     @relation(fields: [snapshotId], references: [id], onDelete: Restrict)
+
+  @@unique([slotAt, attemptNumber])
+  @@index([status, retryAt])
 }
 
 model UserPermissionGrant {

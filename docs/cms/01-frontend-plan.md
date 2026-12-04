@@ -65,7 +65,8 @@ layout `dashboard` memuat sidebar/header CMS. Navigasi berasal dari satu daftar.
 | `/articles/banners` | `pages/articles/banners/index.vue` | dashboard | Daftar, pencarian, dan pratinjau banner CTA artikel |
 | `/articles/banners/create` | `pages/articles/banners/create.vue` | dashboard | Buat banner CTA dengan pratinjau langsung |
 | `/media` | `pages/media.vue` | dashboard | Placeholder |
-| `/settings` | `pages/settings.vue` | dashboard | Placeholder |
+| `/kurs` | `pages/kurs.vue` | dashboard | [Pengaturan margin kurs RMB](../rmb-rate/02-cms-plan.md) |
+| `/settings` | `pages/settings.vue` | dashboard | Pengaturan umum |
 
 Tidak perlu parent `pages/articles.vue` tanpa kebutuhan nested wrapper. Sidebar
 memiliki Dashboard, Artikel (Daftar, Tulis), Banner, Kategori & Tag, Media, serta

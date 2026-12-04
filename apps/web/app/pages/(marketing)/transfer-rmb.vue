@@ -7,6 +7,7 @@ definePageMeta({
 })
 
 const serviceDescription = 'Solusi transfer RMB yang cepat, aman, dan transparan untuk transaksi bisnis Anda ke China.'
+provideRmbRatePage('transfer')
 const siteUrl = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useRequestURL().origin : '')
 
 if (siteUrl) {
@@ -63,7 +64,7 @@ const transferWorkflowSteps = [
   },
   {
     title: 'Kunci Kurs & Transfer Rupiah',
-    description: 'Dapatkan konfirmasi kurs RMB real-time yang sudah dikunci (rate lock), lalu lakukan pembayaran dalam mata uang Rupiah ke rekening resmi ETH Cargo.',
+    description: 'Konfirmasikan kurs final yang dikunci (rate lock) bersama tim kami, lalu lakukan pembayaran dalam Rupiah ke rekening resmi ETH Cargo.',
   },
   {
     title: 'Pemrosesan & Pemindahan Dana',

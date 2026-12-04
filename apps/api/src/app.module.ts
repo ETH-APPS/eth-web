@@ -12,12 +12,14 @@ import { ApiResponseInterceptor } from './http/api-response.interceptor.js';
 import { validationException } from './http/validation-exception.js';
 import { HealthController } from './health/health.controller.js';
 import { HealthService } from './health/health.service.js';
+import { RmbRateModule } from './rmb-rate/rmb-rate.module.js';
 
 @Module({
   imports: [
     AuthModule,
     CargoRequestModule,
     ArticleModule,
+    RmbRateModule,
     DatabaseModule,
     LoggerModule.forRoot({
       pinoHttp: { logger: apiLogging.logger },

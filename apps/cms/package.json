@@ -7,7 +7,8 @@
     "dev": "nuxt dev --no-tui --no-clear --port 3002",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "test:auth": "node --test test/auth-session.test.mjs"
+    "test:auth": "node --test test/auth-session.test.mjs",
+    "test:rmb-rate": "node --test test/rmb-rate-settings.test.mjs"
   },
   "dependencies": {
     "@eth/ui": "workspace:*",

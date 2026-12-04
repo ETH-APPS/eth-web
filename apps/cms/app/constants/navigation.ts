@@ -1,7 +1,7 @@
 export interface CmsNavigationItem {
   label: string
   to: string
-  icon: 'dashboard' | 'article' | 'banner' | 'category' | 'media' | 'settings'
+  icon: 'dashboard' | 'article' | 'banner' | 'category' | 'media' | 'exchange' | 'settings'
 }
 
 export interface CmsNavigationGroup {
@@ -12,7 +12,10 @@ export interface CmsNavigationGroup {
 export const cmsNavigation: CmsNavigationGroup[] = [
   {
     label: 'Utama',
-    items: [{ label: 'Ringkasan', to: '/dashboard', icon: 'dashboard' }],
+    items: [
+      { label: 'Ringkasan', to: '/dashboard', icon: 'dashboard' },
+      { label: 'Kurs', to: '/kurs', icon: 'exchange' },
+    ],
   },
   {
     label: 'Konten',

@@ -1,11 +1,7 @@
 
 <script setup lang="ts">
 import { ChevronDown } from 'lucide-vue-next'
-import {
-  RMB_TRANSFER_ADMIN_FEE_RMB,
-  RMB_TRANSFER_RATE,
-  calculateRmbTransferTotal,
-} from '~/utils/rmbTransfer'
+import { formatRmb, formatRmbRate, formatRmbTotal, RMB_DECIMAL_INPUT_LENGTH } from '~/utils/rmbTransfer'
 
 const stats = [
   { value: '+10.000', label: 'Pengiriman\nSelesai' },
@@ -14,55 +10,11 @@ const stats = [
   { value: '+10', label: 'Tahun\nPengalaman' },
 ]
 
-const transferTargets = [
-  'Alipay',
-  'Bank of China',
-  'WeChat Pay',
-  '1688',
-  'Taobao',
-  'Alibaba',
-] as const
-
-const rmbAmount = ref<number | ''>('')
-const transferTarget = ref<(typeof transferTargets)[number]>('Alipay')
-const calculatedRmb = ref<number | null>(null)
+const transferTargets = ['Alipay', 'Bank of China', 'WeChat Pay', '1688', 'Taobao', 'Alibaba'] as const
+const { amount, account, result, resultLabel, pending, inputError, displayedRate, reset, submit } = useRmbEstimateCalculator()
 const cardsIndependent = ref(false)
-
-const totalPayment = computed(() => (
-  calculatedRmb.value === null
-    ? null
-    : calculateRmbTransferTotal(calculatedRmb.value)
-))
-
-const rupiahFormatter = new Intl.NumberFormat('id-ID')
-
-const rmbFormatter = new Intl.NumberFormat('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
-
-function formatRupiah(value: number) {
-  return `Rp ${rupiahFormatter.format(value)}`
-}
-
-function calculateRmb() {
-  const amount = Number(rmbAmount.value)
-
-  if (!Number.isFinite(amount) || amount <= 0)
-    return
-
-  calculatedRmb.value = amount
-  cardsIndependent.value = true
-}
-
-function resetRmb() {
-  rmbAmount.value = ''
-  transferTarget.value = 'Alipay'
-  calculatedRmb.value = null
-}
-
-watch([rmbAmount, transferTarget], () => {
-  calculatedRmb.value = null
+watch(result, (estimate) => {
+  if (estimate) cardsIndependent.value = true
 })
 </script>
 
@@ -97,7 +49,8 @@ watch([rmbAmount, transferTarget], () => {
             id="home-rmb-estimator-form"
             aria-labelledby="home-rmb-estimator-title"
             class="mx-auto flex w-full min-w-0 max-w-[500px] flex-col overflow-hidden rounded-[20px] border border-border-200 bg-bg-0 lg:min-h-[535px] lg:max-w-none"
-            @submit.prevent="calculateRmb"
+            novalidate
+            @submit.prevent="submit"
           >
             <h3
               id="home-rmb-estimator-title"
@@ -116,16 +69,18 @@ watch([rmbAmount, transferTarget], () => {
 
               <input
                 id="home-rmb-amount"
-                v-model.number="rmbAmount"
+                v-model="amount"
                 name="rmb-amount"
-                type="number"
-                min="1"
-                step="1"
+                type="text"
+                :maxlength="RMB_DECIMAL_INPUT_LENGTH"
                 required
+                :aria-invalid="!!inputError"
+                :aria-describedby="inputError ? 'home-rmb-amount-error' : undefined"
                 inputmode="decimal"
                 placeholder="Masukkan jumlah nominal"
                 class="mt-2 h-11 w-full rounded-lg border border-border-200 px-3 text-[14px] text-text-secondary outline-none placeholder:italic placeholder:text-text-tertiary focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
               >
+              <p v-if="inputError" id="home-rmb-amount-error" role="alert" class="mt-2 text-sm text-error-700">{{ inputError }}</p>
 
               <label
                 for="home-rmb-target"
@@ -137,7 +92,7 @@ watch([rmbAmount, transferTarget], () => {
               <div class="relative mt-2">
                 <select
                   id="home-rmb-target"
-                  v-model="transferTarget"
+                  v-model="account"
                   name="rmb-target"
                   class="h-11 w-full appearance-none rounded-lg border border-border-200 bg-bg-0 px-3 pr-10 text-[14px] text-text-tertiary outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
                 >
@@ -157,25 +112,26 @@ watch([rmbAmount, transferTarget], () => {
                 />
               </div>
 
-              <dl class="mt-4 flex items-start justify-between gap-3 border-b border-border-200 pb-4 text-[14px] text-text-secondary">
+              <dl class="mt-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-border-200 pb-4 text-[14px] text-text-secondary">
                 <dt>
                   <span class="block">Nilai Kurs</span>
                   <span class="block text-[10px] leading-tight text-text-tertiary">
-                    Currency rate based on BCA per ¥ 1
+                    Kurs estimasi per ¥ 1
                   </span>
                 </dt>
 
-                <dd class="shrink-0">
-                  {{ formatRupiah(RMB_TRANSFER_RATE) }}
+                <dd class="min-w-0 wrap-anywhere">
+                  {{ displayedRate ? formatRmbRate(displayedRate.estimatedRate) : '—' }}
                 </dd>
               </dl>
+              <MarketingSectionsRmbRateStatus />
 
               <div
                 class="flex flex-1 items-center justify-center py-8"
                 aria-live="polite"
               >
                 <p
-                  v-if="totalPayment === null"
+                  v-if="!result"
                   class="text-center text-[13px] font-medium italic text-text-tertiary lg:font-normal lg:text-text-disable"
                 >
                   Mohon isi nominal dan akun penerima terlebih dahulu
@@ -185,60 +141,64 @@ watch([rmbAmount, transferTarget], () => {
                   v-else
                   class="w-full space-y-3 text-[14px] text-text-secondary"
                 >
-                  <div class="flex items-center justify-between gap-4">
+                  <div class="flex flex-wrap items-center justify-between gap-x-4">
                     <dt>Jumlah RMB</dt>
-                    <dd>
-                      ¥ {{ rmbFormatter.format(calculatedRmb ?? 0) }}
+                    <dd class="min-w-0 wrap-anywhere">
+                      {{ formatRmb(result.amountRmb) }}
                     </dd>
                   </div>
 
                   <div class="flex items-center justify-between gap-4">
                     <dt>Biaya Admin</dt>
                     <dd>
-                      ¥ {{ rmbFormatter.format(RMB_TRANSFER_ADMIN_FEE_RMB) }}
+                      {{ formatRmb(result.adminFeeRmb) }}
                     </dd>
                   </div>
+                  <div class="flex flex-wrap justify-between gap-x-4"><dt>Akun Tujuan</dt><dd>{{ result.account }}</dd></div>
 
                   <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-border-200 pt-3">
                     <dt id="home-rmb-total-label">
                       Total Pembayaran
                     </dt>
 
-                    <dd>
+                    <dd class="min-w-0 max-w-full wrap-anywhere">
                       <output
                         for="home-rmb-amount home-rmb-target"
                         aria-labelledby="home-rmb-total-label"
+                        :data-snapshot-version="result.snapshotVersion"
                         class="text-[20px] font-semibold text-primary-500"
                       >
-                        {{ formatRupiah(totalPayment) }}
+                        {{ formatRmbTotal(result.totalRupiah) }}
                       </output>
                     </dd>
                   </div>
                 </dl>
               </div>
+              <p v-if="result" class="mb-3 text-[12px] text-text-tertiary">{{ resultLabel }}</p>
 
               <div
-                class="flex items-center gap-3"
-                :class="totalPayment === null ? 'justify-end' : 'justify-between'"
+                class="flex flex-wrap items-center gap-3"
+                :class="!amount && !result ? 'justify-end' : 'justify-between'"
               >
                 <UiAnimatedArrowButton
-                  v-if="totalPayment !== null"
+                  v-if="amount || result"
                   type="button"
                   variant="plain"
                   :show-arrow="false"
-                  class="min-h-12 px-1 text-[14px] font-medium text-primary-500 transition-colors hover:text-primary-700 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
-                  @click="resetRmb"
+                  class="inline-flex min-h-12 min-w-11 items-center justify-center px-1 text-[14px] font-medium text-primary-500 transition-colors hover:text-primary-700 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+                  @click="reset"
                 >
-                  Hitung Ulang
+                  Atur Ulang
                 </UiAnimatedArrowButton>
 
                 <UiAnimatedArrowButton
                   type="submit"
+                  :disabled="pending"
                   variant="plain"
                   :show-arrow="false"
                   class="inline-flex min-h-12 items-center justify-center rounded-xl bg-primary-500 px-5 text-[14px] font-semibold text-white transition-[background-color,color,box-shadow] duration-200 hover:bg-primary-100 hover:text-primary-500 hover:ring-2 hover:ring-inset hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500"
                 >
-                  Hitung Estimasi
+                  <span v-if="pending" role="status">Menghitung…</span><template v-else>{{ result ? 'Hitung Ulang' : 'Hitung Estimasi' }}</template>
                 </UiAnimatedArrowButton>
               </div>
             </div>

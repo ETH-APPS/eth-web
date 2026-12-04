@@ -56,7 +56,9 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
 ## Kurs estimasi RMB
 
-Keputusan fitur sudah disepakati; plan teknis berikut belum menjadi bukti implementasi.
+API dan CMS sudah direview. Web telah diimplementasikan dan diuji lokal,
+termasuk [smoke CMS → NestJS/PostgreSQL → web](rmb-rate/03-web-plan.md#10-hasil-verifikasi-lokal).
+Review FE, integrasi provider nyata, dan rilis masih terpisah.
 
 | File | Fungsi |
 | --- | --- |

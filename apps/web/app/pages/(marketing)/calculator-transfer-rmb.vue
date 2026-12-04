@@ -2,6 +2,8 @@
 import type { MarketingFaqContent } from '~/constants/faq'
 import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
 
+provideRmbRatePage('calculator')
+
 definePageMeta({
   layout: 'marketing',
 })
@@ -14,9 +16,9 @@ useHead({
 
 useSeoMeta({
   title: 'Kalkulator Transfer RMB ke Rupiah | ETH Cargo',
-  description: 'Hitung estimasi transfer RMB ke supplier China: (nominal + fee) × kurs. Hasil hanya estimasi, hubungi tim ETH Cargo untuk kurs harian.',
+  description: 'Hitung estimasi transfer RMB ke supplier China: (nominal + fee) × kurs estimasi. Hubungi tim ETH Cargo untuk konfirmasi kurs transaksi.',
   ogTitle: 'Kalkulator Transfer RMB ke Rupiah | ETH Cargo',
-  ogDescription: 'Hitung estimasi transfer RMB ke supplier China: (nominal + fee) × kurs. Hasil hanya estimasi, hubungi tim ETH Cargo untuk kurs harian.',
+  ogDescription: 'Hitung estimasi transfer RMB ke supplier China: (nominal + fee) × kurs estimasi. Hubungi tim ETH Cargo untuk konfirmasi kurs transaksi.',
   ogType: 'website',
 })
 
