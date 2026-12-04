@@ -1,4 +1,5 @@
 @import "@eth/ui/styles.css";
+@import "./article-prose.css";
 @source "../..";
 
 @utility defer-render {

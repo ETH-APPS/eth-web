@@ -229,7 +229,7 @@ export class ArticleHomepageResponseDto {
 export class ArticleDetailResponseDto extends CreatedArticleResponseDto {
   @ApiProperty({
     description:
-      'Sanitized semantic HTML, including body images, links, and text alignment',
+      'Sanitized semantic HTML, including body images, text alignment, and links with target="_blank" and rel="noopener noreferrer" plus optional nofollow.',
   })
   bodyHtml!: string;
 

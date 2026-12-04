@@ -1,9 +1,9 @@
 # Deployment CRM
 
-## Status persiapan — 3 Desember 2026
+## Status akses — 4 Desember 2026
 
-Source CI/CD sudah tersedia di repository. **CRM staging sudah dapat diakses
-melalui HTTPS; production masih menunggu hostname dan promosi artifact.**
+Source CI/CD sudah tersedia di repository. **CRM staging dan production sudah
+dapat diakses melalui HTTPS. Gangguan Cloudflare sesekali sedang didiagnosis.**
 Hostname yang disetujui pengguna:
 
 | Environment | Hostname | Project / service Compose |
@@ -31,10 +31,25 @@ bahwa CRM sudah dirilis.
 | Launcher CRM | Staging/production terpasang `root:root 755`; Compose `644`; sudoers `440` dan parsed OK. |
 | Backup bootstrap | `/var/lib/eth-release/crm-bootstrap-backups/20261203T030145Z-2406702` |
 | Caddy aktif | `/opt/eth-web/deploy/Caddyfile` di-mount ke `/etc/caddy/Caddyfile`; admin off. Kandidat CRM sudah ditulis dengan inode tetap, divalidasi dari dalam gateway, dan log mengonfirmasi `successfully reloaded config from file` melalui SIGUSR1. Tidak ada recreate gateway. |
-| Route setelah reload | Web production `/`, CMS production `/login`, CMS staging `/login`, dan web staging `/` seluruhnya HTTP 200 melalui gateway. Kedua route CRM sudah masuk konfigurasi; akses staging kemudian terverifikasi, production masih menunggu aktivasi. Backup sebelum perubahan tetap `/etc/eth-crm/Caddyfile.before-crm`. |
+| Route setelah reload | Web production `/`, CMS production `/login`, CMS staging `/login`, dan web staging `/` seluruhnya HTTP 200 melalui gateway. Kedua route CRM sudah masuk konfigurasi dan akses publik staging/production kemudian terverifikasi. Backup sebelum perubahan tetap `/etc/eth-crm/Caddyfile.before-crm`. |
 | Override HTTP/2 | Aktif sejak recreate awal 12.03 WIB, lalu operator mengulang recreate pada 12.05.48 WIB. Empat koneksi HTTP/2 dan seluruh pre-check PASS; log pemantauan konektor yang sama tidak memperlihatkan timeout/reconnect baru pada output yang diberikan. |
 | Hostname staging | Published application route sudah ditambahkan pada tunnel existing. Sesudah bootstrap, operator mengonfirmasi halaman dapat diakses; pemeriksaan eksternal `/` dan `/api/health` HTTP 200, body health `{"status":"ok"}`, TLS valid, dan title halaman CRM sesuai. HTTP 502 sebelum bootstrap sudah teratasi. |
-| Aktivasi CRM | Staging diterima melalui akses publik. Log penuh deploy/image ID VM belum diberikan; launcher production akan memverifikasi identitas artifact staging secara langsung. Hostname `crm.ethcargoindo.com` belum dapat di-resolve pada pemeriksaan sebelum promosi. Production belum diterima. |
+| Aktivasi CRM | Pengguna mengonfirmasi production berhasil. Pada 4 Desember, pemeriksaan eksternal halaman production HTTP 200 dengan title CRM yang benar, TLS valid, dan `/api/health` HTTP 200 dengan `{"status":"ok"}`. Log penuh deploy/image ID VM belum diberikan; kesamaan image ID staging/production belum diverifikasi langsung dari output operator. |
+
+### Diagnosis gangguan sesekali — 4 Desember
+
+Pengguna melaporkan halaman error Cloudflare yang pulih setelah refresh, dan
+memperkirakan kodenya 1033. Kode, waktu kejadian, dan domain terdampak belum
+dipastikan. Pemeriksaan dari luar mencakup 15 request halaman web, CMS, dan CRM
+production: semuanya HTTP 200, TLS valid, sekitar 0,1–0,6 detik, `DYNAMIC`, dan
+Ray ID berakhiran `SIN`. Health CRM production juga HTTP 200/status ok. Sampel
+terbatas ini belum menangkap gangguan dan tidak membuktikan koneksi selalu stabil.
+
+Jika benar 1033, fokus awal adalah sambungan connector VM ke Cloudflare. Log dan
+status runtime VM terbaru masih diperlukan untuk memeriksa apakah HTTP/2 tetap
+aktif, container restart/OOM, atau terjadi disconnect lalu reconnect. Penyebab
+akhir belum ditetapkan. Belum ada perubahan konfigurasi atau restart untuk
+diagnosis ini. Lihat [arti error tunnel](https://developers.cloudflare.com/tunnel/troubleshooting/).
 
 ### Batas perubahan saat tim sedang menulis artikel
 

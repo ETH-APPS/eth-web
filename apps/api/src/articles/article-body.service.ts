@@ -70,7 +70,7 @@ export class ArticleBodyService {
         p: ['style'],
         h2: ['style'],
         h3: ['style'],
-        a: ['href'],
+        a: ['href', 'rel'],
         img: ['data-media-id', 'alt'],
       },
       allowedStyles: allowedTextAlignStyles,
@@ -143,7 +143,12 @@ export class ArticleBodyService {
           attribs: {
             href: attribs.href,
             target: '_blank',
-            rel: 'noopener noreferrer',
+            rel: attribs.rel
+              ?.toLowerCase()
+              .split(/[\t\n\f\r ]+/)
+              .includes('nofollow')
+              ? 'noopener noreferrer nofollow'
+              : 'noopener noreferrer',
           },
         }),
         img: (_tagName, attribs) => {

@@ -438,19 +438,21 @@ const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
         </nav>
       </div>
 
-      <section
+      <details
         v-if="isHomePage"
-        aria-labelledby="footer-seo-title"
-        class="mt-10 rounded-xl border border-border-200 px-4 pt-4 pb-8"
+        id="footer-about"
+        class="group/about mt-10 rounded-xl border border-border-200"
       >
-        <h2
-          id="footer-seo-title"
-          class="border-b border-border-200 pb-3 text-[16px] font-normal text-text-tertiary"
+        <summary
+          class="block min-h-11 cursor-pointer list-none rounded-xl px-4 py-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 [&::-webkit-details-marker]:hidden"
         >
-          {{ seoTitle }}
-        </h2>
+          <h2 id="footer-seo-title" class="flex items-center justify-between gap-3 text-[16px] font-normal text-text-tertiary">
+            <span>{{ seoTitle }}</span>
+            <ChevronDown aria-hidden="true" :size="18" class="shrink-0 group-open/about:rotate-180" />
+          </h2>
+        </summary>
 
-        <div class="mt-3 grid grid-cols-1 gap-y-4 lg:mt-2 lg:grid-cols-2 lg:gap-x-16">
+        <div class="mx-4 grid grid-cols-1 gap-y-4 border-t border-border-200 pt-3 pb-8 lg:grid-cols-2 lg:gap-x-16 lg:pt-2">
           <div class="space-y-4 text-[12px] leading-relaxed text-text-tertiary">
             <p v-for="paragraph in seoParagraphs" :key="paragraph">
               {{ paragraph }}
@@ -468,7 +470,7 @@ const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
             </ul>
           </div>
         </div>
-      </section>
+      </details>
 
       <div class="mt-10 text-center text-[10px] font-medium text-text-secondary lg:mt-16 lg:text-[12px] lg:font-normal lg:text-text-disable">
         <p>

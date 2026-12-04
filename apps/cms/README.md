@@ -84,6 +84,12 @@ respons server CMS. Keduanya juga dipakai dalam
 
 ## Lokasi kerja UI
 
+Di editor isi artikel, buka **Link** lalu centang **Nofollow** bila diperlukan.
+Pilihan berlaku per tautan (termasuk path internal), tidak memengaruhi FAQ, dan
+ditampilkan kembali saat tautan diedit. Hapus centang dan simpan untuk melepas
+token. API versi yang mendukung nofollow diperlukan saat menerbitkan atau
+menyimpan perubahan artikel terjadwal.
+
 - `app/layouts/auth.vue`: shell login.
 - `app/layouts/dashboard.vue`: shell dashboard dan sidebar.
 - `app/pages/login.vue`: UI login.
@@ -107,11 +113,13 @@ respons server CMS. Keduanya juga dipakai dalam
 ### FAQ per artikel
 
 Panel **FAQ Artikel** berada setelah editor isi pada create, edit, dan draft.
-Aktifkan **Tampilkan FAQ**, isi subjudul/deskripsi, lalu tambah dan urutkan
+Aktifkan **Tampilkan FAQ**, isi subjudul, lalu tambah dan urutkan
 pertanyaan dengan **Naik** / **Turun**. Jawaban mendukung tebal, miring, daftar,
 tautan, undo/redo; media tidak didukung dan tempelan berformat menjadi teks biasa.
 Menonaktifkan FAQ mempertahankan isian sementara di form, tetapi mengirim
 `faq: null` saat disimpan. FAQ aktif mengirim seluruh objek dalam urutan tampil.
+Deskripsi opsional; kosongkan untuk menghapus deskripsi yang sudah tersimpan
+tanpa menghapus FAQ, subjudul, atau Q&A.
 
 Draft boleh belum lengkap. Untuk revisi lama tanpa field `faq`, CMS mencoba
 memuat detail artikel asal. Jika tidak tersedia, simpan draft tanpa mengirim

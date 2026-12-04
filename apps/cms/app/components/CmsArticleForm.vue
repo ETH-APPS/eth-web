@@ -803,7 +803,7 @@ async function publishConfirmed(scheduledAt?: string) {
                 <p v-if="faqErrors.subtitle" id="faq-subtitle-error" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors.subtitle }}</p>
               </div>
               <div>
-                <label for="faq-description" :class="labelClass">Deskripsi FAQ (maks. 1.000 karakter)</label>
+                <label for="faq-description" :class="labelClass">Deskripsi FAQ (opsional, maks. 1.000 karakter)</label>
                 <textarea id="faq-description" v-model="faqContent.description" rows="3" :class="[inputClass, 'min-w-0 resize-y']" :aria-invalid="!!faqErrors.description" :aria-describedby="faqErrors.description ? 'faq-description-error' : undefined" />
                 <p v-if="faqErrors.description" id="faq-description-error" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors.description }}</p>
               </div>

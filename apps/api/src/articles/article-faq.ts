@@ -54,7 +54,12 @@ export function sanitizeArticleFaq(faq: ArticleFaqDto) {
     return { question, answerHtml: answer };
   });
   if (Object.keys(fields).length) throw fieldValidationException(fields);
-  return { subtitle: faq.subtitle, description: faq.description, items };
+  const description = faq.description?.trim();
+  return {
+    subtitle: faq.subtitle,
+    ...(description ? { description } : {}),
+    items,
+  };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -66,7 +71,7 @@ export function readArticleFaq(value: unknown) {
   const { subtitle, description, items } = value;
   if (
     typeof subtitle !== 'string' ||
-    typeof description !== 'string' ||
+    (description !== undefined && typeof description !== 'string') ||
     !Array.isArray(items) ||
     items.length < 1 ||
     items.length > 20
@@ -81,5 +86,10 @@ export function readArticleFaq(value: unknown) {
       return null;
     mapped.push({ question, answerHtml });
   }
-  return { subtitle, description, items: mapped };
+  const trimmedDescription = description?.trim();
+  return {
+    subtitle,
+    ...(trimmedDescription ? { description: trimmedDescription } : {}),
+    items: mapped,
+  };
 }
