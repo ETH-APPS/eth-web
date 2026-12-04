@@ -1,36 +1,48 @@
 
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Cuboid } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import handPackageIcon from '~/assets/icons/hand-package.png'
+import headsetIcon from '~/assets/icons/headset.png'
+import paymentIcon from '~/assets/icons/payment.png'
+import routeIcon from '~/assets/icons/route.png'
+import trackingIcon from '~/assets/icons/tracking-24-7.png'
+import warehouseIcon from '~/assets/icons/warehouse.png'
 import tribunnewsLogo from '~/assets/images/marketing/Tribunnews.webp'
 
 const benefits = [
   {
     title: 'Biaya Transparan',
+    icon: paymentIcon,
     description:
       'Tarif All-In yang ditawarkan di awal bersifat final. Tidak ada biaya siluman, surcharge mendadak, atau komisi tersembunyi saat barang tiba di Indonesia.',
   },
   {
     title: 'Asuransi & Garansi',
+    icon: handPackageIcon,
     description:
       'Setiap pengiriman kargo dilindungi asuransi menyeluruh. Kami memberikan jaminan ganti rugi 100% untuk keamanan aset dan stok barang bisnis Anda.',
   },
   {
     title: 'Bea Cukai Bebas Repot',
+    icon: routeIcon,
     description:
       'Tim ahli clearance kami mengurus seluruh administrasi, pajak import, hingga dokumen kepabeanan resmi sehingga kargo Anda masuk dengan aman dan legal.',
   },
   {
     title: 'Gudang Strategis',
+    icon: warehouseIcon,
     description:
       'Fasilitas gudang konsolidasi di titik-titik strategis China untuk mempermudah penerimaan barang dari supplier, inspeksi QC, serta konsolidasi kargo.',
   },
   {
     title: 'Live Tracking 24/7',
+    icon: trackingIcon,
     description:
       'Pantau status keberangkatan kapal, posisi kontainer, hingga estimasi waktu tiba secara real-time melalui sistem tracking terintegrasi kami.',
   },
   {
     title: 'Dukungan Tim Profesional',
+    icon: headsetIcon,
     description:
       'Nikmati layanan personal dari tim kami yang siap memberikan update berkala dan solusi cepat untuk setiap kebutuhan impor bisnis Anda.',
   },
@@ -140,12 +152,7 @@ onBeforeUnmount(() => {
         >
           <div class="flex items-center gap-3">
             <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-500 lg:size-9">
-              <Cuboid
-                :size="20"
-                :stroke-width="2"
-                aria-hidden="true"
-                class="size-6 lg:size-5"
-              />
+              <img :src="benefit.icon" alt="" width="24" height="24" class="size-6 object-contain lg:size-5">
             </span>
 
             <h3 class="text-[20px] font-medium leading-tight text-text-secondary lg:text-[17px]">
