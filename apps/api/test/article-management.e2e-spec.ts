@@ -30,6 +30,15 @@ const faq = {
   ],
 };
 
+const ordinaryLink =
+  '<a href="/panduan" target="_blank" rel="noopener noreferrer">Referensi</a>';
+const nofollowLink = ordinaryLink.replace(
+  'noreferrer"',
+  'noreferrer nofollow"',
+);
+const ordinaryBody = `<p>${ordinaryLink} ${ordinaryLink}</p>`;
+const nofollowBody = `<p>${nofollowLink} ${ordinaryLink}</p>`;
+
 class FakeStorage {
   readonly rejectedDeletes = new Set<string>();
   readonly objects = new Set<string>();
@@ -238,6 +247,127 @@ describe('Article management regressions', () => {
     return response.body.data as { id: string; version: number };
   }
 
+  it('normalizes body rel tokens per anchor and treats a toggle as a content edit', async () => {
+    const http = request(app.getHttpServer());
+    const attrs = [
+      '',
+      ' rel=""',
+      ' rel="nofollow"',
+      ' rel="UGC\tNOFOLLOW\n nofollow&#12;opener sponsored follow"',
+      ' rel="nofollowed x-nofollow"',
+      ' rel="nofollow&#160;ugc"',
+    ];
+    const raw = `<p>${attrs.map((rel) => `<a href="/panduan" target="_self"${rel}>Referensi</a>`).join(' ')}</p>`;
+    const expected = `<p>${[ordinaryLink, ordinaryLink, nofollowLink, nofollowLink, ordinaryLink, ordinaryLink].join(' ')}</p>`;
+    const created = await http
+      .post('/cms/articles')
+      .set(auth)
+      .send({ ...input, bodyHtml: raw })
+      .expect(201);
+    const id = created.body.data.id as string;
+    const publicPath = `/articles/${input.slug}`;
+    expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
+      expected,
+    );
+    const baseline = new Date('2020-01-01T00:00:00Z');
+    expect(
+      (
+        await db.article.update({
+          where: { id },
+          data: { updatedAt: baseline },
+        })
+      ).bodyHtml,
+    ).toBe(expected);
+
+    const mutPath = `/cms/articles/${id}`;
+    await http
+      .put(mutPath)
+      .set(auth)
+      .send({ ...input, bodyHtml: expected })
+      .expect(200);
+    expect((await http.get(publicPath).expect(200)).body.data.updatedAt).toBe(
+      baseline.toISOString(),
+    );
+    const toggled = expected.replace(nofollowLink, ordinaryLink);
+    await http
+      .put(mutPath)
+      .set(auth)
+      .send({ ...input, bodyHtml: toggled })
+      .expect(200);
+    expect(await db.article.findUniqueOrThrow({ where: { id } })).toMatchObject(
+      { bodyHtml: toggled, revision: 3 },
+    );
+    const detail = await http.get(publicPath).expect(200);
+    expect(detail.body.data.bodyHtml).toBe(toggled);
+    expect(Date.parse(detail.body.data.updatedAt)).toBeGreaterThan(
+      baseline.getTime(),
+    );
+  });
+
+  it('publishes nofollow from a reopened new draft and removes it only when a revision publishes', async () => {
+    const http = request(app.getHttpServer());
+    const draft = await createDraft({ ...input, bodyHtml: ordinaryBody });
+    const path = `/cms/article-drafts/${draft.id}`;
+    const saved = await http
+      .put(path)
+      .set(auth)
+      .send({ ...input, bodyHtml: nofollowBody, version: draft.version })
+      .expect(200);
+    expect(
+      (await http.get(path).set(auth).expect(200)).body.data.payload.bodyHtml,
+    ).toBe(nofollowBody);
+    const live = await http
+      .post(`${path}/publish`)
+      .set(auth)
+      .send({ version: saved.body.data.version })
+      .expect(200);
+    const articleId = live.body.data.id as string;
+    const publicPath = `/articles/${input.slug}`;
+    expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
+      nofollowBody,
+    );
+    const revision = await http
+      .post(`/cms/articles/${articleId}/draft`)
+      .set(auth)
+      .expect(200);
+    expect(revision.body.data.payload.bodyHtml).toBe(nofollowBody);
+    const revisionPath = `/cms/article-drafts/${revision.body.data.id}`;
+    const edited = await http
+      .put(revisionPath)
+      .set(auth)
+      .send({
+        ...input,
+        bodyHtml: ordinaryBody,
+        version: revision.body.data.version,
+      })
+      .expect(200);
+    const stale = await http
+      .post(`${revisionPath}/publish`)
+      .set(auth)
+      .send({ version: revision.body.data.version })
+      .expect(409);
+    expect(stale.body.error.code).toBe('ARTICLE_DRAFT_VERSION_CONFLICT');
+    expect(
+      (await http.get(revisionPath).set(auth).expect(200)).body.data.payload
+        .bodyHtml,
+    ).toBe(ordinaryBody);
+    expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
+      nofollowBody,
+    );
+    await http
+      .post(`${revisionPath}/publish`)
+      .set(auth)
+      .send({ version: edited.body.data.version })
+      .expect(200);
+    await http.get(revisionPath).set(auth).expect(404);
+    expect(
+      await db.article.findUniqueOrThrow({ where: { id: articleId } }),
+    ).toMatchObject({ bodyHtml: ordinaryBody });
+    expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
+      ordinaryBody,
+    );
+  });
+
   it('preserves the content modification timestamp for taxonomy, banner and unchanged content while advancing revision', async () => {
     const http = request(app.getHttpServer());
     const created = await http
@@ -298,7 +428,9 @@ describe('Article management regressions', () => {
     expect(after.categoryId).toBe(category.body.data.id);
     expect(after.bannerId).toBe(banner.body.data.id);
     const list = await http.get('/cms/articles').set(auth).expect(200);
-    expect(list.body.data.items[0].updatedAt).toBe(baseline.toISOString());
+    expect(list.body.data.items).toContainEqual(
+      expect.objectContaining({ id, updatedAt: baseline.toISOString() }),
+    );
     const conflict = await http
       .post(`/cms/article-drafts/${draft.body.data.id}/publish`)
       .set(auth)
@@ -565,7 +697,8 @@ describe('Article management regressions', () => {
       [false, 'faq'],
       [{ ...faq, unknown: 1 }, 'faq.unknown', 'UNKNOWN_FIELD'],
       [{ ...faq, subtitle: '  ' }, 'faq.subtitle', 'REQUIRED'],
-      [{ ...faq, description: '\n ' }, 'faq.description', 'REQUIRED'],
+      [{ ...faq, description: null }, 'faq.description'],
+      [{ ...faq, description: 42 }, 'faq.description'],
       [
         { ...faq, description: 'a'.repeat(1001) },
         'faq.description',
@@ -776,12 +909,14 @@ describe('Article management regressions', () => {
       .send({ ...input, faq: null })
       .expect(404);
     const draftPath = `/cms/article-drafts/${revision.id}`;
-    const editedFaq = { ...faq, subtitle: 'Hasil revisi' };
+    const editedFaq = { subtitle: 'Hasil revisi', items: faq.items };
     await http
       .put(draftPath)
       .set(auth)
       .send({ ...input, version: 1, faq: editedFaq })
       .expect(200);
+    const reopened = await http.get(draftPath).set(auth).expect(200);
+    expect(reopened.body.data.payload.faq).toEqual(editedFaq);
     const staleVersion = await http
       .put(draftPath)
       .set(auth)
@@ -794,7 +929,11 @@ describe('Article management regressions', () => {
       .set(auth)
       .send({ version: 2 })
       .expect(200);
-    expect((await readLive()).faq.subtitle).toBe(editedFaq.subtitle);
+    const cleared = { subtitle: editedFaq.subtitle, items: live.faq.items };
+    expect((await readLive()).faq).toEqual(cleared);
+    expect(
+      (await db.article.findUniqueOrThrow({ where: { id: live.id } })).faq,
+    ).toEqual(cleared);
     expect(
       await db.articleDraft.findUnique({ where: { id: revision.id } }),
     ).toBeNull();
@@ -858,13 +997,13 @@ describe('Article management regressions', () => {
       await http
         .post('/cms/articles')
         .set(auth)
-        .send({ ...input, faq, scheduledAt })
+        .send({ ...input, faq: { ...faq, description: '\n ' }, scheduledAt })
         .expect(201)
     ).body.data;
     const draft = await createDraft({
       ...input,
       slug: `faq-scheduled-${randomUUID()}`,
-      faq,
+      faq: { subtitle: faq.subtitle, items: faq.items },
     });
     const scheduled = (
       await http
@@ -878,6 +1017,7 @@ describe('Article management regressions', () => {
     ).toBeNull();
     for (const article of [direct, scheduled]) {
       expect(article.faq.subtitle).toBe('Seputar pengiriman');
+      expect(article.faq).not.toHaveProperty('description');
       await http.get(`/articles/${article.slug}`).expect(404);
     }
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -913,6 +1053,16 @@ describe('Article management regressions', () => {
       minItems: 1,
       maxItems: 20,
     });
+    for (const schema of [
+      schemas.ArticleFaqDto,
+      schemas.ArticleFaqResponseDto,
+    ]) {
+      expect(schema.required).not.toContain('description');
+      expect(schema.properties.description).toMatchObject({
+        type: 'string',
+        maxLength: 1000,
+      });
+    }
     expect(schemas.DraftFaqDto.required).toBeUndefined();
     expect(
       schemas.ArticleDraftResponseDto.properties.payload.properties.faq,
@@ -1386,7 +1536,7 @@ describe('Article management regressions', () => {
     } = await request(server)
       .post('/cms/articles')
       .set(auth)
-      .send({ ...input, scheduledAt: original })
+      .send({ ...input, bodyHtml: ordinaryBody, scheduledAt: original })
       .expect(201);
     const path = `/cms/articles/${created.id}`;
     const publicPath = `/articles/${input.slug}`;
@@ -1398,7 +1548,7 @@ describe('Article management regressions', () => {
     expect(detail.body.data).toMatchObject({
       ...created,
       status: 'SCHEDULED',
-      bodyHtml: expect.any(String),
+      bodyHtml: ordinaryBody,
       updatedAt: expect.any(String),
     });
     expect(detail.body.data).toHaveProperty('faq', null);
@@ -1422,7 +1572,7 @@ describe('Article management regressions', () => {
     const updated = {
       ...input,
       title: 'Content and schedule',
-      bodyHtml: '<p>Updated scheduled content.</p>',
+      bodyHtml: nofollowBody,
       scheduledAt: wibTime,
     };
     await request(server).put(path).set(otherAuth).send(updated).expect(404);
@@ -1440,6 +1590,8 @@ describe('Article management regressions', () => {
       title: updated.title,
       publishedAt: finalTime,
     });
+    const reopened = await request(server).get(path).set(auth).expect(200);
+    expect(reopened.body.data.bodyHtml).toBe(nofollowBody);
     try {
       vi.setSystemTime(new Date(original));
       await request(server).get(publicPath).expect(404);
@@ -1586,7 +1738,7 @@ describe('Article management regressions', () => {
   it('schedules new drafts atomically but does not reschedule live articles or revision drafts', async () => {
     const server = app.getHttpServer();
     const scheduledAt = '2099-11-04T09:30:00+07:00';
-    const draft = await createDraft();
+    const draft = await createDraft({ ...input, bodyHtml: nofollowBody });
     await request(server)
       .post(`/cms/article-drafts/${draft.id}/publish`)
       .set(auth)
@@ -1598,6 +1750,14 @@ describe('Article management regressions', () => {
       .send({ version: draft.version, scheduledAt })
       .expect(200);
     expect(result.body.data.publishedAt).toBe('2099-11-04T02:30:00.000Z');
+    const scheduled = await request(server)
+      .get(`/cms/articles/${result.body.data.id}`)
+      .set(auth)
+      .expect(200);
+    expect(scheduled.body.data).toMatchObject({
+      status: 'SCHEDULED',
+      bodyHtml: nofollowBody,
+    });
     expect(
       await db.articleDraft.findUnique({ where: { id: draft.id } }),
     ).toBeNull();
@@ -1646,27 +1806,32 @@ describe('Article management regressions', () => {
     );
     expect(revisions[0]!.body.data.id).toBe(revisions[1]!.body.data.id);
     const draft = revisions[0]!.body.data as { id: string; version: number };
+    const saved = await request(app.getHttpServer())
+      .put(`/cms/article-drafts/${draft.id}`)
+      .set(auth)
+      .send({ ...input, bodyHtml: ordinaryBody, version: draft.version })
+      .expect(200);
     await request(app.getHttpServer())
       .put(`/cms/articles/${id}`)
       .set(auth)
       .send({
         ...input,
         title: 'New live article',
-        bodyHtml: '<p>New live body.</p>',
+        bodyHtml: nofollowBody,
       })
       .expect(200);
     const conflict = await request(app.getHttpServer())
       .post(`/cms/article-drafts/${draft.id}/publish`)
       .set(auth)
-      .send({ version: draft.version })
+      .send({ version: saved.body.data.version })
       .expect(409);
     expect(conflict.body.error.code).toBe('ARTICLE_REVISION_CONFLICT');
     expect(
       await db.articleDraft.findUnique({ where: { id: draft.id } }),
-    ).not.toBeNull();
+    ).toMatchObject({ payload: { bodyHtml: ordinaryBody } });
     expect(await db.article.findUnique({ where: { id } })).toMatchObject({
       title: 'New live article',
-      bodyHtml: '<p>New live body.</p>',
+      bodyHtml: nofollowBody,
     });
     await request(app.getHttpServer())
       .delete(`/cms/article-drafts/${draft.id}`)

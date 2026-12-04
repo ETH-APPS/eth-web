@@ -42,15 +42,18 @@ export function useArticleFaq(initial?: PublishedArticle, draft?: ArticleDraft) 
     if (state.value === 'unknown') return undefined
     if (state.value === 'disabled') return null
     const text = (value: string) => publish ? value.trim() : value
+    const description = content.description.trim() ? text(content.description) : undefined
     return {
-      subtitle: text(content.subtitle), description: text(content.description),
+      subtitle: text(content.subtitle),
+      ...(description === undefined ? {} : { description }),
       items: content.items.map(item => ({ question: text(item.question), answerHtml: inspectFaqAnswer(item.answerHtml).html })),
     }
   }
 
   function validate(publish: boolean) {
     const result: Record<string, string> = {}
-    const check = (key: string, value: string, limit: number) => {
+    const check = (key: string, value: string, limit: number, required = true) => {
+      if (!required && !value.trim()) return
       const length = [...(publish ? value.trim() : value)].length
       if (length > limit) result[key] = `Maksimal ${limit.toLocaleString('id-ID')} karakter.`
       else if (publish && !length) result[key] = 'Wajib diisi.'
@@ -58,7 +61,7 @@ export function useArticleFaq(initial?: PublishedArticle, draft?: ArticleDraft) 
     if (publish && state.value === 'unknown') result.faq = 'Tinjau FAQ artikel asal atau pilih penggantinya sebelum menerbitkan.'
     if (state.value === 'enabled') {
       check('subtitle', content.subtitle, faqLimits.subtitle)
-      check('description', content.description, faqLimits.description)
+      check('description', content.description, faqLimits.description, false)
       if (content.items.length > faqLimits.items) result.items = 'Maksimal 20 pertanyaan.'
       else if (publish && !content.items.length) result.items = 'Tambahkan minimal satu pertanyaan.'
       for (const item of content.items) {

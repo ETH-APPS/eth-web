@@ -1,0 +1,14 @@
+.article-prose h2,
+.article-prose h3 {
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.article-prose h2 { font-size: 20px; }
+.article-prose h3 { font-size: 16px; }
+
+@media (min-width: 1024px) {
+  .article-prose h2 { font-size: 24px; }
+  .article-prose h3 { font-size: 20px; }
+  .article-prose p { font-size: 17px; }
+}

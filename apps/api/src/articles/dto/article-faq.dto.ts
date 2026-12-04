@@ -59,12 +59,16 @@ export class ArticleFaqDto {
   @MaxLength(180)
   subtitle!: string;
 
-  @ApiProperty({ minLength: 1, maxLength: 1000 })
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    description:
+      'Optional plain text. Omit or send blank text to remove the description when replacing a FAQ.',
+  })
   @Transform(trimText)
+  @ValidateIf((_, value) => value !== undefined)
   @IsString()
-  @MinLength(1)
   @MaxLength(1000)
-  description!: string;
+  description?: string;
 
   @ApiProperty({ type: () => [ArticleFaqItemDto], minItems: 1, maxItems: 20 })
   @IsArray()
@@ -88,6 +92,9 @@ class ArticleFaqItemResponseDto {
 }
 
 export class ArticleFaqResponseDto extends ArticleFaqDto {
+  @ApiPropertyOptional({ minLength: 1, maxLength: 1000 })
+  declare description?: string;
+
   @ApiProperty({
     type: () => [ArticleFaqItemResponseDto],
     minItems: 1,

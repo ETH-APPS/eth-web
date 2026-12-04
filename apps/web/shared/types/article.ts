@@ -51,7 +51,7 @@ export interface ArticleHomepage {
 
 export interface ArticleFaq {
   subtitle: string
-  description: string
+  description?: string
   items: { question: string, answerHtml: string }[]
 }
 

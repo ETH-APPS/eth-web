@@ -172,6 +172,7 @@ const fullscreenError = ref('')
 const linkDialog = ref<HTMLDialogElement | null>(null)
 const linkUrl = ref('')
 const linkText = ref('')
+const linkNofollow = ref(false)
 const linkError = ref('')
 const linkSelection = ref<{ from: number, to: number, editing: boolean } | null>(null)
 
@@ -315,7 +316,9 @@ function openLinkDialog() {
   const editing = editor.value.isActive('link')
   linkSelection.value = { from, to, editing }
   linkText.value = from === to ? '' : editor.value.state.doc.textBetween(from, to, ' ')
-  linkUrl.value = editing ? String(editor.value.getAttributes('link').href || '') : ''
+  const attrs = editing ? editor.value.getAttributes('link') : {}
+  linkUrl.value = String(attrs.href || '')
+  linkNofollow.value = typeof attrs.rel === 'string' && attrs.rel.toLowerCase().split(/[\t\n\f\r ]+/).includes('nofollow')
   linkError.value = ''
   linkDialog.value?.showModal()
 }
@@ -339,9 +342,10 @@ function saveLink() {
     return
   }
   const chain = editor.value.chain().focus().setTextSelection({ from, to })
-  if (from !== to) chain.setLink({ href }).run()
-  else if (editing) chain.extendMarkRange('link').setLink({ href }).run()
-  else chain.insertContent({ type: 'text', text: linkText.value.trim(), marks: [{ type: 'link', attrs: { href } }] }).run()
+  const attrs = { href, rel: linkNofollow.value ? 'noopener noreferrer nofollow' : 'noopener noreferrer' }
+  if (from !== to) chain.setLink(attrs).run()
+  else if (editing) chain.extendMarkRange('link').setLink(attrs).run()
+  else chain.insertContent({ type: 'text', text: linkText.value.trim(), marks: [{ type: 'link', attrs }] }).run()
   closeLinkDialog()
 }
 
@@ -513,6 +517,11 @@ onBeforeUnmount(() => {
         <input id="body-link-url" v-model="linkUrl" type="text" inputmode="url" placeholder="https://contoh.com" class="mt-2 w-full rounded-lg border border-border-200 bg-bg-0 px-3 py-2.5 text-[12px] text-text-secondary outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100" :aria-invalid="!!linkError" :aria-describedby="linkError ? 'body-link-help body-link-error' : 'body-link-help'">
         <p id="body-link-help" class="mt-1 text-[10px] text-text-disable">Gunakan alamat website atau path internal yang diawali /.</p>
         <p v-if="linkError" id="body-link-error" class="mt-1 text-[11px] text-error-600">{{ linkError }}</p>
+        <label for="body-link-nofollow" class="mt-2 flex min-h-11 cursor-pointer items-center gap-2 py-1 text-[12px] text-text-secondary">
+          <input id="body-link-nofollow" v-model="linkNofollow" type="checkbox" aria-describedby="body-link-nofollow-help" class="size-4 shrink-0 accent-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
+          <span class="font-semibold">Nofollow</span>
+        </label>
+        <p id="body-link-nofollow-help" class="text-[10px] text-text-disable">Tambahkan rel="nofollow" pada tautan ini.</p>
         <div class="mt-5 flex flex-wrap justify-end gap-2">
           <button v-if="linkSelection?.editing" type="button" class="mr-auto min-h-10 rounded-lg border border-error-600 px-3 text-[12px] text-error-700" @click="removeLink">Hapus tautan</button>
           <button type="button" class="min-h-10 rounded-lg border border-border-200 px-4 text-[12px] text-text-secondary" @click="closeLinkDialog">Batal</button>
