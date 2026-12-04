@@ -57,9 +57,10 @@ PATCH berurutan:
    terbatas seperti pola existing). Tolak 415/413 sebelum mengirim backend.
    Tidak perlu memakai helper article JSON 4 MiB untuk payload dua field ini.
 3. `cmsAccessToken(event)`; gunakan refresh/access checking existing.
-4. Baca body dan forward hanya kontrak `marginRupiah`, `expectedVersion`.
-   Jangan menyaring field unknown diam-diam: payload dengan extra field harus
-   ditolak di backend atau BFF sehingga backend validation tetap terlihat.
+4. Baca JSON object dengan kontrak `marginRupiah`, `expectedVersion` dan
+   teruskan body ke endpoint tetap. Jangan menyaring field unknown diam-diam:
+   payload dengan extra field harus ditolak ValidationPipe backend, atau BFF
+   dapat menolaknya dengan field error yang setara sebelum forwarding.
 5. `backendApi(event).patch('/cms/rmb-rate', input, { headers: Bearer })`.
    Kembalikan `response.data` dan status backend, tanpa wrapping kedua kali.
 6. `upstreamError(error)` untuk menjaga status dan detail error.

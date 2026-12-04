@@ -222,7 +222,7 @@ Public read yang tersedia memuat `currency: CNH`, `quoteCurrency: IDR`,
 pengubah cukup pada endpoint CMS. Waktu perubahan margin tidak boleh mengganti
 timestamp pembaruan sumber bank.
 
-Untuk belum ada data/kedaluwarsa, usulkan 503 dengan kode stabil
+Untuk belum ada data/kedaluwarsa, gunakan 503 dengan kode stabil
 `RMB_RATE_UNAVAILABLE` atau `RMB_RATE_EXPIRED`. Endpoint CMS tetap bisa membaca
 dan mengubah margin saat provider bermasalah. Jangan menyajikan expired sebagai
 kurs yang masih boleh dihitung. Error backend/BFF tak terjangkau juga tidak boleh
