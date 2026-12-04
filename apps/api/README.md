@@ -198,6 +198,10 @@ Isi `bodyHtml` boleh memuat tautan HTTP(S) atau path internal yang diawali `/`.
 Paragraf dan heading H2/H3 boleh memakai `text-align: left`, `center`, `right`,
 atau `justify`. API menolak URL berbahaya, style lain, script, dan event handler.
 Tautan yang disimpan diberi `target="_blank"` serta `rel="noopener noreferrer"`.
+Token `nofollow` pada anchor body dipertahankan per tautan (tanpa membedakan
+kapital), menghasilkan `rel="noopener noreferrer nofollow"`. Token lain tidak
+diteruskan. Pilihan disimpan di `bodyHtml`, termasuk pada draft yang belum
+disanitasi, tanpa field atau migration baru. Aturan link FAQ tidak berubah.
 
 Upload memakai `multipart/form-data`. Asset artikel memakai field `file` dan
 `kind` (`ARTICLE_COVER` atau `ARTICLE_BODY`); banner memakai `title`,
@@ -351,9 +355,11 @@ Publish draft tetap hanya menerima `version` dan, untuk artikel baru, opsional
 `scheduledAt`; FAQ diambil dari draft yang tersimpan. Draft revisi baru menyalin
 FAQ live termasuk `null`. Guard version/revision, slug dan akses tetap berlaku.
 
-Publish mensyaratkan `subtitle` 1–180, `description` 1–1.000, serta 1–20 item
-berurutan. `question` 1–300 karakter setelah trim; begitu juga pengantar dihitung
-setelah trim. `answerHtml` maksimal 10.000 karakter input dan harus berisi teks
+Publish mensyaratkan `subtitle` 1–180 serta 1–20 item berurutan. `question`
+1–300 karakter. `description` opsional, maksimal 1.000 karakter. Ketiga field
+teks dihitung setelah trim. Saat mengganti objek FAQ, deskripsi yang tidak
+dikirim atau kosong setelah trim dihapus dari data tersimpan dan respons tanpa
+menonaktifkan FAQ. `answerHtml` maksimal 10.000 karakter input dan harus berisi teks
 bermakna setelah sanitasi. Draft boleh menyimpan field yang absen, string kosong,
 array kosong, atau HTML yang belum valid, tetapi tetap memeriksa tipe, batas
 maksimum, dan field tak dikenal. `null` hanya berlaku untuk seluruh bagian FAQ,

@@ -6,7 +6,7 @@ const props = withDefaults(defineProps<{
   title?: string
   content: {
     subtitle: string
-    description: string
+    description?: string
     items: readonly { question: string, answer?: string }[]
   }
   defaultOpenIndex?: number | null
@@ -43,19 +43,17 @@ function toggleFaq(index: number) {
     <component :is="compact ? 'div' : UiContainer">
       <div :class="compact ? 'grid min-w-0 gap-4' : 'grid grid-cols-1 items-start gap-6 lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-8'">
         <div :class="compact ? 'min-w-0' : 'text-center lg:text-left'">
-          <h2
-            :id="titleId"
-            class="font-bold tracking-tight text-primary-500"
-            :class="compact ? 'text-[50.4px] leading-none lg:text-[108px]' : 'text-[56px] leading-none lg:text-[120px]'"
-          >
-            {{ title }}
-          </h2>
-          <p :class="compact ? 'mt-2 text-[12.6px] font-semibold text-text-tertiary lg:text-[21.6px]' : 'mt-3 text-[14px] font-semibold text-text-tertiary lg:mt-5 lg:text-[24px] lg:font-normal lg:text-text-disable'">
-            {{ content.subtitle }}
-          </p>
-          <p :class="compact ? 'mt-2 text-[14.4px] leading-[1.55] text-text-secondary' : 'mt-5 text-[16px] font-medium leading-[1.45] text-text-secondary lg:mt-8 lg:font-normal lg:leading-[1.55]'">
-            {{ content.description }}
-          </p>
+          <slot name="heading" :title-id="titleId">
+            <h2 :id="titleId" class="text-[56px] font-bold leading-none tracking-tight text-primary-500 lg:text-[120px]">
+              {{ title }}
+            </h2>
+            <p class="mt-3 text-[14px] font-semibold text-text-tertiary lg:mt-5 lg:text-[24px] lg:font-normal lg:text-text-disable">
+              {{ content.subtitle }}
+            </p>
+            <p v-if="content.description?.trim()" class="mt-5 text-[16px] font-medium leading-[1.45] text-text-secondary lg:mt-8 lg:font-normal lg:leading-[1.55]">
+              {{ content.description }}
+            </p>
+          </slot>
         </div>
 
         <div :class="compact ? 'min-w-0 space-y-2' : 'mx-auto w-full max-w-[720px] space-y-2 lg:max-w-none'">

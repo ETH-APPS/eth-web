@@ -39,3 +39,13 @@ _Avoid_: Pembayaran terverifikasi
 **Ongkir Lokal**:
 Biaya ekspedisi dari gudang Indonesia ke alamat penerima, terpisah dari P1 dan P2. Pembayaran COD disarankan, dengan cara lain sesuai kasus pelanggan.
 _Avoid_: P2
+
+## Transfer RMB
+
+**Kurs Estimasi RMB**:
+Nilai rupiah per satu yuan untuk simulasi biaya transfer, berdasarkan kurs jual BCA CNH TT Counter ditambah Margin Kurs RMB. Nilai ini merupakan estimasi; kurs final transaksi dikonfirmasi bersama CS.
+_Avoid_: Kurs final, kurs terkunci, kurs real-time
+
+**Margin Kurs RMB**:
+Tambahan rupiah per satu yuan di atas kurs acuan bank untuk membentuk Kurs Estimasi RMB. Nilai awalnya Rp90 per yuan dan dapat diubah oleh staf yang berwenang.
+_Avoid_: Biaya admin transfer, tambahan tetap per transaksi

@@ -1,12 +1,12 @@
 # Deployment ETH Cargo
 
-**Diperbarui 3 Desember 2026 (WIB).** Dokumen ini menjadi sumber
+**Diperbarui 4 Desember 2026 (WIB).** Dokumen ini menjadi sumber
 utama status layanan dan alur rilis. Peta dokumentasi ada di
 [docs/README.md](../docs/README.md), konfigurasi web staging di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md), dan detail CMS production
 di [cms-production.md](cms-production.md).
 
-## CRM — staging sudah dapat diakses, production menunggu aktivasi
+## CRM — staging dan production sudah dapat diakses
 
 CI/CD CRM disiapkan untuk `crm-staging.ethcargoindo.com` dan
 `crm.ethcargoindo.com`, dengan check PR, build staging, promosi image staging
@@ -19,9 +19,12 @@ pemeriksaan gateway pada web/CMS kedua environment semuanya HTTP 200.
 Override HTTP/2 sudah diaktifkan pada
 3 Desember 12.03 WIB; empat koneksi tunnel terdaftar memakai HTTP/2. CRM staging
 sudah dapat diakses: halaman dan health HTTPS HTTP 200 dengan TLS valid.
-Hostname production belum dapat di-resolve saat pemeriksaan sebelum promosi;
-route Cloudflare production dan promosi artifact staging menjadi langkah
-berikutnya. Baca [progres serta runbook CRM](crm.md) sebelum melanjutkan.
+Pengguna kemudian mengonfirmasi production berhasil. Pemeriksaan 4 Desember
+mendapat HTTP 200 pada halaman dan health CRM production, TLS valid, serta body
+health status ok. Log deploy/image ID VM production belum diberikan. Pengguna
+melaporkan error Cloudflare sesekali (diduga 1033); seluruh 15 sampel halaman
+web/CMS/CRM dari luar saat diagnosis lulus, sehingga log VM terbaru masih
+diperlukan. Baca [progres dan diagnosis CRM](crm.md).
 
 **Aktivasi dilanjutkan:** pengguna semula menunda perubahan tunnel hingga
 3 Desember pukul 12.00 WIB, kemudian meminta mulai sekarang setelah persiapan
@@ -31,7 +34,8 @@ koneksi belum dinyatakan stabil hanya dari restart QUIC. Aktivasi HTTP/2 pada
 12.03 WIB sudah menghasilkan empat koneksi dan pre-check PASS. Pemeriksaan HTTPS
 website utama dari luar mendapat HTTP 200 dengan TLS valid; output pemantauan
 berikutnya tidak menunjukkan timeout/reconnect baru. Route Caddy CRM sudah
-diterima; langkah berikutnya hostname Cloudflare dan bootstrap container CRM.
+diterima dan bootstrap CRM sudah diikuti konfirmasi akses publik. Gangguan
+sesekali yang dilaporkan pada 4 Desember belum diketahui penyebab akhirnya.
 
 ## Status VM dan lifecycle storage — 2 Desember 2026
 

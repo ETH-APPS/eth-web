@@ -11,10 +11,18 @@ defineProps<{ faq: ArticleFaq }>()
     :content="faq"
     :default-open-index="faq.items.length > 1 ? 1 : 0"
   >
+    <template #heading="{ titleId }">
+      <div class="article-prose">
+        <h2 :id="titleId" class="text-primary-500">{{ faq.subtitle }}</h2>
+        <p v-if="faq.description?.trim()" class="mt-3">
+          {{ faq.description }}
+        </p>
+      </div>
+    </template>
     <template #answer="{ index }">
       <!-- Only sanitized answer HTML from the public article detail API. -->
       <div
-        class="article-faq-answer min-w-0 text-[14.4px] font-normal leading-[1.55] text-text-secondary"
+        class="article-faq-answer article-prose min-w-0"
         v-html="faq.items[index]?.answerHtml"
       />
     </template>

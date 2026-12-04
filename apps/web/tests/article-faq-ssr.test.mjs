@@ -6,6 +6,8 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const site = 'https://web-fixture.test'
+const nofollowLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer nofollow">Referensi pilihan</a>'
+const ordinaryLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Referensi biasa</a>'
 const answer = '<p><strong>Tebal</strong> dan <em>miring</em> — 中文 📦<br>Baris kedua</p>'
   + '<ul><li><a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Internal</a></li></ul>'
   + '<ol><li><a href="https://example.test/" target="_blank" rel="noopener noreferrer">Eksternal</a></li></ol>'
@@ -29,13 +31,15 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
       seoTitle: `SEO ${slug}`, seoDescription: 'Deskripsi fixture', seoKeywords: ['logistik'],
       publishedAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-02T00:00:00Z',
       cover, coverImageAlt: 'Sampul fixture', tags: [], keyPoints: [],
-      bodyHtml: '<h2>Bagian isi fixture</h2><p>Isi artikel tetap tampil.</p>',
+      bodyHtml: `<h2>Bagian isi fixture</h2><p>Isi artikel tetap tampil. ${nofollowLink} ${ordinaryLink}</p><h3>Subbagian isi fixture</h3>`,
       author: { id: 'author', name: 'Penulis Uji', slug: 'penulis', jobTitle: 'Editor', bio: '', linkedinUrl: '' },
       banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
     }
     const single = { subtitle: 'Pengantar kedua', description: 'Deskripsi FAQ kedua', items: [{ question: 'Pertanyaan kedua?', answerHtml: '<p>Jawaban kedua.</p>' }] }
     if (slug === 'pertama') article.faq = { subtitle, description: 'Deskripsi FAQ pertama', items: [{ question: 'Pertanyaan pertama?', answerHtml: answer }, { question: 'Pertanyaan tambahan?', answerHtml: '<p>Jawaban tambahan.</p>' }] }
     if (slug === 'kedua') article.faq = single
+    if (slug === 'tanpa-deskripsi') article.faq = { subtitle: single.subtitle, items: single.items }
+    if (slug === 'deskripsi-kosong') article.faq = { ...single, description: ' \n ' }
     if (slug === 'nonaktif') article.faq = null
     if (slug === 'kosong') article.faq = { ...single, items: [] }
     if (slug === 'malformed') article.faq = { ...single, items: [{ question: 'Tidak valid?', answerHtml: false }] }
@@ -69,8 +73,13 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   }
   const section = html => html.match(/<section id="article-faq"[^>]*>[\s\S]*?<\/section>/)?.[0]
   const html = await read('pertama')
+  assert.ok(html.includes(`<h2 id="article-section-1">Bagian isi fixture</h2><p>Isi artikel tetap tampil. ${nofollowLink} ${ordinaryLink}</p>`))
   const faq = section(html)
   assert.ok(faq)
+  assert.match(faq, /<section\b[^>]*aria-labelledby="article-faq-title"/)
+  assert.match(faq, /<h2\b[^>]*id="article-faq-title"[^>]*>Pengantar pertama<\/h2>/)
+  assert.match(faq, /<\/h2><p\b[^>]*>Deskripsi FAQ pertama<\/p>/)
+  assert.doesNotMatch(faq, /<h2\b[^>]*>FAQ<\/h2>/)
   assert.ok(answer.length > 10_000 && faq.includes(answer))
   assert.ok(faq.indexOf('Pertanyaan pertama?') < faq.indexOf('Pertanyaan tambahan?'))
   assert.match(faq, /id="article-faq-answer-0" aria-hidden="true" inert/)
@@ -97,6 +106,15 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   assert.match(second, /Pertanyaan kedua\?/)
   assert.match(second, /id="article-faq-answer-0" aria-hidden="false"/)
   assert.doesNotMatch(second, /Pertanyaan pertama\?/)
+  for (const slug of ['tanpa-deskripsi', 'deskripsi-kosong']) {
+    const result = await read(slug)
+    const faq = section(result)
+    assert.match(faq, /<h2\b[^>]*>Pengantar kedua<\/h2>/)
+    assert.match(faq, /Pertanyaan kedua\?/)
+    assert.deepEqual([...faq.matchAll(/<p\b[^>]*>(.*?)<\/p>/gs)].map(match => match[1]), ['Jawaban kedua.'])
+    assert.equal([...faq.matchAll(/<h3\b/g)].length, 1) // Only the question heading.
+    assert.doesNotMatch(result, /"@type":"FAQPage"/)
+  }
   for (const slug of ['nonaktif', 'legacy', 'kosong', 'malformed']) {
     const result = await read(slug)
     assert.ok(result.includes('Isi artikel tetap tampil.'))
@@ -109,7 +127,7 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   }
 
   subtitle = 'Pengantar diperbarui'
-  assert.match(section(await read('pertama')), /Pengantar diperbarui/)
+  assert.match(section(await read('pertama')), /<h2\b[^>]*>Pengantar diperbarui<\/h2>/)
   const bff = await fetch(`${origin}/api/articles/pertama`)
   assert.equal(bff.status, 200)
   assert.equal(bff.headers.get('cache-control'), 'no-store')

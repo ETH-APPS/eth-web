@@ -26,6 +26,11 @@ melakukan validasi ketat. Belum ada perubahan CMS, web, atau deployment FAQ.
 
 ## Tanggal perubahan konten
 
+Anchor di `bodyHtml` dapat menyertakan token `nofollow` per tautan. API
+menyimpan `rel="noopener noreferrer nofollow"` saat token itu ada, atau
+`rel="noopener noreferrer"` jika tidak, dengan `target="_blank"` pada keduanya.
+Perubahan token yang tersimpan mengikuti aturan perubahan konten di bawah.
+
 **Aturan tanggal perubahan konten, 3 Desember 2026:** `Article.updatedAt` hanya
 berubah ketika judul, ringkasan, metadata SEO, cover/alt, body, key points, atau
 FAQ tersimpan berubah. Kategori, tag, banner, jadwal saja, dan simpan konten sama

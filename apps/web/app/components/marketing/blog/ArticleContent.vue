@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
               Daftar isi
             </h2>
 
-            <ol class="mt-4 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+            <ul role="list" class="mt-4 space-y-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
               <li v-for="section in tableOfContents" :key="section.id">
                 <div class="flex items-start gap-2">
                   <button
@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
                     class="grid min-w-0 flex-1 grid-cols-[18px_1fr] gap-x-1.5 text-left text-[16px] font-medium leading-[1.4] text-text-secondary transition-colors hover:text-primary-500"
                     @click="scrollToSection(section.id)"
                   >
-                    <span>{{ section.number }}</span>
+                    <span aria-hidden="true">•</span>
                     <span>{{ section.title }}</span>
                   </button>
 
@@ -202,7 +202,7 @@ onBeforeUnmount(() => {
                   class="grid transition-[grid-template-rows,opacity] duration-200"
                   :class="isExpanded(section.id) ? 'mt-2 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
                 >
-                  <ol class="min-h-0 space-y-1 overflow-hidden pl-5">
+                  <ul role="list" class="min-h-0 space-y-1 overflow-hidden pl-5">
                     <li v-for="child in section.children" :key="child.id">
                       <button
                         type="button"
@@ -212,14 +212,14 @@ onBeforeUnmount(() => {
                           : 'text-text-tertiary hover:bg-bg-100 hover:text-text-secondary'"
                         @click="scrollToSection(child.id)"
                       >
-                        <span>{{ child.number }}</span>
+                        <span aria-hidden="true">◦</span>
                         <span>{{ child.title }}</span>
                       </button>
                     </li>
-                  </ol>
+                  </ul>
                 </div>
               </li>
-            </ol>
+            </ul>
           </nav>
 
           <div class="mt-4 lg:shrink-0">
@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
             </ul>
           </section>
 
-          <div class="article-body mt-6" v-html="props.bodyHtml" />
+          <div class="article-body article-prose mt-6" v-html="props.bodyHtml" />
 
           <MarketingIllustratedCtaBanner
             v-bind="articleBanner"
@@ -400,17 +400,11 @@ onBeforeUnmount(() => {
 .article-body :deep(h2) {
   margin-top: 28px;
   scroll-margin-top: 112px;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.4;
 }
 
 .article-body :deep(h3) {
   margin-top: 24px;
   scroll-margin-top: 112px;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
 }
 
 .article-body :deep(h4) {
@@ -445,10 +439,4 @@ onBeforeUnmount(() => {
 .article-body :deep(th),
 .article-body :deep(td) { min-width: 110px; border: 1px solid #e2e5ea; padding: 8px 10px; text-align: left; vertical-align: top; }
 .article-body :deep(blockquote) { border-left: 3px solid #e2e5ea; padding-left: 16px; }
-
-@media (min-width: 1024px) {
-  .article-body :deep(h2) { font-size: 24px; }
-  .article-body :deep(h3) { font-size: 20px; }
-  .article-body :deep(p) { font-size: 17px; }
-}
 </style>

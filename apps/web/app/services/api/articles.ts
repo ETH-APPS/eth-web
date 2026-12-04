@@ -19,7 +19,8 @@ function isArticleFaq(value: unknown): value is ArticleFaq {
     typeof entry === 'object' && entry !== null && !Array.isArray(entry)
   const isText = (entry: unknown): entry is string => typeof entry === 'string' && entry.trim() !== ''
 
-  return isRecord(value) && isText(value.subtitle) && isText(value.description)
+  return isRecord(value) && isText(value.subtitle)
+    && (value.description === undefined || typeof value.description === 'string')
     && Array.isArray(value.items) && value.items.length > 0
     && value.items.every((item: unknown) => isRecord(item) && isText(item.question) && isText(item.answerHtml))
 }
