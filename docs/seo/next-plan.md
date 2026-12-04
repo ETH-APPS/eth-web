@@ -1,13 +1,22 @@
 # Rencana lanjutan SEO ETH Cargo
 
-Terakhir diperbarui: 18 November 2026 (Asia/Jakarta).
+Terakhir diperbarui: 4 Desember 2026 (Asia/Jakarta).
 Status: **Tahap 1.1 selesai; implementasi Tahap 1.2, audit SSR Tahap 1.4, dan
 verifikasi hydration/navigasi SPA sampel selesai di workspace lokal**. Tahap 1.3
-ditunda sampai integrasi API blog. Persiapan repository Tahap 2 serta implementasi
+awalnya ditunda sampai integrasi API blog; artikel sekarang sudah memakai API
+publik CMS. Audit ulang lengkap direct request/navigasi tetap tercantum pada
+Tahap 1.3. Persiapan repository Tahap 2 serta implementasi
 lokal Tahap 3 sudah selesai. Konfigurasi VM dan schema/canonical homepage pada
-Quick Tunnel sudah diverifikasi; domain final, pemeriksaan publik yang lebih luas,
-dan Search Console belum dilakukan. Dokumen ini tidak merupakan izin melakukan
+Quick Tunnel memiliki bukti audit November; domain tujuan, pemeriksaan publik
+yang lebih luas, dan Search Console perlu diverifikasi ulang untuk sitemap baru.
+Dokumen ini tidak merupakan izin melakukan
 commit atau push.
+
+**Pembaruan sitemap 3 Desember 2026:** commit `372c5ef` sudah di-push ke `dev`.
+Indeks sitemap, 19 halaman umum, dan sitemap artikel per 100 URL sudah diuji
+lokal. Promosi melalui PR, verifikasi deployment publik, dan pengiriman indeks
+ke Search Console belum dibuktikan oleh pengujian ini. Status area selain
+sitemap mempertahankan bukti bertanggal November kecuali disebutkan berbeda.
 
 Implementasi metadata sheet `Structure` (title, description, dan keyword yang
 tersedia) telah selesai dan diverifikasi pada HTML awal localhost untuk 23
@@ -32,8 +41,10 @@ Temuan yang mendasari rencana:
   tersebut sudah ditangani pada Tahap 1.1 dan `noindex, follow` tetap dipertahankan.
 - Audit awal menemukan `lang="id"` baru dipasang khusus homepage; Tahap 1.2 sudah
   memindahkannya ke konfigurasi head global Nuxt.
-- Detail blog membentuk judul dari slug yang tidak dikenal, sehingga URL yang
-  tidak mewakili artikel dapat tetap dirender sebagai artikel.
+- Audit awal menemukan detail blog membentuk judul dari slug yang tidak dikenal.
+  Implementasi `/artikel/[slug]` sekarang membaca API publik dan meneruskan
+  kondisi artikel tidak ditemukan sebagai HTTP 404; audit navigasi dan seluruh
+  tautan tetap perlu diperbarui setelah migrasi CMS.
 - Audit awal menemukan spec deployment belum meneruskan
   `NUXT_PUBLIC_SITE_URL`; persiapan repository Tahap 2 sekarang sudah
   meneruskannya. Pada 10 November, konfigurasi tersebut dipasang di VM dan
@@ -70,21 +81,18 @@ Cloudflare yang aktif. Schema glossary tetap dilewati sesuai permintaan pengguna
 
 ### 3. Validasi artikel dan HTTP 404
 
-Ditunda sampai integrasi API blog agar validasi memakai sumber data artikel yang
-sebenarnya, bukan membuat daftar slug statis sementara. Jika versi placeholder
-akan dibuka untuk indexing sebelum API siap, keputusan ini perlu ditinjau ulang.
+Prasyarat API sudah tersedia. Pemeriksaan source pada 4 Desember 2026 menemukan
+detail publik di `/artikel/[slug]` memakai data CMS; temuan ini tidak menggantikan
+audit browser/deployment yang lengkap. Respons API 404 ditangani sebelum
+metadata dan `BlogPosting`; kegagalan upstream lainnya menjadi 502. Judul
+berasal dari CMS, bukan fallback dari sembarang slug.
 
-- [ ] Buat sumber validasi slug bersama dari daftar slug artikel yang dikenal
-  serta ID aktual pada daftar artikel existing. Periksa seluruh tautan featured,
-  popular, kategori, daftar, dan related articles agar tautan valid tetap bekerja.
-- [ ] Jangan membuat whitelist terpisah yang dapat menyimpang dari sumber artikel.
-  Pertahankan judul, tanggal placeholder, gambar, dan isi artikel valid.
-- [ ] Validasi route `/blog/[slug]` sebelum memasang schema. Artikel yang tidak ada
-  menghasilkan HTTP 404 melalui mekanisme Nuxt, bukan halaman artikel HTTP 200.
-- [ ] Hapus fallback pembentukan judul untuk sembarang slug. Jangan menerima
-  angka artikel di luar daftar yang tersedia atau alias seperti `article-01`
-  apabila ID tersebut tidak terdaftar.
-- [ ] Pastikan halaman error tidak mengandung `BlogPosting` artikel sebelumnya.
+- [ ] Uji daftar/detail dengan data CMS aktual untuk memastikan validasi slug
+  mengikuti API publik, tanpa whitelist artikel sementara yang terpisah.
+- [ ] Audit seluruh tautan featured, popular, kategori, daftar, dan related
+  articles pada data CMS aktual.
+- [ ] Uji slug tidak dikenal, draft, dan artikel terjadwal melalui direct request
+  serta navigasi aplikasi. Pastikan HTTP 404 tanpa `BlogPosting` yang tertinggal.
   Tidak perlu membuat desain error baru dalam scope ini.
 
 ### 4. Metadata saat navigasi
@@ -136,23 +144,35 @@ sebelum mengganti konfigurasi. Jangan menganggap URL Quick Tunnel tetap berlaku.
 
 **Prasyarat operasional:** domain final dan daftar konten yang siap diindeks harus
 dikonfirmasi sebelum aktivasi publik/Search Console. Implementasi lokal memakai
-runtime site URL dan sitemap konservatif agar tidak mempublikasikan detail blog
-atau glossary placeholder.
+runtime site URL, allowlist halaman umum, dan API artikel terbit. Search/filter,
+glossary placeholder, error, draft, dan artikel terjadwal tidak diiklankan.
 
 - [x] Tambahkan canonical absolut dengan domain yang konsisten dengan schema.
   Buang fragment dan parameter pelacakan. Tentukan kebijakan untuk parameter
   pengubah konten sebelum implementasi; jangan membuang semua query tanpa audit.
-- [x] Buat `/sitemap.xml` berisi URL canonical yang valid, HTTP 200, dan siap
-  diindeks. Kecualikan pencarian/tag `noindex`, halaman error, serta placeholder
-  yang belum disetujui untuk publikasi. Jangan mengarang `lastmod`.
+- [x] Ubah `/sitemap.xml` menjadi indeks yang menunjuk `/sitemap-page.xml` dan
+  `/sitemap-artikel.xml?page=n`; jumlah sitemap artikel mengikuti pagination API.
+- [x] Isi sitemap halaman dengan 19 URL dari allowlist bersama, termasuk `/artikel`.
+  Pisahkan ketergantungannya dari API agar tetap tersedia saat API artikel gagal.
+- [x] Isi sitemap artikel dari API publik, maksimal 100 URL per halaman, dengan
+  `lastmod` dari `updatedAt` CMS. Jangan mengarang tanggal halaman umum.
+- [x] Kembalikan 400 untuk parameter halaman sitemap yang tidak valid, 404 untuk
+  halaman yang kosong/di luar rentang, dan error saat API gagal. Tanpa artikel
+  terbit, indeks hanya menunjuk sitemap halaman.
 - [x] Tambahkan URL sitemap pada `robots.txt`. Jangan memblokir crawling halaman
   yang perlu dibaca crawler untuk menemukan instruksi `noindex`.
 - [x] Perlakukan Quick Tunnel sebagai lingkungan validasi sementara, bukan target
   indexing atau Search Console. `robots.txt` tetap mengizinkan crawling agar
-  instruksi `noindex` dapat dibaca. Sitemap ada pada image yang di-deploy,
-  tetapi respons publiknya belum diverifikasi setelah deploy. Respons Quick
-  Tunnel juga mengirim `X-Robots-Tag: none`; periksa kebijakan header pada domain
-  final sebelum indexing.
+  instruksi `noindex` dapat dibaca. Bukti image dan header Quick Tunnel berasal
+  dari November; sitemap baru pada commit `372c5ef` belum diverifikasi di publik.
+  Respons Quick Tunnel saat audit mengirim `X-Robots-Tag: none`; periksa kebijakan
+  header pada domain tujuan sebelum indexing.
+- [ ] Promosikan perubahan melalui PR `dev` → `staging` → `main`, dengan review
+  dan merge oleh pengguna. Catat SHA image runtime; SHA tidak boleh disimpulkan
+  hanya dari kesamaan source tree antarbranch.
+- [ ] Pada domain tujuan, periksa indeks, sitemap halaman, seluruh halaman sitemap
+  artikel, serta `robots.txt`: XML valid, origin konsisten, target HTTP 200,
+  dan pembaruan publish/edit CMS terlihat pada URL serta `lastmod`.
 - [ ] Konfirmasi apakah lingkungan domain final merupakan staging atau target
   indexing sebelum mengubah kebijakan indexing. `robots.txt` mengatur crawling;
   pencegahan indexing menggunakan `noindex` atau pembatasan akses yang sesuai.
@@ -162,7 +182,13 @@ atau glossary placeholder.
   dan `/blog/tags` serta kebijakan placeholder sebelum domain final aktif;
   jangan menganggap `noindex` sebagai pengganti autentikasi.
 - [ ] Setelah domain final aktif, verifikasi kepemilikan di Search Console dan
-  kirim sitemap melalui akun yang diotorisasi.
+  kirim `/sitemap.xml` melalui akun yang diotorisasi. Sitemap turunan ditemukan
+  melalui indeks; tidak perlu mendaftarkan tiap `?page=n` secara manual.
+
+`priority` dan `changefreq` adalah petunjuk opsional protokol, bukan penentu
+peringkat atau jadwal crawl. Google mengabaikan keduanya. `0.9` merupakan versi
+namespace XML. Rujukan: [protokol Sitemap](https://www.sitemaps.org/protocol.html)
+dan [panduan sitemap Google](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap).
 
 Canonical merupakan sinyal pilihan URL utama, bukan jaminan pilihan Google.
 [Panduan canonical Google](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).
@@ -177,6 +203,9 @@ sampai konten published dan validasi slug artikel siap. Verifikasi status HTTP,
 HTML respons mentah, serta domain final masih diperlukan sebelum menyatakan
 kesiapan indexing publik.
 
+Catatan 16 November di atas adalah riwayat sebelum integrasi CMS; artikel terbit
+kini masuk sitemap terpisah. Lihat [bukti terbaru](audit-history.md#pembaruan-sitemap-3-desember-2026).
+
 **Keputusan 18 November 2026:** sesuai arahan pemilik proyek, canonical semua
 halaman pagination `/blog?page=n` diubah agar menunjuk ke `/blog`. URL dan tautan
 antarhalaman tetap tersedia. Ini menyimpang dari rekomendasi Google untuk
@@ -188,6 +217,11 @@ diverifikasi pada HTML publik setelah deployment.
 
 - [x] Jalankan `pnpm --filter ./apps/web build`, pemeriksaan tipe yang tersedia
   sesuai repository, dan `git diff --check`.
+- [x] Verifikasi sitemap 3 Desember: `pnpm --filter web typecheck`,
+  `pnpm --filter web build`, dan `pnpm --filter web test:sitemaps` lulus;
+  XML indeks/halaman/artikel lolos schema XSD resmi melalui `xmllint`.
+  Fixture mencakup pagination 105/201/0 artikel, invalid query, 404, kegagalan API,
+  dan production tanpa site URL. Bukti ini bersifat lokal.
 - [x] Ulangi pemeriksaan 25 URL di [arsip audit](audit-history.md): HTTP 200 untuk URL valid,
   konten utama dalam HTML awal, satu H1, `lang="id"`, dan schema sesuai halaman.
 - [ ] Uji slug valid serta `artikel-tidak-ada`, `article-0`, `article-01`, dan
@@ -216,9 +250,11 @@ diverifikasi pada HTML publik setelah deployment.
 
 Urutan: **Tahap 1 → konfigurasi dan verifikasi deployment → canonical dan sitemap
 setelah domain serta konten siap**. Bagian 1.1, implementasi 1.2, dan audit SSR
-1.4 telah dijalankan. Tahap 1.3 ditunda sampai API blog; hydration dan navigasi
+1.4 telah dijalankan. API CMS untuk artikel dan sitemap sudah terhubung;
+audit ulang menyeluruh Tahap 1.3 masih diperlukan. Hydration dan navigasi
 SPA sampel untuk 1.2/1.4 sudah diverifikasi dengan Chrome headless. Persiapan
 repository Tahap 2 sudah selesai;
 pemasangan VM dan verifikasi schema/canonical homepage Quick Tunnel sudah
-dilakukan. Implementasi lokal Tahap 3 sudah selesai; pemeriksaan halaman dan
-endpoint publik lain, aktivasi domain final, dan Search Console tetap menunggu.
+dicatat pada audit November. Pemisahan sitemap Tahap 3 sudah di-push ke `dev`;
+pemeriksaan halaman, endpoint publik lain, origin domain tujuan, dan Search
+Console tetap memerlukan verifikasi terpisah.

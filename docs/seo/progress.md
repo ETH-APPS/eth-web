@@ -1,6 +1,6 @@
 # Progres SEO ETH Cargo
 
-Terakhir diperbarui: 18 November 2026 (Asia/Jakarta).
+Terakhir diperbarui: 4 Desember 2026 (Asia/Jakarta).
 
 Dokumen ini adalah ringkasan untuk membaca progres dan melaporkannya ke tim SEO.
 Angka, daftar URL, hasil validator, dan riwayat pemeriksaan ada di
@@ -8,11 +8,16 @@ Angka, daftar URL, hasil validator, dan riwayat pemeriksaan ada di
 
 ## Ringkasan cepat
 
-**Fondasi SEO sudah diuji secara lokal. Schema dan canonical homepage kini juga
-terlihat pada HTML publik Quick Tunnel.** Pada 10 November, konfigurasi
+**Sitemap halaman dan artikel sudah dipisah, diuji secara lokal, dan di-push ke
+`dev` pada commit `372c5ef` tanggal 3 Desember 2026.** `/sitemap.xml` sekarang
+merupakan indeks yang menunjuk `/sitemap-page.xml` dan sitemap artikel per
+100 artikel terbit. Deployment publik untuk perubahan ini belum diverifikasi.
+
+**Catatan deployment 10 November 2026:** schema dan canonical homepage sudah
+terlihat pada HTML publik Quick Tunnel. Saat itu konfigurasi
 `NUXT_PUBLIC_SITE_URL` dipasang di VM dan container web diganti tanpa mengganti
-image, gateway, atau tunnel. Ini masih alamat sementara: domain final dan Google
-Search Console belum diverifikasi. Riwayat sebelum dan sesudah perbaikan ada di
+image, gateway, atau tunnel. Alamat tersebut bersifat sementara; audit itu belum
+memverifikasi domain final dan Google Search Console. Riwayat perbaikan ada di
 [audit domain](audit-history.md#8-domain-deployment-dan-search-console).
 
 | Area | Status sekarang | Bukti singkat | Langkah berikutnya |
@@ -24,7 +29,7 @@ Search Console belum diverifikasi. Riwayat sebelum dan sesudah perbaikan ada di
 | Meta keywords | Terpasang lokal sesuai permintaan | 22 route dengan nilai kolom `Keyword` di sheet `Structure`; Blog (`-`) tanpa tag, Aplikasi belum punya route; 23 route yang ada cocok dengan sheet pada HTML awal localhost | Verifikasi ulang setelah deploy; tag ini tidak memengaruhi indeks/peringkat Google |
 | Open Graph | Judul/deskripsi/tipe terpasang; gambar belum | 23/23 route sheet memiliki `og:title`, `og:description`, dan `og:type` di HTML awal localhost; belum ada `og:image`/`og:url` | Siapkan gambar dan uji preview link |
 | Canonical | Homepage terlihat di Quick Tunnel; kebijakan pagination blog diperbarui lokal | Canonical semua halaman pagination `/blog?page=n` menunjuk ke `/blog`; search/tag dikecualikan | Deploy kebijakan baru, periksa HTML publik, dan periksa slug artikel tidak valid |
-| Sitemap | Selesai secara lokal, daftar konservatif | 16 URL statis; blog/glossary placeholder dan search/tag tidak masuk | Tinjau kelayakan 16 URL; tambah konten published setelah API |
+| Sitemap | Implementasi dan pengujian selesai; sudah di-push ke `dev` | Indeks sitemap, 19 halaman umum, artikel terbit dari API per 100 URL; XML lolos schema resmi | Promosikan melalui PR, verifikasi endpoint publik dan origin, lalu kirim indeks ke Search Console |
 | Robots dan noindex | Kebijakan perlu diselaraskan dengan tim SEO | Search/tag saat ini memakai `noindex, follow`; belum ada route setelah login di web | Tinjau search/tag, placeholder, dan halaman privat sebelum domain final |
 | Konten dan internal link | Ada, belum final | Link tersebar di navigasi dan konten; sebagian tujuan/konten masih placeholder | Audit broken link dan konten final |
 | Gambar dan performa | Baru diaudit | Semua 76 `<img>` punya `alt`; aset gambar sekitar 80,7 MiB | Optimasi gambar dan ukur Core Web Vitals |
@@ -32,7 +37,9 @@ Search Console belum diverifikasi. Riwayat sebelum dan sesudah perbaikan ada di
 
 Angka fondasi berasal dari audit 9–10 November 2026; baris metadata
 (title, description, keywords, dan Open Graph) diperbarui dengan pemeriksaan
-localhost 18 November 2026. Hasil validator schema dibagikan pengguna. Lihat
+localhost 18 November 2026. Baris sitemap memakai hasil pengujian 3 Desember
+2026; pembaruan ini tidak mengaudit ulang area SEO lainnya. Hasil validator schema
+dibagikan pengguna. Lihat
 [metode dan daftar sampel](audit-history.md) sebelum memakai angka untuk klaim
 yang lebih luas.
 
@@ -72,8 +79,9 @@ halaman terakhir menampilkan halaman 404 tanpa canonical di browser. Ini telah
 diperiksa di browser lokal, termasuk navigasi maju/mundur dan viewport 320–1440px
 tanpa overflow horizontal. Build production berhasil. Status HTTP dan HTML respons
 mentah belum dapat diperiksa dalam lingkungan kerja ini, sehingga verifikasi SSR
-langsung dan domain final masih perlu dilakukan. Blog tetap di luar sitemap
-karena artikel saat ini masih berupa placeholder.
+langsung dan domain final masih perlu dilakukan. Pada snapshot 16 November,
+blog masih di luar sitemap karena kontennya berupa placeholder; kebijakan
+sitemap itu sudah digantikan oleh integrasi API artikel di bawah.
 
 **Keputusan 18 November:** atas arahan pemilik proyek, canonical halaman
 pagination `/blog?page=n` kini menunjuk ke `/blog`. URL dan tautan pagination
@@ -82,19 +90,37 @@ berbeda dari rekomendasi Google untuk memberi tiap halaman pagination canonical
 sendiri; dampaknya pada pemilihan canonical oleh Google perlu diperiksa setelah
 konten dan domain final siap. Perubahan ini baru dilakukan di workspace lokal.
 
-**Sitemap** adalah daftar URL penting yang kita sarankan untuk ditemukan mesin
-pencari. Jumlahnya saat ini 16 karena dari 23 jenis route marketing, tujuh
-jenis route dikecualikan: blog root/detail, search/tag blog, dan glossary
-root/huruf/detail. Blog masih berisi data placeholder, sedangkan semua route
-glossary sementara merespons 404; search/tag memakai `noindex`. Route dinamis
-dapat mewakili banyak URL, jadi 23 file route bukan berarti hanya ada 23 URL.
+**Sitemap (implementasi 3 Desember 2026)** membantu mesin pencari menemukan URL
+canonical yang ingin diindeks. Strukturnya sekarang:
+
+- `/sitemap.xml`: `sitemapindex` berisi lokasi sitemap halaman dan seluruh
+  halaman sitemap artikel. `robots.txt` tetap menunjuk indeks ini.
+- `/sitemap-page.xml`: 19 halaman umum dari allowlist bersama, termasuk
+  `/artikel` sebagai halaman daftar. Tidak bergantung pada API artikel.
+- `/sitemap-artikel.xml?page=n`: maksimal 100 detail `/artikel/[slug]` per
+  sitemap. Jumlah halaman mengikuti API publik; draft dan artikel terjadwal
+  belum dimasukkan. Tanpa artikel terbit, indeks hanya memuat sitemap halaman.
+
+Artikel memakai `lastmod` dari `updatedAt` CMS; halaman umum belum memakai
+`lastmod` karena tanggal perubahan kontennya belum tersedia. `priority` dan
+`changefreq` disertakan sebagai petunjuk standar, tetapi
+[Google mengabaikan kedua nilai tersebut](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap).
+Angka `0.9` pada namespace adalah versi standar Sitemap XML, bukan skor halaman.
+`priority` menunjukkan kepentingan relatif, sedangkan `changefreq` memperkirakan
+frekuensi perubahan; jarang berubah tidak otomatis berarti prioritas rendah.
 Tidak masuk sitemap juga tidak otomatis mencegah suatu halaman terindeks.
+
+Pengujian lokal mencakup build, typecheck, schema XML resmi, 19 URL halaman
+HTTP 200, artikel terbit yang ada, serta fixture pagination 105/201/0 artikel,
+parameter tidak valid, halaman di luar rentang, dan kegagalan API. Bukti dan
+batasan ada di [audit sitemap terbaru](audit-history.md#pembaruan-sitemap-3-desember-2026).
 
 **Robots.txt** mengatur pintu yang boleh dimasuki crawler. **Noindex** meminta
 agar halaman yang sudah dibaca tidak ditampilkan dalam indeks. Search/tag
 tetap boleh dirayapi supaya crawler dapat membaca instruksi `noindex` di
-dalamnya. Blog placeholder belum diberi `noindex`; kebijakannya harus
-diputuskan sebelum domain final diluncurkan. Glossary dinonaktifkan dengan
+dalamnya. Catatan blog placeholder berasal dari audit November; detail artikel
+yang kini masuk sitemap bersumber dari API publik. Kebijakan indexing halaman
+lain tetap perlu diperiksa pada domain final. Glossary dinonaktifkan dengan
 404 dan tautan footer-nya dihapus sampai konten final siap.
 
 **Masukan tim SEO (10 November):** `noindex` diprioritaskan untuk halaman yang
@@ -112,16 +138,18 @@ dan performa masih perlu diperiksa bersama data final dan pengukuran browser.
 
 ## Yang perlu disiapkan sebelum laporan “sudah live”
 
-1. Tentukan domain HTTPS final, lalu ganti nilai `NUXT_PUBLIC_SITE_URL` yang saat
-   ini memakai Quick Tunnel dan jalankan ulang deploy web.
-2. Pada domain final, cek HTML publik, canonical, schema, `/sitemap.xml`, dan
-   `/robots.txt` memakai domain yang sama. Schema dan canonical homepage di
-   Quick Tunnel sudah diperiksa; endpoint lain belum diperiksa setelah deploy.
-3. Tentukan nasib halaman placeholder, terutama blog dan halaman statis yang
-   belum memiliki konten final. Aktifkan kembali glossary hanya setelah konten
-   final siap. Validasi slug artikel agar URL yang tidak ada merespons 404.
+1. Pastikan `NUXT_PUBLIC_SITE_URL` memakai domain HTTPS tujuan, bukan localhost
+   atau alamat Quick Tunnel audit lama. Periksa nilai runtime setelah deployment.
+2. Setelah perubahan sitemap dipromosikan melalui PR `dev` → `staging` → `main`,
+   periksa indeks, semua sitemap turunannya, `robots.txt`, canonical, dan schema
+   pada domain tujuan. Pastikan origin sama dan respons XML/HTTP sesuai.
+   Push ke `dev` belum membuktikan versi ini aktif pada deployment publik.
+3. Tinjau kelayakan editorial 19 halaman dan artikel terbit dari CMS. Aktifkan
+   kembali glossary hanya setelah konten final siap. Uji slug yang tidak ada
+   agar merespons 404 tanpa schema artikel pada domain tujuan.
 4. Verifikasi Domain property di Google Search Console melalui DNS Cloudflare,
-   kemudian kirim sitemap. Langkah ini tidak memerlukan kode Nuxt khusus.
+   kemudian kirim `/sitemap.xml`; sitemap turunan akan ditemukan dari indeks.
+   Langkah ini tidak memerlukan kode Nuxt khusus.
 5. Uji preview berbagi, performa gambar, Core Web Vitals, dan browser/perangkat
    yang belum tercakup audit lokal.
 
