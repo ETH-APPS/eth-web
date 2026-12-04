@@ -151,8 +151,8 @@ onBeforeUnmount(() => {
           class="w-full shrink-0 snap-center rounded-2xl border border-border-200 px-5 pb-6 pt-5 shadow-md md:w-auto md:shrink lg:px-4 lg:pb-8 lg:pt-4"
         >
           <div class="flex items-center gap-3">
-            <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-500 lg:size-9">
-              <img :src="benefit.icon" alt="" width="24" height="24" class="size-6 object-contain lg:size-5">
+            <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-500">
+              <img :src="benefit.icon" alt="" width="28" height="28" class="size-7 object-contain">
             </span>
 
             <h3 class="text-[20px] font-medium leading-tight text-text-secondary lg:text-[17px]">
