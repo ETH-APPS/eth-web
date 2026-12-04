@@ -24,6 +24,16 @@ mempertahankan nilai sebelumnya; kirim `null` untuk menghapusnya. FAQ mentah yan
 belum lengkap hanya tersedia pada detail draft terautentikasi, dan publish tetap
 melakukan validasi ketat. Belum ada perubahan CMS, web, atau deployment FAQ.
 
+## Tanggal perubahan konten
+
+**Aturan tanggal perubahan konten, 3 Desember 2026:** `Article.updatedAt` hanya
+berubah ketika judul, ringkasan, metadata SEO, cover/alt, body, key points, atau
+FAQ tersimpan berubah. Kategori, tag, banner, jadwal saja, dan simpan konten sama
+mempertahankan tanggal lama. PUT dan publish revisi memakai aturan bersama;
+`revision` tetap naik untuk pemeriksaan konflik, sedangkan draft mempunyai
+tanggal simpan sendiri. Detail kontrak ada di
+[README API](../../apps/api/README.md#manajemen-artikel-dan-draft).
+
 ## Jadwal terbit artikel baru
 
 `POST /cms/articles` dan publish draft artikel baru dapat menerima `scheduledAt`

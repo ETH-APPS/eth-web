@@ -238,6 +238,186 @@ describe('Article management regressions', () => {
     return response.body.data as { id: string; version: number };
   }
 
+  it('preserves the content modification timestamp for taxonomy, banner and unchanged content while advancing revision', async () => {
+    const http = request(app.getHttpServer());
+    const created = await http
+      .post('/cms/articles')
+      .set(auth)
+      .send({ ...input, faq })
+      .expect(201);
+    const id = created.body.data.id as string;
+    const baseline = new Date('2020-01-01T00:00:00.000Z');
+    const before = await db.article.update({
+      where: { id },
+      data: { updatedAt: baseline },
+    });
+    const draft = await http
+      .post(`/cms/articles/${id}/draft`)
+      .set(auth)
+      .expect(200);
+    const category = await http
+      .post('/cms/categories')
+      .set(auth)
+      .send({ name: `Updated category ${randomUUID()}` })
+      .expect(201);
+    categoryIds.push(category.body.data.id);
+    const banner = await http
+      .post('/cms/banners')
+      .set(auth)
+      .field('title', 'Replacement banner')
+      .field('description', 'Replacement description')
+      .attach('image', image, {
+        filename: 'banner.png',
+        contentType: 'image/png',
+      })
+      .expect(201);
+    const changes = [
+      { title: `  ${input.title}  ` },
+      { categoryId: category.body.data.id },
+      { categoryId: category.body.data.id, tagIds: [] },
+      {
+        categoryId: category.body.data.id,
+        tagIds: [],
+        bannerId: banner.body.data.id,
+      },
+    ];
+    for (const change of changes) {
+      await http
+        .put(`/cms/articles/${id}`)
+        .set(auth)
+        .send({ ...input, ...change, faq })
+        .expect(200);
+      const detail = await http.get(`/articles/${input.slug}`).expect(200);
+      expect(detail.body.data.updatedAt).toBe(baseline.toISOString());
+      expect(detail.body.data.publishedAt).toBe(
+        before.publishedAt.toISOString(),
+      );
+    }
+    const after = await db.article.findUniqueOrThrow({ where: { id } });
+    expect(after.revision).toBe(before.revision + changes.length);
+    expect(after.categoryId).toBe(category.body.data.id);
+    expect(after.bannerId).toBe(banner.body.data.id);
+    const list = await http.get('/cms/articles').set(auth).expect(200);
+    expect(list.body.data.items[0].updatedAt).toBe(baseline.toISOString());
+    const conflict = await http
+      .post(`/cms/article-drafts/${draft.body.data.id}/publish`)
+      .set(auth)
+      .send({ version: draft.body.data.version })
+      .expect(409);
+    expect(conflict.body.error.code).toBe('ARTICLE_REVISION_CONFLICT');
+  });
+
+  it('preserves the content modification timestamp when only the publication schedule changes', async () => {
+    const http = request(app.getHttpServer());
+    const created = await http
+      .post('/cms/articles')
+      .set(auth)
+      .send({ ...input, scheduledAt: '2099-01-01T00:00:00Z' })
+      .expect(201);
+    const id = created.body.data.id as string;
+    const baseline = new Date('2020-01-01T00:00:00.000Z');
+    await db.article.update({ where: { id }, data: { updatedAt: baseline } });
+    await http
+      .put(`/cms/articles/${id}`)
+      .set(auth)
+      .send({ ...input, scheduledAt: '2099-02-01T00:00:00Z' })
+      .expect(200);
+    const detail = await http.get(`/cms/articles/${id}`).set(auth).expect(200);
+    expect(detail.body.data.updatedAt).toBe(baseline.toISOString());
+    expect(detail.body.data.publishedAt).toBe('2099-02-01T00:00:00.000Z');
+  });
+
+  it.each([
+    'title',
+    'metaDescription',
+    'bodyHtml',
+    'coverMediaId',
+    'coverImageAlt',
+    'keyPoints',
+    'faq',
+    'seoTitle',
+    'seoDescription',
+    'seoKeywords',
+  ] as const)(
+    'advances the content modification timestamp when %s changes',
+    async (field) => {
+      const id = await createArticle();
+      const baseline = new Date('2020-01-01T00:00:00.000Z');
+      await db.article.update({ where: { id }, data: { updatedAt: baseline } });
+      const values: CreateArticleDto = {
+        ...input,
+        title: 'Updated title',
+        metaDescription: 'Updated description',
+        bodyHtml: '<p>Updated body.</p>',
+        coverImageAlt: 'Updated cover description',
+        keyPoints: ['Updated point'],
+        faq,
+        seoTitle: 'Updated SEO title',
+        seoDescription: 'Updated SEO description',
+        seoKeywords: ['updated keyword'],
+      };
+      if (field === 'coverMediaId') {
+        const cover = await request(app.getHttpServer())
+          .post('/cms/articles/assets')
+          .set(auth)
+          .field('kind', 'ARTICLE_COVER')
+          .attach('file', image, {
+            filename: 'cover.png',
+            contentType: 'image/png',
+          })
+          .expect(201);
+        values.coverMediaId = cover.body.data.id;
+      }
+      await request(app.getHttpServer())
+        .put(`/cms/articles/${id}`)
+        .set(auth)
+        .send({ ...input, [field]: values[field] })
+        .expect(200);
+      const detail = await request(app.getHttpServer())
+        .get(`/articles/${input.slug}`)
+        .expect(200);
+      expect(new Date(detail.body.data.updatedAt).getTime()).toBeGreaterThan(
+        baseline.getTime(),
+      );
+    },
+  );
+
+  it.each(['tags', 'body'] as const)(
+    'applies the content modification timestamp rule when publishing a %s revision',
+    async (change) => {
+      const id = await createArticle();
+      const baseline = new Date('2020-01-01T00:00:00.000Z');
+      await db.article.update({ where: { id }, data: { updatedAt: baseline } });
+      const http = request(app.getHttpServer());
+      const draft = await http
+        .post(`/cms/articles/${id}/draft`)
+        .set(auth)
+        .expect(200);
+      const saved = await http
+        .put(`/cms/article-drafts/${draft.body.data.id}`)
+        .set(auth)
+        .send({
+          ...input,
+          version: draft.body.data.version,
+          tagIds: [],
+          ...(change === 'body' ? { bodyHtml: '<p>Revised body.</p>' } : {}),
+        })
+        .expect(200);
+      const unchanged = await http.get(`/articles/${input.slug}`).expect(200);
+      expect(unchanged.body.data.updatedAt).toBe(baseline.toISOString());
+      await http
+        .post(`/cms/article-drafts/${draft.body.data.id}/publish`)
+        .set(auth)
+        .send({ version: saved.body.data.version })
+        .expect(200);
+      const after = await db.article.findUniqueOrThrow({ where: { id } });
+      if (change === 'body')
+        expect(after.updatedAt.getTime()).toBeGreaterThan(baseline.getTime());
+      else expect(after.updatedAt).toEqual(baseline);
+      expect(after.revision).toBe(2);
+    },
+  );
+
   it('persists an independent ordered FAQ per article, with nullable details and lightweight lists', async () => {
     const http = request(app.getHttpServer());
     const first = (
