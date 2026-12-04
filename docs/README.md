@@ -1,6 +1,6 @@
 # Peta dokumentasi ETH Cargo
 
-**Diperbarui 3 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
+**Diperbarui 4 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
 Status deployment paling baru diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
 menggambarkan kondisi VM sekarang.
@@ -20,6 +20,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | Mengubah CMS | [CMS README](../apps/cms/README.md), [fase CMS](cms/00-phases.md) |
 | Mengembangkan fondasi CRM / CI/CD | [CRM README](../apps/crm/README.md), [deployment CRM](../deploy/crm.md) |
 | Mengintegrasikan artikel web dengan API | [fase artikel](article-cms/00-phases.md), [rencana frontend artikel](article-cms/02-frontend-plan.md) |
+| Mengimplementasikan kurs estimasi RMB di API, CMS, dan web | [Keputusan kurs RMB](rmb-exchange-rate-plan.md), lalu [plan teknis per project](rmb-rate/00-implementation-plan.md) |
 
 ## Aturan dan aplikasi
 
@@ -28,7 +29,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [docs/README.md](README.md) | Indeks seluruh dokumen Markdown repository dan titik awal handoff. |
 | [AGENTS.md](../AGENTS.md) | Instruksi wajib agent untuk perubahan repository. |
 | [development.md](development.md) | Command dev dari root, port aplikasi, arti log, dan pemulihan dependency lokal. |
-| [CONTEXT.md](../CONTEXT.md) | Istilah dan model domain cargo shipment. |
+| [CONTEXT.md](../CONTEXT.md) | Istilah dan model domain cargo shipment serta kurs estimasi Transfer RMB. |
 | [backend-guidelines.md](backend-guidelines.md) | Konvensi NestJS, validasi, pengujian API, dan verifikasi. |
 | [frontend-architecture.md](frontend-architecture.md) | Struktur dan keputusan arsitektur frontend Nuxt. |
 | [responsive-guidelines.md](responsive-guidelines.md) | Breakpoint, desktop lock, dan matriks verifikasi UI. |
@@ -52,6 +53,18 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [cms/00-phases.md](cms/00-phases.md) | Fase UI, sesi, create, dan rilis dashboard CMS; beberapa catatan branch lama bersifat riwayat. |
 | [cms/01-frontend-plan.md](cms/01-frontend-plan.md) | Struktur halaman CMS, integrasi form, HTTP, dan sesi. |
 | [cms/02-deployment-plan.md](cms/02-deployment-plan.md) | Checklist serta catatan rinci bootstrap CMS/API/database. Baca status terbaru di bagian atas. |
+
+## Kurs estimasi RMB
+
+Keputusan fitur sudah disepakati; plan teknis berikut belum menjadi bukti implementasi.
+
+| File | Fungsi |
+| --- | --- |
+| [rmb-exchange-rate-plan.md](rmb-exchange-rate-plan.md) | Keputusan bisnis dan bacaan konteks wajib. |
+| [rmb-rate/00-implementation-plan.md](rmb-rate/00-implementation-plan.md) | Titik awal pengerjaan, urutan API → CMS → web, handoff, skenario terpadu, dan rilis. |
+| [rmb-rate/01-api-plan.md](rmb-rate/01-api-plan.md) | Model/migration, kontrak JSON, auth, provider, scheduler, budget/retry, dan pengujian API. |
+| [rmb-rate/02-cms-plan.md](rmb-rate/02-cms-plan.md) | BFF bersesi, form margin, query/mutation, preview, konflik versi, dan pemeriksaan CMS. |
+| [rmb-rate/03-web-plan.md](rmb-rate/03-web-plan.md) | SSR/BFF, context snapshot, kalkulasi decimal, perubahan komponen ketiga halaman, dan pemeriksaan web. |
 
 ## Deployment dan operasional
 

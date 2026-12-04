@@ -6,7 +6,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
   telemetry: false,
-  // Legacy marketing URLs with known replacements. Unmapped URLs still return 404.
+  // Legacy URLs with known replacements. Unmapped URLs still return 404.
   routeRules: {
     '/syarat-ketentuan': { redirect: { to: '/terms-and-conditions', statusCode: 301 } },
     '/tentang': { redirect: { to: '/about-us', statusCode: 301 } },
@@ -18,6 +18,15 @@ export default defineNuxtConfig({
     '/layanan/kargo-luar-negeri': { redirect: { to: '/china-cargo', statusCode: 301 } },
     '/member': { redirect: { to: '/cara-import-barang-dari-china', statusCode: 301 } },
     '/extension': { redirect: { to: '/cara-import-barang-dari-china', statusCode: 301 } },
+
+    // Short article aliases point to the canonical slugs published by the API.
+    '/artikel/cargo-manifest-adalah': { redirect: { to: '/artikel/mengenal-cargo-manifest-dalam-dunia-ekspor-impor', statusCode: 301 } },
+    '/artikel/arti-shipped-dalam-pengiriman': { redirect: { to: '/artikel/arti-shipped-dalam-pengiriman-ekspor-dan-impor', statusCode: 301 } },
+    '/artikel/airwaybill-adalah': { redirect: { to: '/artikel/apa-itu-airway-bill-berikut-pengertian-jenis-dan-fungsinya-dalam-logistik', statusCode: 301 } },
+    '/artikel/nama-bagian-bagian-kapal': { redirect: { to: '/artikel/daftar-lengkap-nama-bagian-bagian-kapal-dan-fungsinya', statusCode: 301 } },
+    '/artikel/stowage-plan-adalah': { redirect: { to: '/artikel/stowage-plan-pengertian-regulasi-dan-komponen-utama-di-dunia-logistik', statusCode: 301 } },
+    '/artikel/packing-list-adalah': { redirect: { to: '/artikel/packing-list-pengertian-fungsi-dan-contohnya-dalam-dunia-logistik', statusCode: 301 } },
+    '/artikel/apa-itu-waybill': { redirect: { to: '/artikel/apa-itu-waybill-berikut-pengertian-jenis-dan-fungsinya-dalam-logistik', statusCode: 301 } },
   },
   runtimeConfig: {
     apiBaseUrl: 'http://localhost:3001',
