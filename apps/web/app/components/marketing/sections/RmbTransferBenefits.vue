@@ -1,38 +1,39 @@
 <script setup lang="ts">
-import {
-  Cuboid,
-  Headset,
-  ShieldCheck,
-} from 'lucide-vue-next'
+import headsetIcon from '~/assets/icons/headset.png'
+import invoiceIcon from '~/assets/icons/invoice.png'
+import kursIcon from '~/assets/icons/kurs.png'
+import multiDeviceIcon from '~/assets/icons/multi-device.png'
+import shieldCheckIcon from '~/assets/icons/shield-check.png'
+import truckBoltIcon from '~/assets/icons/truck-bolt.png'
 
 const benefits = [
   {
-    icon: Cuboid,
+    icon: kursIcon,
     title: 'Kurs Kompetitif & Transparan',
     description: 'Dapatkan penawaran nilai tukar RMB terbaik yang diupdate secara real-time tanpa ada biaya tersembunyi.',
   },
   {
-    icon: Headset,
+    icon: truckBoltIcon,
     title: 'Proses Kilat',
     description: 'Dana diteruskan dan diterima oleh supplier di China pada hari yang sama untuk menjaga kecepatan produksi barang Anda.',
   },
   {
-    icon: ShieldCheck,
+    icon: invoiceIcon,
     title: 'Jaminan Bukti Transfer Resmi',
     description: 'Setiap transaksi dilengkapi dengan nota dan bukti transfer bank/aplikasi resmi sebagai dokumentasi pembukuan bisnis Anda.',
   },
   {
-    icon: Cuboid,
+    icon: multiDeviceIcon,
     title: 'Dukungan Multi-Metode Pembayaran',
     description: 'Mendukung transfer ke Alipay, WeChat Pay, Bank of China, hingga pembayaran pesanan platform 1688 & Taobao.',
   },
   {
-    icon: Headset,
+    icon: headsetIcon,
     title: 'Tim Support B2B Responsif',
     description: 'Didampingi oleh tim profesional kami yang siap membantu proses verifikasi dan kendala pembayaran Anda.',
   },
   {
-    icon: ShieldCheck,
+    icon: shieldCheckIcon,
     title: 'Aman dari Risiko Pembekuan Akun',
     description: 'Menggunakan jalur transaksi resmi yang legal sehingga akun e-commerce atau rekening supplier Anda tetap aman.',
   },
@@ -67,10 +68,9 @@ const benefits = [
         >
           <div class="flex min-h-[3.25rem] items-center gap-3">
             <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-500">
-              <component
-                :is="benefit.icon"
-                :size="28"
-                :stroke-width="2"
+              <span
+                class="size-7 bg-current [mask-size:contain] [mask-repeat:no-repeat] [mask-position:center]"
+                :style="{ maskImage: `url(${benefit.icon})` }"
                 aria-hidden="true"
               />
             </span>
