@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
+import { toast } from 'vue-sonner'
 import { Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import type { TaxonomyResource } from '~/services/api/articles'
 
@@ -36,7 +37,6 @@ const canManage = computed(() => true)
 const formOpen = ref(props.showFormInitially ?? false)
 const name = ref('')
 const errorMessage = ref('')
-const successMessage = ref('')
 
 // list actions (edit / delete)
 const editingId = ref<string | null>(null)
@@ -44,7 +44,6 @@ const editName = ref('')
 const editError = ref('')
 const deletingId = ref<string | null>(null)
 const deleteError = ref('')
-const listMessage = ref('')
 
 function getStatus(error: unknown) {
   return axios.isAxiosError(error) ? error.response?.status : undefined
@@ -67,7 +66,6 @@ async function closeForm() {
 async function submitForm() {
   if (isCreating.value) return
   errorMessage.value = ''
-  successMessage.value = ''
 
   const value = name.value.trim()
   if (!value) {
@@ -76,9 +74,8 @@ async function submitForm() {
   }
 
   try {
-    const created = await create(value)
+    await create(value)
     name.value = ''
-    successMessage.value = `“${created.name}” berhasil ditambahkan.`
   } catch (error) {
     const status = getStatus(error)
     if (status === 409)
@@ -92,7 +89,6 @@ async function submitForm() {
 
 async function startEdit(item: { id: string, name: string }) {
   cancelDelete()
-  listMessage.value = ''
   editingId.value = item.id
   editName.value = item.name
   editError.value = ''
@@ -117,9 +113,8 @@ async function submitEdit(id: string) {
   }
 
   try {
-    const updated = await update(id, value)
+    await update(id, value)
     cancelEdit()
-    listMessage.value = `“${updated.name}” berhasil diperbarui.`
   } catch (error) {
     const status = getStatus(error)
     if (status === 409)
@@ -128,7 +123,7 @@ async function submitEdit(id: string) {
       editError.value = `Masukkan nama ${props.label} yang dapat digunakan sebagai slug.`
     else if (status === 404) {
       cancelEdit()
-      listMessage.value = `${props.label} tidak ditemukan. Daftar diperbarui.`
+      toast.info(`${props.label} tidak ditemukan. Daftar diperbarui.`)
       await reload()
     }
     else
@@ -138,7 +133,6 @@ async function submitEdit(id: string) {
 
 function askDelete(id: string) {
   cancelEdit()
-  listMessage.value = ''
   deletingId.value = id
   deleteError.value = ''
 }
@@ -155,14 +149,13 @@ async function confirmDelete(item: { id: string, name: string }) {
   try {
     await remove(item.id)
     cancelDelete()
-    listMessage.value = `“${item.name}” berhasil dihapus.`
   } catch (error) {
     const status = getStatus(error)
     if (status === 409)
       deleteError.value = `${props.label} ini masih dipakai oleh artikel. Pindahkan artikelnya ke ${props.label} lain terlebih dahulu.`
     else if (status === 404) {
       cancelDelete()
-      listMessage.value = `${props.label} sudah tidak ada. Daftar diperbarui.`
+      toast.info(`${props.label} sudah tidak ada. Daftar diperbarui.`)
       await reload()
     }
     else
@@ -202,13 +195,12 @@ async function confirmDelete(item: { id: string, name: string }) {
               :aria-invalid="Boolean(errorMessage)"
               :aria-describedby="errorMessage ? `${panelId}-hint ${panelId}-error` : `${panelId}-hint`"
               class="mt-1.5 block min-h-11 w-full scroll-mt-28 rounded-lg border border-border-200 px-3 py-2.5 text-[13px] text-text-secondary outline-none placeholder:text-text-tertiary focus:border-primary-500 disabled:opacity-60"
-              @input="errorMessage = ''; successMessage = ''"
+              @input="errorMessage = ''"
               @keydown.esc="closeForm"
             >
             <p :id="`${panelId}-hint`" class="mt-1.5 text-[11px] text-text-tertiary">Slug dibuat otomatis dari nama.</p>
           </div>
           <p v-if="errorMessage" :id="`${panelId}-error`" role="alert" class="text-[12px] text-primary-700">{{ errorMessage }}</p>
-          <p v-if="successMessage" role="status" class="wrap-anywhere text-[12px] text-green-800">{{ successMessage }}</p>
           <div class="flex gap-2">
             <button type="button" :disabled="isCreating" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-semibold text-text-secondary hover:text-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:opacity-60" @click="closeForm">Batal</button>
             <button type="submit" :disabled="isCreating" class="min-h-11 flex-1 rounded-lg bg-primary-500 px-4 text-[12px] font-semibold text-white transition-colors hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:cursor-wait disabled:opacity-60">
@@ -217,9 +209,6 @@ async function confirmDelete(item: { id: string, name: string }) {
           </div>
         </form>
       </div>
-
-      <!-- Pesan hasil edit/hapus -->
-      <p v-if="listMessage" role="status" class="wrap-anywhere border-b border-border-200 px-4 py-3 text-[12px] text-green-800 sm:px-6">{{ listMessage }}</p>
 
       <!-- Daftar -->
       <p v-if="isLoading" role="status" class="px-4 py-8 text-center text-[13px] text-text-tertiary">Memuat {{ label }}...</p>

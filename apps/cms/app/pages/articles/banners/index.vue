@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
+import { toast } from 'vue-sonner'
 import { Pencil, Plus, Search, Trash2 } from 'lucide-vue-next'
 import type { ArticleBanner } from '#shared/types/article'
 
@@ -11,7 +12,6 @@ const search = ref('')
 const deleteDialog = useTemplateRef<HTMLDialogElement>('deleteDialog')
 const deleteTarget = shallowRef<ArticleBanner>()
 const deleteError = ref('')
-const listMessage = ref('')
 
 const searchTerm = computed(() => search.value.trim().toLocaleLowerCase('id'))
 const visibleBanners = computed(() => (
@@ -19,7 +19,6 @@ const visibleBanners = computed(() => (
 ))
 
 function askDelete(banner: ArticleBanner) {
-  listMessage.value = ''
   deleteError.value = ''
   deleteTarget.value = banner
   deleteDialog.value?.showModal()
@@ -39,14 +38,13 @@ async function confirmDelete() {
   try {
     await deleteBanner(target.id)
     closeDeleteDialog()
-    listMessage.value = `Banner “${target.title}” berhasil dihapus.`
   } catch (error) {
     const status = axios.isAxiosError(error) ? error.response?.status : undefined
     if (status === 409)
       deleteError.value = 'Banner ini masih dipakai oleh artikel. Ganti banner pada artikel tersebut terlebih dahulu.'
     else if (status === 404) {
       closeDeleteDialog()
-      listMessage.value = 'Banner sudah tidak ada. Daftar diperbarui.'
+      toast.info('Banner sudah tidak ada. Daftar diperbarui.')
       await reloadBanners()
     }
     else
@@ -68,7 +66,6 @@ async function confirmDelete() {
       </NuxtLink>
     </header>
 
-    <p v-if="listMessage" role="status" class="rounded-lg border border-border-200 bg-bg-100 px-4 py-3 text-[12px] text-green-800">{{ listMessage }}</p>
 
     <section class="min-w-0 overflow-hidden rounded-xl border border-border-200 bg-bg-0" aria-labelledby="banner-list-title">
       <div class="flex flex-wrap items-center justify-between gap-4 border-b border-border-200 px-4 py-4 sm:px-6">

@@ -4,6 +4,12 @@ Status: **diimplementasikan, diverifikasi lokal dengan backend fake, dan sudah
 direview; siap menjadi dasar tahap web**. Kontrak [01-api-plan](01-api-plan.md#4-kontrak-http-yang-harus-dipakai-semua-project)
 tidak diubah. Web dan deployment belum dikerjakan.
 
+**Pembaruan UI 4 Desember 2026:** permintaan toast global CMS menggantikan
+keputusan lama tanpa notifikasi sukses di bawah. Save margin sekarang memberi
+toast setelah respons PATCH sukses; input dan detail error tetap dipertahankan.
+Penempatan di tengah atas dengan latar putih dan border primary mengikuti
+[notifikasi CMS](../../apps/cms/README.md#notifikasi-cms).
+
 ## 1. Bacaan dan pola existing
 
 Baca [AGENTS](../../AGENTS.md), [CMS README](../../apps/cms/README.md),

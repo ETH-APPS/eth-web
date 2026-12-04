@@ -87,7 +87,7 @@ const fill = (tab, element, value) => tab.js(`(()=>{const el=${element};el.value
 const rate = async () => (await (await fetch(`${backendOrigin}/rmb-rate`)).json()).data
 async function waitSaved(tab, value) {
   await tab.wait(`${bodyHas(`Margin tersimpan: ${value}.`)} && ${save}.disabled && !${margin}.readOnly`)
-  assert.equal(await tab.js(bodyHas('berhasil disimpan')), false)
+  await tab.wait("[...document.querySelectorAll('[data-sonner-toast][data-type=success]')].some(el => el.textContent.includes('Margin kurs berhasil disimpan.'))")
 }
 
 try {
@@ -117,8 +117,17 @@ try {
   state.patchDelay = 400
   await clickText(tab, 'Simpan margin')
   await tab.wait(bodyHas('Menyimpan…'))
-  assert.equal(await tab.js(`${margin}.readOnly && ${save}.disabled && !${bodyHas('Margin berhasil disimpan.')}`), true)
+  assert.equal(await tab.js(`${margin}.readOnly && ${save}.disabled && !${bodyHas('Margin kurs berhasil disimpan.')}`), true)
   await waitSaved(tab, '100')
+  const successToast = '[data-sonner-toast][data-type=success]'
+  // Global notifications survive route navigation without a second toaster.
+  await tab.js("document.querySelector('a[href=\"/settings\"]').click()")
+  await tab.wait("location.pathname === '/settings'")
+  assert.equal(await tab.js(`!!document.querySelector('${successToast}') && document.querySelectorAll('[data-sonner-toaster]').length === 1`), true)
+  await tab.js("document.querySelector('a[href=\"/kurs\"]').click()")
+  await tab.wait(hasMargin('100'))
+  await tab.js("document.querySelectorAll('[data-sonner-toast] [data-close-button]').forEach(button => button.click())")
+  await tab.wait("!document.querySelector('[data-sonner-toast]:not([data-removed=true])')")
   state.patchDelay = 0
   assert.deepEqual(state.patches.at(-1), { marginRupiah: 100, expectedVersion: 1 })
   await tab.c('Page.reload')
@@ -133,6 +142,29 @@ try {
   await mkdir(artifacts, { recursive: true })
   for (const [width, height] of [[320, 800], [390, 844], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 540]]) {
     await tab.c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    const nextMargin = String(state.margin + 1)
+    await fill(tab, margin, nextMargin)
+    await clickText(tab, 'Simpan margin')
+    await waitSaved(tab, nextMargin)
+    await tab.wait("!!document.querySelector('[data-sonner-toast][data-front=true][data-mounted=true]')")
+    await tab.wait("document.querySelector('[data-sonner-toast][data-front=true]').getBoundingClientRect().top >= 15")
+    await delay(450)
+    const toastMetrics = await tab.js(`(() => {
+      const toast = document.querySelector('[data-sonner-toast][data-front=true]');
+      const r = toast.getBoundingClientRect(); const s = getComputedStyle(toast);
+      const close = toast.querySelector('[data-close-button]');
+      return { rect: { x: r.x, width: r.width }, viewport: innerWidth, contentWidth: document.documentElement.clientWidth,
+        centered: Math.abs(r.x + r.width / 2 - document.documentElement.clientWidth / 2) < 1, inside: r.x >= 0 && r.right <= document.documentElement.clientWidth && r.top >= 0 && r.bottom < innerHeight / 2,
+        white: s.backgroundColor === 'rgb(255, 255, 255)',
+        border: s.borderTopColor, closeSize: [close.clientWidth, close.clientHeight], label: close.getAttribute('aria-label'), position: toast.parentElement.dataset.yPosition + '-' + toast.parentElement.dataset.xPosition };
+    })()`)
+    assert.equal(toastMetrics.centered, true, `${width}: toast horizontally centered: ${JSON.stringify(toastMetrics)}`)
+    assert.equal(toastMetrics.inside, true, `${width}: toast stays at the top inside viewport`)
+    assert.equal(toastMetrics.white, true)
+    assert.equal(toastMetrics.border, 'rgb(182, 55, 51)')
+    assert.deepEqual(toastMetrics.closeSize, [44, 44])
+    assert.equal(toastMetrics.label, 'Tutup notifikasi')
+    assert.equal(toastMetrics.position, 'top-center')
     await fill(tab, margin, '2147483647')
     await tab.wait(`${preview} === 'Rp2.147.486.488,15'`)
     const metrics = await tab.js(`(() => {
@@ -181,11 +213,14 @@ try {
   await clickText(tab, 'Simpan margin')
   await waitSaved(tab, '0')
   assert.equal((await rate()).estimatedRate, '2841.15')
+  await tab.wait("!document.querySelector('[data-sonner-toast]')")
+  console.log('Toast: confirmed result only, route persistence, top-center/white/primary border at all viewports, 44px close and automatic dismissal OK')
 
   await fill(tab, margin, '105')
   state.failure = 400
   await clickText(tab, 'Simpan margin')
   await tab.wait(bodyHas('API menolak margin ini'))
+  await tab.wait("!!document.querySelector('[data-sonner-toast][data-type=error]')")
   assert.equal(await tab.js(hasMargin('105')), true)
   await fill(tab, margin, '106')
   state.failure = 503
@@ -193,6 +228,7 @@ try {
   await clickText(tab, 'Simpan margin')
   await tab.wait(bodyHas('Penyimpanan belum dapat dikonfirmasi'))
   assert.equal(state.patches.length, attempts + 1)
+  assert.ok(!await tab.js("document.querySelector('[data-sonner-toast][data-front=true]')?.textContent.includes('berhasil disimpan')"), 'failed save does not produce a success toast')
   assert.equal(await tab.js(`${hasMargin('106')} && ${save}.disabled`), true)
   state.failure = null
 

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { toast } from 'vue-sonner'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { ApiErrorResponse } from '#shared/types/api'
 import type { CmsRmbRateSettings, UpdateRmbRatePayload } from '#shared/types/rmb-rate'
@@ -107,6 +108,7 @@ export function useRmbRateSettings() {
         expectedVersion: baseline.value.version,
       })
       adopt(saved)
+      toast.success('Margin kurs berhasil disimpan.')
       void queryClient.invalidateQueries({ queryKey: settingsKey, exact: true })
     } catch (error) {
       const { status, detail } = failure(error)
@@ -124,6 +126,7 @@ export function useRmbRateSettings() {
       } else {
         submitError.value = 'Margin gagal disimpan. Periksa isian lalu coba lagi.'
       }
+      toast.error(serverFieldError.value || submitError.value)
     }
   }
 

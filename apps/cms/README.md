@@ -84,6 +84,28 @@ respons server CMS. Keduanya juga dipakai dalam
 
 ## Lokasi kerja UI
 
+### Notifikasi CMS
+
+Toast memakai Vue Sonner dengan satu `Toaster` di `app/app.vue`, sehingga tetap
+terlihat saat berpindah halaman. Posisi tengah atas, latar putih, border primary,
+dan font mengikuti CMS. Toast hilang setelah 4,5 detik, berhenti sementara saat
+diarahkan pointer/fokus, dan dapat ditutup dengan tombol **Tutup notifikasi**.
+Gaya lokal berada di `app/assets/css/main.css`; tidak memakai rich colors.
+
+Login/logout, simpan draft, publikasi/jadwal/revisi, kategori/tag, banner, media,
+dan simpan margin kurs memberi toast setelah hasil aksi diterima. Kegagalan aksi
+tetap mempertahankan form serta pesan detail/validasi inline. Publikasi yang
+belum terverifikasi menampilkan peringatan, bukan toast sukses penuh. Gunakan
+`import { toast } from 'vue-sonner'` pada penanganan aksi; jangan membuat toaster
+per halaman atau toast dari background GET/refetch.
+
+Verifikasi lokal: build/typecheck, 17 tes auth, 6 tes RMB, dan smoke Chrome
+dengan backend fake lulus. Smoke memeriksa toast hasil simpan/gagal, persistensi
+saat navigasi, tutup/auto-dismiss, serta posisi/warna/overflow pada 320, 390,
+768, 1023, 1024, 1280, 1440 px dan 1280×540. Screenshot toast ada di
+`/tmp/eth-cms-toast-artifacts/settings-{390,1440}.png`. Tidak ada referensi Figma,
+pengujian lintas-browser, atau verifikasi deployment untuk perubahan ini.
+
 Di editor isi artikel, buka **Link** lalu centang **Nofollow** bila diperlukan.
 Pilihan berlaku per tautan (termasuk path internal), tidak memengaruhi FAQ, dan
 ditampilkan kembali saat tautan diedit. Hapus centang dan simpan untuk melepas
@@ -121,7 +143,7 @@ Browser memakai `GET/PATCH /api/cms/rmb-rate`; BFF meneruskannya ke API NestJS
 melalui sesi CMS. Jika versi sudah berubah atau hasil simpan belum bisa
 dikonfirmasi, pilih **Muat ulang versi server**. Input dipertahankan; tinjau
 margin tersimpan sebelum memilih **Simpan margin** lagi. Saat simpan berhasil,
-nilai margin tersimpan diperbarui tanpa notifikasi sukses. Penyimpanan tidak
+nilai margin tersimpan diperbarui dan toast mengonfirmasi hasil simpan. Penyimpanan tidak
 memanggil provider. Public GET `/rmb-rate` membaca margin baru pada request
 berikutnya jika sumber tersedia.
 
