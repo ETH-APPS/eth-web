@@ -1,6 +1,9 @@
 # Implementasi kurs RMB — urutan kerja lintas project
 
-Status: **plan teknis, belum diimplementasikan**. Tanggal 4 Desember 2026.
+Status: **API dan CMS sudah direview; web telah diverifikasi lokal dan menunggu review**.
+Smoke browser CMS → NestJS/PostgreSQL → web dengan scheduler disabled tercatat
+di [handoff web](03-web-plan.md#10-hasil-verifikasi-lokal). Provider live belum aktif.
+Tanggal 4 Desember 2026.
 Keputusan bisnis mengikuti [rencana yang disepakati](../rmb-exchange-rate-plan.md).
 Dokumen ini dan plan per project menjabarkan cara mengerjakannya; checkbox hanya
 boleh dicentang setelah ada implementasi dan bukti verifikasi.
@@ -110,9 +113,11 @@ Baca [status deployment](../../deploy/README.md),
 
 ## 7. Checklist handoff
 
-- [ ] API selesai dan bukti checks ditambahkan pada 01-api-plan.
-- [ ] CMS selesai dan bukti checks ditambahkan pada 02-cms-plan.
-- [ ] Web selesai dan bukti checks ditambahkan pada 03-web-plan.
-- [ ] Skenario terpadu di atas diverifikasi.
-- [ ] Batas verifikasi nyata provider dan deployment dicatat tanpa secret.
-- [ ] Dokumen utama dan indeks docs mencerminkan status implementasi yang sebenarnya.
+- [x] API selesai lokal dan bukti checks ditambahkan pada 01-api-plan.
+- [x] CMS selesai lokal dan bukti checks ditambahkan pada 02-cms-plan.
+- [x] Web selesai lokal dan bukti checks ditambahkan pada 03-web-plan.
+- [x] Skenario perubahan margin CMS → NestJS/PostgreSQL → web diverifikasi lokal.
+- [ ] Verifikasi staging dan provider live sebelum rilis; smoke web lokal tidak
+  mengaktifkan scheduler dan bukan uji ulang skenario scheduler bagian 5.
+- [x] Batas verifikasi nyata provider dan deployment dicatat tanpa secret.
+- [x] Dokumen utama dan indeks docs mencerminkan status implementasi yang sebenarnya.

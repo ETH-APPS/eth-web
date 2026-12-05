@@ -1,8 +1,17 @@
 # Plan teknis apps/web — estimasi kurs tersimpan
 
-Status: **belum diimplementasikan**. Prasyarat: public API mengikuti
+Status: **FE diimplementasikan dan diverifikasi lokal; menunggu review sebelum rilis**.
+API sudah direview dengan 166 tes lulus pada database review terisolasi. CMS
+sudah direview dengan 17 tes auth, 6 tes RMB, build/type-check, dan smoke browser
+backend fake lulus. Bukti smoke terpadu dengan NestJS/PostgreSQL pada tahap web
+dicatat terpisah di bagian 10.
+
+Prasyarat: public API mengikuti
 [kontrak API](01-api-plan.md#4-kontrak-http-yang-harus-dipakai-semua-project).
-Mulai dari [urutan kerja](00-implementation-plan.md).
+Mulai dari [urutan kerja](00-implementation-plan.md). Tugas agent tahap ini
+adalah mengonsumsi public API existing di `apps/web`, menyelesaikan tests dan
+laporan handoff untuk direview. Dokumen ini bukan instruksi mengaktifkan provider
+atau merilis aplikasi.
 
 ## 1. Bacaan dan source existing
 
@@ -11,6 +20,16 @@ Baca penuh [AGENTS](../../AGENTS.md),
 [responsive guidelines](../responsive-guidelines.md),
 [alur BFF produk](../ducking-product-flow.md), dan
 [keputusan fitur](../rmb-exchange-rate-plan.md).
+
+Baca juga kontrak aktual pada
+[controller API](../../apps/api/src/rmb-rate/rmb-rate.controller.ts),
+[response DTO](../../apps/api/src/rmb-rate/dto/rmb-rate-response.dto.ts), dan
+[service API](../../apps/api/src/rmb-rate/rmb-rate.service.ts).
+Untuk contoh penerusan detail error, baca
+[BFF CMS GET](../../apps/cms/server/api/cms/rmb-rate.get.ts) dan
+[helper upstream CMS](../../apps/cms/server/utils/api.ts).
+Gunakan pola tersebut sebagai referensi; jangan mengimpor source aplikasi CMS/API
+langsung ke web. Pertahankan implementasi API/CMS yang sudah direview.
 
 Periksa `apps/web/`:
 
@@ -22,8 +41,21 @@ Periksa `apps/web/`:
 - `shared/types/api.ts`, `app/services/api/articles.ts`,
   `app/plugins/vue-query.ts`: tipe envelope dan pola request/cache existing.
 - Empat komponen/page pada peta perubahan di bawah.
-- `nuxt.config.ts`: private apiBaseUrl sudah tersedia dan sedang mempunyai
-  perubahan lokal lain. Tidak perlu menambah config provider pada web.
+- `nuxt.config.ts`: private apiBaseUrl sudah tersedia. Tidak perlu menambah
+  config provider pada web. Periksa ulang diff aktual sebelum mengedit;
+  perubahan lokal dari pekerjaan lain tidak boleh tertimpa.
+
+### Batas implementasi agar tetap sederhana
+
+- Satu endpoint BFF khusus kurs, satu context per page, satu composable untuk
+  form, dan helper kalkulasi lokal sudah cukup. Tidak perlu store baru,
+  framework form baru, package lintas aplikasi, atau dependency kalkulasi baru.
+- Reuse shell, komponen, warna, input, tombol, opsi akun dan layout existing.
+  Perubahan visual hanya yang diperlukan untuk state dan copy.
+- Gunakan pola yang sama untuk ketiga kalkulator; jangan menyalin algoritma
+  hitung, parser nominal atau error mapping ke setiap komponen.
+- Source data sudah mencakup margin CMS. FE tidak membutuhkan CMS_ACCESS,
+  API key, endpoint CMS, atau jadwal pengambilan provider untuk menghitung.
 
 ## 2. Peta file target
 
@@ -47,11 +79,61 @@ Semua path relatif `apps/web/`.
 | `tests/rmb-rate-ssr.test.mjs` | BFF/SSR/hydration/error dengan API fake |
 | `package.json`, `README.md` | Script tes RMB dan lokasi/pola data fitur |
 
+Jika helper transport/error diperlukan beberapa tempat dalam fitur, letakkan
+di file lokal bernama jelas, misalnya `app/services/api/rmbRate.ts` atau
+`server/utils/rmbRateApi.ts`. Buat hanya saat ada tanggung jawab nyata; tidak
+perlu menambah lapisan generic atau membuat semua file contoh sekaligus.
+
 Bagian cargo calculator pada HomeLogisticsEstimator tidak diubah oleh fitur
 kurs. Pilihan rekening, logo, animasi, dan layout existing dipertahankan kecuali
-penambahan state/timestamp memerlukan ruang yang diuji responsive.
+penambahan state memerlukan ruang yang diuji responsive.
 
 ## 3. BFF dan tipe wire
+
+### Kontrak aktual yang dikonsumsi
+
+`GET /rmb-rate` tidak memerlukan autentikasi. Response sukses backend:
+
+```json
+{
+  "request_id": "example-request-id",
+  "data": {
+    "bankCode": "bca",
+    "currency": "CNH",
+    "quoteCurrency": "IDR",
+    "rateType": "tt-counter",
+    "estimatedRate": "2931.15",
+    "adminFeeRmb": "50.00",
+    "sourceFetchedAt": "2026-12-04T02:00:00.000Z",
+    "validUntil": "2026-12-07T02:00:00.000Z",
+    "snapshotVersion": "example-snapshot-uuid:1"
+  }
+}
+```
+
+Angka/waktu di atas contoh kontrak, bukan fixture permanen. Fixture untuk
+browser yang sedang berjalan harus memiliki waktu sumber yang masih valid.
+Gunakan waktu tetap hanya pada tests yang clock-nya ikut dikontrol.
+
+Jika belum ada sumber: HTTP 503, `error.code = RMB_RATE_UNAVAILABLE`.
+Jika usia sumber mencapai 72 jam: HTTP 503, `error.code = RMB_RATE_EXPIRED`.
+
+```json
+{
+  "request_id": "example-request-id",
+  "error": {
+    "code": "RMB_RATE_EXPIRED",
+    "message": "RMB estimate rate has expired"
+  }
+}
+```
+
+Gunakan kode untuk menentukan state dan copy Indonesia; jangan mencocokkan
+pesan Inggris. Margin tidak ada pada public response dan tidak dibutuhkan FE.
+Perubahan CMS akan terlihat sebagai estimatedRate/snapshotVersion baru pada
+public GET berikutnya, tanpa perubahan timestamp sumber bank.
+
+### Alur BFF
 
 GET browser `/api/rmb-rate` → backend `${private apiBaseUrl}/rmb-rate`.
 Axios timeout 10 detik mengikuti pola server existing, Accept JSON, no-store.
@@ -63,6 +145,15 @@ dan `{ request_id, error: { code, message } }` pada data error H3 seperti pola
 CMS. Network error menjadi 502; jangan menyamarkan upstream 503 menjadi 200.
 Client membaca kode baik dari envelope backend maupun pembungkus H3 `data`.
 Uji error shape aktual BFF, jangan menebak nesting dari message string.
+
+Unwrap sukses satu kali di client: `envelope.data` menjadi public snapshot.
+Jangan menghasilkan `{ data: { request_id, data } }` dari BFF atau membaca
+response error sebagai sukses hanya karena memiliki properti `data` dari H3.
+
+Gunakan `NUXT_API_BASE_URL` privat existing agar web dan CMS menuju API yang
+sama pada environment yang sama. Jangan menambahkan `API_CO_ID_KEY` ke web
+atau public runtime config. Tidak ada kebutuhan environment variable baru
+untuk kurs pada FE.
 
 Tipe public snapshot lokal sama dengan API: estimatedRate/adminFeeRmb decimal
 string, sourceFetchedAt/validUntil ISO, snapshotVersion opaque string. Frontend
@@ -102,7 +193,20 @@ refreshForCalculation(): Promise<PublicRmbRate>
   sumber validitas utama; clock browser tidak boleh memperpanjang validitas.
 - Jika refresh gagal, tidak ada hasil baru dari pageRate/cache lama. Tampilkan
   status/error yang sesuai. Hasil sebelumnya boleh tetap terlihat dengan
-  timestamp dan label hasil sebelumnya, tanpa diklaim berlaku sekarang.
+  label hasil sebelumnya, tanpa diklaim berlaku sekarang.
+
+| Kondisi | Tampilan kalkulator |
+| --- | --- |
+| Memuat kurs awal | Placeholder `—` dan status memuat; tidak memakai angka contoh sebagai rate |
+| Rate tersedia | Kurs dua desimal, nominal/akun dapat diisi. Sumber dan waktunya tidak ditampilkan. |
+| Menghitung ulang | Tombol pending dan cegah submit ganda; reset harus membatalkan hasil request lama secara logis |
+| Sumber belum ada | `Kurs estimasi belum tersedia. Hubungi CS untuk konfirmasi kurs.` |
+| Sumber kedaluwarsa | `Kurs estimasi belum diperbarui. Hubungi CS untuk konfirmasi kurs.` |
+| Jaringan/backend gagal | Pesan gagal memuat/menghitung dan aksi coba lagi yang hanya membaca API tersimpan |
+| Hasil telah dihitung | Nominal, akun, kurs, admin, total dan waktu dari satu result snapshot; label estimasi dikonfirmasi CS |
+
+Halaman marketing tetap HTTP 200 saat hanya sumber kurs belum tersedia;
+endpoint BFF tetap mempertahankan status error upstream yang sebenarnya.
 
 ## 5. Kalkulasi presisi dan format
 
@@ -139,7 +243,7 @@ Return integer string. BigInt hanya lokal dalam kalkulasi; jangan masuk state
 payload Nuxt/JSON. Formatter total memakai integer/BigInt yang aman, bukan
 Number yang dapat melewati MAX_SAFE_INTEGER. Formatter kurs selalu dua digit
 pecahan Indonesia, misalnya `Rp 2.931,15`; formatter total `Rp 3.077.708`.
-Tanggal/waktu memakai Asia/Jakarta eksplisit, tidak timezone browser default.
+Waktu sumber tetap bagian dari data snapshot tetapi tidak dirender di web publik.
 
 ## 6. State hasil kalkulator dan perubahan komponen
 
@@ -182,7 +286,7 @@ Per komponen:
   sudah dihitung tidak berubah otomatis. Breakdown memakai pageRate yang sama,
   nominal contoh tetap `1000.00`; total contoh juga melalui helper presisi.
 - Semua komponen: loading/error/expired/unavailable tidak menampilkan rate nol
-  atau fallback 2700. Tampilkan waktu sumber dan penjelasan estimasi/CS.
+  atau fallback 2700. Pertahankan penjelasan estimasi/CS tanpa menampilkan sumber.
 
 Audit copy dengan `rg -n -i 'kurs|real.?time|rate lock' apps/web/app`.
 Periksa FAQ, menu fitur, MainServices, AboutImportSupport dan SourcingOtherServices
@@ -200,7 +304,7 @@ Kasus helper: `1000.00,2931.15,50.00 → 3077708`; margin baru sudah terkandung
 `1000.00,2941.15,50.00 → 3088208`; total setengah dibulatkan naik; nominal pecahan;
 admin masuk sebelum perkalian; empty/negative/exponent/lebih dua desimal ditolak.
 
-BFF/SSR fake backend: direct-load ketiga page berisi rate/timestamp; response
+BFF/SSR fake backend: direct-load ketiga page berisi rate tanpa label/waktu sumber; response
 503/error tidak mematikan seluruh page; tidak ada key; hydration tidak mengganti
 rate dengan 2700; satu sumber digunakan estimator/breakdown. Uji header no-store
 dan kode error yang tetap terbaca setelah pembungkus H3.
@@ -225,10 +329,151 @@ elemen, formatter angka panjang, wrapping timestamp/error, focus dan target
 44×44. Capture 390/1440; gunakan Figma kedua endpoint bila tersedia. Catat jika
 tidak tersedia. Jangan menutup masalah dengan overflow-x-hidden global.
 
-## 8. Handoff
+## 8. Urutan implementasi dan gerbang verifikasi
 
-- [ ] Catat file, command hasil aktual dan bukti ketiga page.
-- [ ] Tunjukkan rate/total contoh serta perubahan CMS tanpa provider request.
-- [ ] Tunjukkan hasil lama tetap dan fresh submit memakai snapshot terbaru.
-- [ ] Catat verifikasi responsive/SSR/error serta keterbatasan desain/live provider.
-- [ ] Kembalikan ke checklist lintas project sebelum persiapan rilis.
+Kerjakan berurutan agar bug transport, kalkulasi, dan rendering dapat dibedakan.
+
+### Tahap A — BFF dan kontrak
+
+1. Tambahkan tipe lokal public snapshot sesuai bagian 3.
+2. Implementasikan route BFF ke fixed public endpoint, no-store, dan error mapping.
+3. Jalankan fake API loopback yang dapat memilih sukses/unavailable/expired/error.
+4. Buktikan 200 dan dua kode 503 melewati BFF dengan envelope/status yang benar.
+   Query URL dari browser tidak boleh mengubah target backend.
+
+Gerbang: transport dapat dipakai tanpa menempelkan key atau kredensial CMS.
+
+### Tahap B — Helper dan lifecycle kalkulator
+
+1. Ubah helper total ke parameter rate/admin eksplisit dan integer math bagian 5.
+2. Update tes lama yang mengunci 2700; jangan meninggalkan default tersembunyi.
+3. Buat context page dan calculator state dengan result snapshot bagian 6.
+4. Uji reset/input-change saat response tertunda; commit hasil hanya jika submit
+   masih aktif dan input/account yang dihitung masih sesuai.
+
+Gerbang: `1000.00 × rate 2931.15` dengan admin `50.00` menghasilkan `3077708`;
+rate `2941.15` menghasilkan `3088208`. API rate tidak ditambah margin lagi.
+
+### Tahap C — Integrasi ketiga page
+
+1. Hubungkan `/transfer-rmb` terlebih dahulu untuk memverifikasi submit dan format.
+2. Hubungkan `/calculator-transfer-rmb`, termasuk contoh breakdown dari context
+   yang sama. Jangan membuat request kedua khusus contoh ¥1000.
+3. Hubungkan `/` tanpa mengubah alur cargo estimator yang berada di section sama.
+4. Tambahkan states/waktu/copy dan lakukan audit klaim real-time yang relevan.
+5. Periksa direct load SSR, hydration, navigasi antarpage dan tombol Hitung/Reset.
+
+Gerbang: ketiga page konsisten untuk snapshot yang sama, tidak ada import rate
+2700 yang masih dipakai, layout dan fitur existing tetap bekerja.
+
+### Tahap D — Verifikasi FE dengan fake API
+
+Sediakan script test `test:rmb-rate` yang menjalankan helper dan tes BFF/SSR.
+Script browser boleh mengikuti pola fixture loopback yang sudah digunakan CMS;
+jangan menambah dependency browser hanya untuk menyalin pola tes tersebut.
+Perubahan margin dapat disimulasikan dengan mengganti respons fake public API,
+tetapi laporkan sebagai bukti fake, bukan persistensi Nest/PostgreSQL.
+
+| Skenario | Bukti yang diharapkan |
+| --- | --- |
+| SSR ketiga page | Rate ada pada HTML awal; sumber tidak dirender saat SSR maupun setelah hydration |
+| Margin berubah ketika hasil terbuka | Hasil lama tetap; submit ulang memakai rate/version baru |
+| Dua klik Hitung | Tidak menghasilkan dua commit atau hasil request lama yang menimpa request baru |
+| Reset/input berubah saat pending | Response terlambat tidak memunculkan total untuk input lama |
+| Fresh GET gagal walaupun cache lama tersedia | Tidak menerbitkan estimasi baru dari cache lama |
+| Unavailable/expired/502 | Section aman, CTA CS tersedia, seluruh halaman marketing tetap tampil |
+| Browser focus/reload/submit | Tidak ada request ke API.co.id; hanya BFF origin web |
+| Ketiga page pada matriks viewport | Tidak overflow, angka/timestamp/pesan terbaca, input/CTA/focus dapat dipakai |
+
+### Tahap E — Smoke integrasi API, CMS dan web lokal
+
+Untuk menutup celah tahap CMS, lakukan smoke dengan **NestJS + PostgreSQL
+terisolasi**, bukan fake backend saja, bila lingkungan lokal tersedia:
+
+1. Gunakan database disposable, terapkan migration, dan scheduler tetap disabled.
+   Seed fixture sumber valid melalui prosedur API yang terdokumentasi, tanpa
+   memanggil provider. Jangan mengubah database development/production existing.
+2. Jalankan API, CMS dan web lokal; private apiBaseUrl CMS/web menunjuk API yang sama.
+3. Dengan margin 90 dan sumber 2841.15, hitung nominal ¥1000 pada web:
+   tampil Rp3.077.708. Biarkan hasil tersebut terbuka.
+4. Login akun CMS_ACCESS di CMS, simpan margin 100, reload `/kurs` untuk
+   memastikan nilai tersimpan. GET public API harus menjadi `2941.15`.
+5. Pastikan hasil web lama tetap; Hitung ulang menghasilkan Rp3.088.208.
+   sourceFetchedAt/validUntil tetap, biaya admin tetap `50.00`.
+6. Periksa ledger/provider spy tidak bertambah akibat GET/PATCH web/CMS.
+   Tidak ada key pada browser, HTML atau log. Bersihkan database/akun test sendiri.
+
+Jika smoke ini tidak dapat dijalankan, sebutkan alasan, langkah yang belum
+terverifikasi, dan bukti fake/API yang sudah tersedia. Jangan mengklaim alur
+browser → API → PostgreSQL selesai berdasarkan fake. Aktivasi provider live
+tetap merupakan gerbang terpisah sesuai [urutan rilis](00-implementation-plan.md).
+
+## 9. Laporan akhir dan handoff
+
+Agent pelaksana wajib melaporkan:
+
+1. Perilaku yang berubah dan daftar file dibuat/diubah beserta tujuannya.
+2. Kontrak yang dikonsumsi, alur BFF/SSR, dan cara menjaga satu snapshot hasil.
+3. Contoh rate/admin/nominal/total, termasuk setelah margin CMS berubah.
+4. Penanganan error, expired, reset/input-change saat pending, dan cache lama.
+5. Command tests/build/typecheck yang dijalankan beserta hasil aktual.
+6. Hasil browser, viewport, screenshot 390/1440 dan pemeriksaan overflow.
+7. Bukti mana memakai fake dan mana memakai Nest/PostgreSQL; gap yang tersisa.
+8. Status Git/commit SHA jika ada; keterbatasan desain, integrasi dan deployment.
+
+Pekerjaan tahap FE diserahkan untuk review sebelum rilis. Jangan mengubah
+checklist menjadi selesai hanya karena implementasi sudah ditulis.
+
+- [x] Catat file, command hasil aktual dan bukti ketiga page.
+- [x] Tunjukkan rate/total contoh serta perubahan CMS tanpa provider request.
+- [x] Tunjukkan hasil lama tetap dan fresh submit memakai snapshot terbaru.
+- [x] Catat verifikasi responsive/SSR/error serta keterbatasan desain/live provider.
+- [x] Kembalikan ke checklist lintas project sebelum persiapan rilis.
+
+## 10. Hasil verifikasi lokal
+
+- BFF/wire, helper BigInt, context SSR, composable form/result, dan integrasi
+  ketiga page mengikuti peta bagian 2. Tambahan: `RmbRateStatus.vue` untuk pesan
+  dan CTA bersama; `tests/rmb-rate-fixture.mjs` untuk fake API/Nitro loopback;
+  `tests/rmb-rate-browser.mjs` untuk Chrome/CDP fake atau smoke CMS/Nest.
+- Audit klaim real-time memperbarui `faq.ts`, `faqDirectory.ts`, `MobileNavigation.vue`,
+  `FeaturesMenu.vue`, `MainServices.vue`, `AboutImportSupport.vue`,
+  `SourcingOtherServices.vue`, dan `RmbTransferBenefits.vue`. Klaim tracking kargo
+  tidak berubah. `RateEstimator.vue` kargo tidak diubah.
+- `pnpm --filter web build`, `pnpm --filter web typecheck`, `git diff --check`,
+  dan `git diff --cached --check` lulus. `pnpm --filter web test:rmb-rate` 8/8,
+  `pnpm --filter web test:calculator` 4/4. Build API dan CMS juga lulus untuk
+  menyiapkan smoke aktual, tanpa perubahan source API/CMS.
+- **Fake:** SSR HTTP 200 untuk ketiga page, satu pembacaan per page, kurs dan
+  waktu WIB di HTML/runtime, envelope dan status/no-store BFF dipertahankan,
+  tanpa forwarding kredensial. Chrome 158 menguji hydration, fokus tanpa refetch,
+  pergantian rate/version, double-submit, reset/input/akun/navigasi saat pending,
+  batas `validUntil`, unavailable/expired/502, dan label hasil sebelumnya setelah
+  fresh GET gagal. Cargo Home (2 kg × 3 × Rp12.000) menghasilkan Rp72.000.
+- **Responsive (fake, Chrome 158):** 24 kombinasi (tiga halaman × 320, 390,
+  768, 1023, 1024, 1280, 1440, dan 1280×540). Tidak ada overflow horizontal
+  dokumen atau overflow pada form/output/timestamp/error/breakdown yang diperiksa,
+  termasuk total panjang. Tab input → select menunjukkan focus ring; kontrol
+  form ≥44×44 px; navbar berpindah pada 1024 px. Screenshot lokal di
+  `/tmp/web-rmb-rate-artifacts/{home,transfer,calculator}-{390,1440}.png`.
+  Tidak ada frame Figma fitur yang tersedia atau pengujian lintas browser.
+- **Aktual:** migration dan seed 2841.15 dijalankan di container PostgreSQL 17
+  disposable; NestJS/CMS/web build lokal, scheduler disabled, tanpa key atau
+  provider nyata. Dengan nominal ¥1.000 dan admin ¥50, web menampilkan `2931.15`
+  → Rp3.077.708. Login `CMS_ACCESS`, simpan margin 90 → 100 dan reload `/settings`:
+  nilai tetap 100. Public GET menjadi `2941.15` dan version `:1` → `:2`; timestamp
+  sumber, masa berlaku, dan admin tidak berubah. Tab web tetap Rp3.077.708 sampai
+  Hitung Ulang, lalu Rp3.088.208; Home dan Transfer juga menghasilkan nilai baru.
+  Ledger `RmbRateFetchAttempt` tetap 0 → 0; tidak ada request provider dari browser.
+- Branch `dev`, base `9d1a3dff97d437e539f7fac11003b1a449a1fe5f`; perubahan belum
+  di-stage/commit/push. Staging, deployment, dan aktivasi provider live belum diuji.
+
+### Penyesuaian UI setelah review
+
+Menu CMS **Kurs** sekarang berada di `/kurs`, terpisah dari `/settings`.
+Nilai margin tersimpan tetap diperbarui setelah simpan, tanpa notifikasi sukses.
+Web tidak merender sumber atau waktu sumber; kontrak dan snapshot tidak berubah.
+Type-check, build, tes RMB/cargo/auth, dan matriks Chrome dengan API fake lulus
+ulang. Screenshot 390/1440: `/tmp/cms-rmb-kurs-artifacts` dan
+`/tmp/web-rmb-kurs-artifacts`. Smoke NestJS/PostgreSQL di atas adalah bukti sebelum
+penyesuaian UI ini; belum dijalankan ulang.

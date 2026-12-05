@@ -21,7 +21,7 @@ const services = [
     icon: Headphones,
     mobileTo: '/transfer-rmb',
     description:
-      'Fasilitas bayar supplier, invoice pabrik, atau tagihan 1688/Taobao dengan kurs transparan real-time dan jaminan bukti transfer resmi.',
+      'Fasilitas bayar supplier, invoice pabrik, atau tagihan 1688/Taobao dengan konfirmasi kurs oleh CS dan jaminan bukti transfer resmi.',
     links: [
       { label: 'Kalkulator Transfer RMB', to: '/calculator-transfer-rmb' },
     ],

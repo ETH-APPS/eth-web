@@ -15,6 +15,7 @@ async function bootstrap() {
     await configureLogging(app);
     configureHttp(app);
     setupApiDocs(app);
+    app.enableShutdownHooks(['SIGTERM', 'SIGINT']);
     await app.listen(process.env.PORT ?? 3001);
     apiLogging.logger.info(
       { event: 'app.started', url: await app.getUrl() },

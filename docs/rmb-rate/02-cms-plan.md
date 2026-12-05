@@ -1,8 +1,14 @@
 # Plan teknis apps/cms — pengaturan margin RMB
 
-Status: **belum diimplementasikan**. Prasyarat: endpoint dan kontrak
-[01-api-plan](01-api-plan.md#4-kontrak-http-yang-harus-dipakai-semua-project)
-tersedia dengan fixture. Mulai dari [urutan kerja](00-implementation-plan.md).
+Status: **diimplementasikan, diverifikasi lokal dengan backend fake, dan sudah
+direview; siap menjadi dasar tahap web**. Kontrak [01-api-plan](01-api-plan.md#4-kontrak-http-yang-harus-dipakai-semua-project)
+tidak diubah. Web dan deployment belum dikerjakan.
+
+**Pembaruan UI 4 Desember 2026:** permintaan toast global CMS menggantikan
+keputusan lama tanpa notifikasi sukses di bawah. Save margin sekarang memberi
+toast setelah respons PATCH sukses; input dan detail error tetap dipertahankan.
+Penempatan di tengah atas dengan latar putih dan border primary mengikuti
+[notifikasi CMS](../../apps/cms/README.md#notifikasi-cms).
 
 ## 1. Bacaan dan pola existing
 
@@ -13,8 +19,8 @@ dan keputusan bisnis pada [rencana utama](../rmb-exchange-rate-plan.md).
 
 Periksa file existing (path relatif `apps/cms/`):
 
-- `app/pages/settings.vue`: placeholder yang diganti menjadi pengaturan kurs.
-- `app/constants/navigation.ts`: `/settings` sudah ada; tidak perlu menu kedua.
+- `app/pages/kurs.vue`: halaman khusus kurs; `/settings` tetap pengaturan umum.
+- `app/constants/navigation.ts`: menu **Kurs** di bagian Utama, terpisah dari Pengaturan.
 - `server/utils/auth.ts`: gunakan `cmsAccessToken(event)`; jangan menyalin
   refresh-token/session logic ke fitur baru.
 - `server/utils/api.ts`: `backendApi`, `assertSameOrigin`, `upstreamError`.
@@ -34,9 +40,11 @@ Periksa file existing (path relatif `apps/cms/`):
 | `server/api/cms/rmb-rate.patch.ts` | Origin + sesi + JSON → PATCH endpoint tetap |
 | `app/services/api/rmbRate.ts` | `getRmbRateSettings`, `updateRmbRateSettings`, unwrap response satu kali |
 | `app/composables/useRmbRateSettings.ts` | Query/mutation, status, error, konflik versi |
-| `app/pages/settings.vue` | Header Pengaturan dan panel Pengaturan Kurs RMB |
+| `app/pages/kurs.vue` | Header Kurs dan panel Pengaturan Kurs RMB |
 | `app/components/CmsRmbRateSettingsForm.vue` | Form margin, preview, pesan, tombol simpan |
 | `test/rmb-rate-settings.test.mjs` | BFF/auth/proxy dengan backend fake |
+| `test/rmb-rate-fixture.mjs` | Fake API loopback dan launcher build CMS untuk kedua suite |
+| `test/rmb-rate-browser.mjs` | Smoke Chrome, alur antar-tab, matriks viewport dan screenshot |
 | `package.json`, `README.md` | Tambah script test `test:rmb-rate`, lokasi fitur dan perilakunya |
 
 Tidak membuat generic proxy PATCH untuk seluruh resource CMS. Static route
@@ -95,7 +103,7 @@ submitMessage: string
   Number aman di sini karena batas Int sudah diperiksa.
 - Disable tombol saat pending, invalid, belum loaded, atau tidak ada perubahan.
 - Saat sukses: set query data dari response PATCH, sinkronkan input/version,
-  hapus dirty, tampilkan sukses; invalidasi query settings untuk konfirmasi.
+  hapus dirty tanpa notifikasi sukses; invalidasi query settings untuk konfirmasi.
 - 400: tampilkan field error margin; 409 `RMB_MARGIN_VERSION_CONFLICT`:
   tampilkan pesan perubahan staf lain, pertahankan input, minta muat ulang
   versi sebelum simpan lagi. Jangan retry dengan version baru tanpa ditinjau.
@@ -166,8 +174,39 @@ diubah, verifikasi consumer web sesuai guidelines; prefer komponen existing.
 
 ## 7. Handoff
 
-- [ ] Catat file implementasi, command dan hasil aktual.
-- [ ] Buktikan save/reload/preview/conflict serta public read setelah margin berubah.
-- [ ] Buktikan tidak ada request provider dari CMS atau browser.
-- [ ] Lampirkan viewport/overflow dan batas verifikasi desain/provider.
-- [ ] Teruskan ke web tanpa mengklaim fitur sudah live.
+- [x] Catat file implementasi, command dan hasil aktual.
+- [x] Buktikan save/reload/preview/conflict serta public read setelah margin berubah (backend fake).
+- [x] Buktikan tidak ada request provider dari CMS atau browser dalam fixture.
+- [x] Catat viewport/overflow dan batas verifikasi desain/provider.
+- [x] Review CMS sebelum melanjutkan ke web; belum dirilis.
+
+Review ulang mengonfirmasi 17/17 tes auth, 6/6 tes RMB, type-check, build dan
+smoke Chrome/matriks viewport lulus. Tidak ditemukan blocker untuk tahap web.
+Browser masih memakai fake; smoke terpadu Nest/PostgreSQL dijabarkan pada
+[tahap E plan web](03-web-plan.md#tahap-e--smoke-integrasi-api-cms-dan-web-lokal).
+
+### Bukti lokal
+
+- `pnpm --filter cms test:auth`: 17 lulus; `pnpm --filter cms test:rmb-rate`:
+  6 lulus. Type-check, production build, dan `git diff --check` lulus.
+- Browser Chrome headless: login staf tanpa profil penulis → Pengaturan → margin
+  90 → input 100, preview `Rp2.931,15` → `Rp2.941,15` → PATCH dengan versi 1 →
+  sukses hanya setelah server merespons → reload tetap 100. Public GET fixture
+  berubah dari `2931.15` ke `2941.15`, admin `50.00`, usia sumber tidak berubah.
+  Browser hanya memanggil origin CMS; fake API hanya menerima route lokal yang
+  diharapkan. Tidak ada request live ke API.co.id.
+- Nol, kosong/negatif/desimal/NaN/di luar Int, respons 400/503, pending, gagal
+  initial GET lalu reload, sesi habis lalu kembali ke login, serta sumber null
+  dan expired lulus. Dua tab membuktikan background refetch dapat memperbarui
+  margin tersimpan tanpa menimpa input; PATCH versi lama mendapat 409. Muat ulang
+  memperbarui versi sambil mempertahankan input; simpan ulang harus eksplisit.
+- Chrome: 320×800, 390×844, 768×900, 1023×900, 1024×900, 1280×900,
+  1440×900, dan 1280×540. Tidak ada overflow horizontal pada halaman/panel,
+  termasuk dengan margin maksimum. Drawer di bawah 1024 px, sidebar mulai
+  1024 px; Tab input → Simpan, indikator fokus, serta target kontrol form
+  ≥44×44 px lulus. Screenshot `settings-390.png` dan `settings-1440.png`
+  di `/tmp/cms-rmb-rate-artifacts/`.
+- Tidak ada frame Figma khusus fitur untuk perbandingan pixel, pengujian
+  lintas-browser, deployment, atau aktivasi provider. Alur browser dan public
+  read di atas memakai fake; persistensi PostgreSQL dan provider spy pada NestJS
+  dibuktikan terpisah dalam suite API sebelumnya, bukan di browser smoke ini.

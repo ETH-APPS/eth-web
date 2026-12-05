@@ -4,6 +4,7 @@ import type { ArticleDraft as ArticleDraftRecord, CreatedArticle, PublishedArtic
 import { createArticleDraft, getCmsArticle, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
 import type { ApiErrorDetail, ApiErrorResponse } from '#shared/types/api'
 import { Send } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 import { formatArticleSchedule, resolveScheduleChange, toWibScheduleInput } from '~/utils/article-schedule'
 import { useQueryClient } from '@tanstack/vue-query'
 import { articleJsonError, faqLimits } from '~/utils/article-faq'
@@ -474,6 +475,7 @@ async function performSave(forPublish = false): Promise<boolean> {
     }
     const response = (error as { response?: { status?: number; config?: { url?: string } } })?.response
     if (response?.status === 413) notice.value = response.config?.url?.endsWith('/assets') ? 'Ukuran gambar melebihi batas 5 MB.' : articleJsonError
+    toast.error(notice.value)
     return false
   }
 }
@@ -482,6 +484,7 @@ async function saveDraftAndExit() {
   if (isPublishing.value) return
   const saved = await performSave()
   if (!saved) return
+  toast.success('Draft berhasil disimpan.')
   allowLeave = true
   await navigateTo('/articles')
 }
@@ -501,20 +504,24 @@ async function handleDelete() {
     if (!window.confirm(`Hapus draft “${title.value || 'Tanpa judul'}”? Tindakan ini tidak dapat dibatalkan.`)) return
     try {
       await deleteArticleDraft($api, draftId.value)
+      toast.success('Draft berhasil dihapus.')
       allowLeave = true
       await navigateTo('/articles')
     } catch {
       notice.value = 'Draft gagal dihapus. Coba lagi.'
+      toast.error(notice.value)
     }
     return
   }
   if (!initial || !window.confirm(`Hapus artikel "${initial.title}"? Tindakan ini tidak dapat dibatalkan.`)) return
   try {
     await remove(initial.id)
+    toast.success('Artikel berhasil dihapus.')
     allowLeave = true
     await navigateTo('/articles')
   } catch {
     notice.value = deleteErrorMessage.value
+    toast.error(notice.value)
   }
 }
 
@@ -545,6 +552,7 @@ async function handlePublish() {
   const validFaq = faq.validate(true)
   if (!validArticle || !validFaq || publicationError.value || scheduleError.value) {
     notice.value = 'Periksa kembali kolom yang ditandai sebelum menyimpan artikel.'
+    toast.error(notice.value)
     if (publicationError.value) document.getElementById('publication-now')?.focus()
     return
   }
@@ -614,11 +622,13 @@ async function publishConfirmed(scheduledAt?: string) {
       const article = await publishDraft(draftId.value, draftVersion.value, faq.snapshot(true), scheduledAt)
       if (scheduledAt) savedSchedule.value = article.publishedAt
       emit('saved', article)
+      notifyPublication()
       allowLeave = true
       if (!scheduledAt && !verificationWarning.value) await navigateTo('/articles')
       else window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch {
       applyApiFieldErrors()
+      toast.error(publishErrorMessage.value)
       if (draftPublishErrorCode.value === 'ARTICLE_DRAFT_VERSION_CONFLICT') saveState.value = 'conflict'
       // A stale base revision cannot be published, but this draft remains editable.
       if (liveRevisionConflict.value) saveState.value = 'idle'
@@ -658,11 +668,23 @@ async function publishConfirmed(scheduledAt?: string) {
     }
     scheduleNotice.value = ''
     emit('saved', article)
+    notifyPublication()
     window.scrollTo({ top: 0, behavior: 'smooth' })
   } catch {
     applyApiFieldErrors()
+    toast.error(publishErrorMessage.value)
     if (publishErrorCode.value === 'ARTICLE_ALREADY_PUBLISHED') await refreshAfterPublication()
   }
+}
+
+function notifyPublication() {
+  if (verificationWarning.value) {
+    toast.warning(verificationWarning.value)
+    return
+  }
+  toast.success(savedSchedule.value ? 'Jadwal tayang tersimpan.'
+    : props.mode === 'edit' ? 'Perubahan artikel tersimpan.'
+      : isRevision ? 'Revisi berhasil diterbitkan.' : 'Artikel berhasil diterbitkan.')
 }
 </script>
 

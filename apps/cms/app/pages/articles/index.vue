@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { formatArticleSchedule } from '~/utils/article-schedule'
 import axios from 'axios'
+import { toast } from 'vue-sonner'
 import { LoaderCircle, Pencil, Trash2 } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { deleteArticleDraft } from '~/services/api/articles'
@@ -34,7 +35,6 @@ const categoryInput = ref(category.value)
 const deleteDialog = useTemplateRef<HTMLDialogElement>('deleteDialog')
 const deleteTarget = shallowRef<ArticleItem>()
 const deleteError = ref('')
-const listMessage = ref('')
 
 const actionClass = 'inline-flex items-center justify-center rounded-lg text-text-tertiary transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500'
 const articleStatus = {
@@ -72,7 +72,6 @@ function firstName(name: string) {
 }
 
 function askDelete(article: ArticleItem) {
-  listMessage.value = ''
   deleteError.value = ''
   deleteTarget.value = article
   deleteDialog.value?.showModal()
@@ -97,15 +96,16 @@ async function confirmDelete() {
   try {
     if (target.status === 'DRAFT') await deleteArticleDraft($api, target.id)
     else await remove(target.id)
-    listMessage.value = `Artikel “${target.title || 'Tanpa judul'}” berhasil dihapus.`
+    toast.success(`Artikel “${target.title || 'Tanpa judul'}” berhasil dihapus.`)
   }
   catch (err) {
     const status = axios.isAxiosError(err) ? err.response?.status : undefined
     if (status !== 404) {
       deleteError.value = 'Artikel gagal dihapus. Coba lagi.'
+      toast.error(deleteError.value)
       return
     }
-    listMessage.value = 'Artikel sudah tidak ada. Daftar diperbarui.'
+    toast.info('Artikel sudah tidak ada. Daftar diperbarui.')
   }
 
   closeDeleteDialog()
@@ -131,7 +131,6 @@ const lastItem = computed(() => Math.min(pagination.value.page * pagination.valu
       </NuxtLink>
     </header>
 
-    <p v-if="listMessage" role="status" class="rounded-lg border border-border-200 bg-bg-100 px-4 py-3 text-[12px] text-green-800">{{ listMessage }}</p>
     <p v-if="pendingArticleId" role="status" class="sr-only">Membuka draft revisi…</p>
     <p v-if="revisionError" role="alert" class="rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">{{ revisionError }}</p>
 

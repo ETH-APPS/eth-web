@@ -41,6 +41,87 @@ Migration tersimpan di `apps/api/prisma/migrations`. Saat deployment, gunakan
 `pnpm --filter api db:migrate:deploy` untuk menerapkan migration yang sudah
 di-commit.
 
+## Kurs estimasi RMB
+
+`GET /rmb-rate` publik; `GET /cms/rmb-rate` dan `PATCH /cms/rmb-rate`
+memerlukan Bearer token dengan `CMS_ACCESS` (tanpa AuthorProfile). Ketiganya
+memakai `Cache-Control: no-store`, envelope existing, dan kontrak di
+[plan API](../../docs/rmb-rate/01-api-plan.md#4-kontrak-http-yang-harus-dipakai-semua-project)
+serta `/docs-json`. Tidak ada route untuk fetch atau seed. Read dan PATCH hanya
+mengakses PostgreSQL. Kurs publik adalah sell BCA CNH TT Counter + margin
+(awal Rp90/yuan), dengan fee `"50.00"` yuan terpisah. Tanpa sumber: 503
+`RMB_RATE_UNAVAILABLE`; usia sumber >= 72 jam: 503 `RMB_RATE_EXPIRED`.
+
+Contoh PATCH: `{"marginRupiah":100,"expectedVersion":1}` → 200 dengan shape CMS
+GET dan `marginVersion: 2`. Jika versi sudah berubah: 409
+`RMB_MARGIN_VERSION_CONFLICT`; muat ulang sebelum mencoba lagi. CMS tetap bisa
+menyimpan margin ketika kurs publik tidak tersedia. Preview kedaluwarsa hanya
+untuk staf; bukan kurs yang dapat dipakai untuk estimasi baru.
+
+### Konfigurasi server
+
+| Env | Default dan fungsi |
+| --- | --- |
+| `RMB_RATE_DEPLOYMENT_ENV` | `development`; juga menerima `staging` atau `production`. `NODE_ENV` bukan pemicu scheduler. |
+| `RMB_RATE_SCHEDULER_ENABLED` | `false`; `true` hanya valid di `production` dengan konfigurasi dan key valid. |
+| `API_CO_ID_AUTH_HEADER` | `x-api-co-id`; alternatif `x-api-key`. Hanya satu header dikirim. |
+| `API_CO_ID_KEY` | Kosong saat disabled; isi hanya pada konfigurasi privat API setelah preflight. |
+
+Scheduler mencoba slot Senin–Jumat 09:00, 11:00, dan 14:00 Jakarta (termasuk
+hari libur yang jatuh pada weekday); tidak mengejar slot terlewat. Satu retry
+untuk jaringan/timeout/408/5xx, pada jendela 60 detik mulai 10 menit setelah
+percobaan utama selesai. Tidak retry jika akan mengurangi cadangan semua slot
+utama mendatang. Kuota (termasuk gagal dan `UNKNOWN`) diperhitungkan sebelum
+request. HTTP 429 menutup periode, tanpa reset otomatis saat restart.
+
+### Operasional budget dan rilis
+
+Build dahulu. Arahkan `DATABASE_URL` ke environment tujuan, lalu jalankan
+(tanggal dan pemakaian di bawah hanya contoh sintaks, bukan jadwal akun):
+
+```sh
+pnpm --filter api build
+pnpm --filter api rmb-rate:budget --starts-at=2027-01-01T00:00:00Z --ends-at=2027-02-01T00:00:00Z --external-used=7
+```
+
+CLI tidak memanggil provider. Selalu pakai periode reset akun `[start, end)`
+yang telah dikonfirmasi, dalam ISO UTC (`Z`). `external-used` adalah total hit
+di luar ledger pada periode itu (termasuk Postman/preflight), bukan saldo
+tersisa. Ulangi command dengan batas periode yang sama untuk rekonsiliasi.
+Total penggunaan tidak boleh melewati 100; periode tidak boleh overlap.
+Rekonsiliasi tidak mengurangi `attemptsUsed` atau membuka `exhausted`.
+Provisi periode berikutnya **sebelum** batas reset akun. Tanpa satu periode
+aktif yang jelas, scheduler tidak mengirim request.
+
+Compose CMS/API sudah menjalankan migration sebelum API dan memakai `api.env`
+per environment. Rilis awal dengan scheduler tetap disabled. Untuk aktivasi,
+ikuti [runbook production](../../deploy/cms-production.md#aktivasi-kurs-estimasi-rmb).
+Rollback image tidak perlu menghapus tabel, mereset margin, atau menghapus ledger.
+
+Untuk verifikasi staging, gunakan fixture di database staging saja dengan
+scheduler disabled dan tanpa key. SQL berikut menambahkan sumber hanya jika
+belum ada pointer dan tidak menyentuh margin (jangan jalankan di production):
+
+```sql
+BEGIN;
+WITH settings AS (
+  SELECT id FROM "RmbRateSettings"
+  WHERE id = 'bca-cnh-tt-counter' AND "currentSnapshotId" IS NULL FOR UPDATE
+), fixture AS (
+  INSERT INTO "RmbRateSnapshot" (id, "bankCode", currency, "rateType", "sellRate", "sourceFetchedAt", "receivedAt")
+  SELECT gen_random_uuid(), 'bca', 'CNH', 'tt-counter', 2841.15, now(), now() FROM settings
+  RETURNING id
+)
+UPDATE "RmbRateSettings" SET "currentSnapshotId" = fixture.id FROM fixture
+WHERE "RmbRateSettings".id = 'bca-cnh-tt-counter';
+COMMIT;
+```
+
+Suite API memakai `.env.test` atau `API_TEST_ENV_FILE` untuk file env tes
+alternatif. Gunakan database disposable berakhiran `_test`, terapkan migration
+terlebih dahulu, dan jalankan `pnpm --filter api test:e2e`. Suite mematikan
+scheduler live; tes RMB menggunakan provider/transport fake dan clock terkontrol.
+
 ## Auth dan pengajuan kargo (Fase 1)
 
 Jalankan API dengan `pnpm --filter api dev` dari root. Dokumentasi interaktif

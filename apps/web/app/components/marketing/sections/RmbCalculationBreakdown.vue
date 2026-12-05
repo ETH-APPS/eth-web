@@ -4,17 +4,13 @@ import {
   Plus,
   X,
 } from 'lucide-vue-next'
-import {
-  RMB_TRANSFER_ADMIN_FEE_RMB,
-  RMB_TRANSFER_RATE,
-  calculateRmbTransferTotal,
-} from '~/utils/rmbTransfer'
+import { calculateRmbTransferTotal, formatRmb, formatRmbRate, formatRmbTotal } from '~/utils/rmbTransfer'
 
-const nominalRmb = 1_000
-const adminFeeRmb = RMB_TRANSFER_ADMIN_FEE_RMB
-const exchangeRate = RMB_TRANSFER_RATE
-const totalPayment = calculateRmbTransferTotal(nominalRmb)
-const numberFormatter = new Intl.NumberFormat('id-ID')
+const nominalRmb = '1000.00'
+const { pageRate } = useRmbRatePage()
+const totalPayment = computed(() => pageRate.value
+  ? calculateRmbTransferTotal(nominalRmb, pageRate.value.estimatedRate, pageRate.value.adminFeeRmb)
+  : null)
 </script>
 
 <template>
@@ -48,7 +44,7 @@ const numberFormatter = new Intl.NumberFormat('id-ID')
                 Nominal RMB
               </dt>
               <dd class="mt-3 whitespace-nowrap text-[18px] font-medium text-text-secondary">
-                ¥ {{ numberFormatter.format(nominalRmb) }}
+                 {{ formatRmb(nominalRmb) }}
               </dd>
             </dl>
 
@@ -64,7 +60,7 @@ const numberFormatter = new Intl.NumberFormat('id-ID')
                 Biaya Admin
               </dt>
               <dd class="mt-3 whitespace-nowrap text-[18px] font-medium text-text-secondary">
-                ¥ {{ numberFormatter.format(adminFeeRmb) }}
+                 {{ pageRate ? formatRmb(pageRate.adminFeeRmb) : '—' }}
               </dd>
             </dl>
           </div>
@@ -82,8 +78,8 @@ const numberFormatter = new Intl.NumberFormat('id-ID')
           <dt class="text-[14px] font-normal text-text-secondary">
             Kurs Rupiah
           </dt>
-          <dd class="mt-3 whitespace-nowrap text-[18px] font-medium text-text-secondary">
-            Rp {{ numberFormatter.format(exchangeRate) }}
+          <dd class="mt-3 wrap-anywhere text-[18px] font-medium text-text-secondary">
+            {{ pageRate ? formatRmbRate(pageRate.estimatedRate) : '—' }}
           </dd>
         </dl>
 
@@ -98,10 +94,13 @@ const numberFormatter = new Intl.NumberFormat('id-ID')
           <dt class="text-[14px] font-normal text-primary-500">
             Total Pembayaran
           </dt>
-          <dd class="mt-3 whitespace-nowrap text-[20px] font-semibold text-primary-500">
-            Rp {{ numberFormatter.format(totalPayment) }}
+          <dd :data-snapshot-version="pageRate?.snapshotVersion" class="mt-3 wrap-anywhere text-[20px] font-semibold text-primary-500">
+            {{ totalPayment === null ? '—' : formatRmbTotal(totalPayment) }}
           </dd>
         </dl>
+      </div>
+      <div v-if="!pageRate" class="mt-4 text-center">
+        <MarketingSectionsRmbRateStatus />
       </div>
 
       <div class="mx-auto mt-8 grid max-w-[920px] gap-7 border-t-2 border-border-200 pt-8 md:grid-cols-3 md:gap-12">
@@ -110,7 +109,7 @@ const numberFormatter = new Intl.NumberFormat('id-ID')
             Kurs Rupiah
           </h3>
           <p class="mt-4 text-[14px] font-semibold text-text-secondary">
-            ¥ 1 = Rp {{ numberFormatter.format(exchangeRate) }}
+            ¥ 1 = {{ pageRate ? formatRmbRate(pageRate.estimatedRate) : '—' }}
           </p>
           <p class="mt-4 text-[14px] font-normal leading-[1.5] text-text-secondary">
             Kurs pada simulasi ini hanya contoh. Hubungi tim CS untuk mengetahui kurs yang berlaku saat transaksi.
@@ -122,7 +121,7 @@ const numberFormatter = new Intl.NumberFormat('id-ID')
             Biaya Admin Layanan
           </h3>
           <p class="mt-4 text-[14px] font-normal leading-[1.5] text-text-secondary">
-            Biaya admin pada contoh ini sebesar ¥ {{ numberFormatter.format(adminFeeRmb) }} dan ditambahkan ke nominal transfer sebelum dikonversi ke Rupiah.
+            Biaya admin{{ pageRate ? ` sebesar ${formatRmb(pageRate.adminFeeRmb)}` : '' }} ditambahkan ke nominal transfer sebelum dikonversi ke Rupiah.
           </p>
         </article>
 

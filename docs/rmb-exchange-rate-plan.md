@@ -2,10 +2,10 @@
 
 Tanggal: 4 Desember 2026.
 
-**Status: rencana disepakati, siap menjadi acuan implementasi.** Pengguna
+**Status: API dan CMS sudah direview; FE telah diverifikasi lokal dan menunggu review.** Pengguna
 mengonfirmasi pemahaman bersama pada penutup sesi GrillMe (Q17), termasuk
-retry terbatas dan validasi margin. Dokumen ini belum menjadi bukti implementasi,
-pengujian integrasi provider, atau deployment.
+retry terbatas dan validasi margin. Bukti lokal ada di plan API; integrasi akun
+provider nyata dan deployment belum dilakukan.
 
 ## Plan teknis per project
 
@@ -253,7 +253,7 @@ memunculkan hasil dari hardcoded 2700.
 
 ## 6. Rencana apps/cms
 
-Tempatkan pengaturan kurs pada `/settings` dengan shell dan komponen existing.
+Tempatkan pengaturan kurs pada menu **Kurs** (`/kurs`) dengan shell dan komponen existing.
 Gunakan Axios/Vue Query dan BFF Nuxt bersesi sesuai pola CMS. Backend tetap
 menegakkan `CMS_ACCESS`; semua akun CMS berizin tersebut boleh menyimpan margin.
 
@@ -282,8 +282,8 @@ CMS pada cakupan awal. Tidak perlu membuat role admin baru.
 - Hubungkan Nuxt BFF ke public backend melalui konfigurasi server existing.
   Gunakan SSR untuk nilai awal bila memungkinkan; hasil HTML tidak membocorkan key.
 - Semua bagian dalam satu halaman memakai snapshot yang sama, termasuk contoh
-  perhitungan breakdown. Tampilkan kurs estimasi, satuan Rp per ¥1, waktu sumber
-  dalam WIB, dan penjelasan estimasi dikonfirmasi kembali oleh CS.
+  perhitungan breakdown. Tampilkan kurs estimasi, satuan Rp per ¥1, dan
+  penjelasan estimasi dikonfirmasi kembali oleh CS. Waktu sumber tidak tampil di web publik.
 - Hapus literal `,00` di `RmbTransferEstimator.vue` agar angka pecahan tidak
   tampil sebagai `Rp 2.931,15,00`. Gunakan formatter yang sama untuk seluruh kurs.
 - Saat Hitung ditekan, baca snapshot terbaru dari backend tersimpan, validasi
@@ -322,30 +322,30 @@ dengan mereset pengaturan atau menghapus data sumber yang masih valid.
 ## 9. Checklist implementasi dan penerimaan
 
 Checkbox keputusan menandai hasil sesi; checklist implementasi tetap rencana.
-Belum ada implementasi fitur.
+API, CMS, dan web diimplementasikan dan diuji lokal; rilis belum dilakukan.
 
 - [x] Keputusan sisa kuota: B, retry saat gagal dengan melindungi slot utama.
 - [x] Konfirmasi akhir rincian retry, validasi margin, dan pemahaman bersama (Q17).
-- [ ] API: migration, margin awal, public/CMS read, update margin, kontrak OpenAPI.
-- [ ] Provider parser dan pengambilan production terjadwal dengan claim slot.
-- [ ] Uji API/provider boundary fake: sukses CNH sell; 401/429/timeout/5xx;
+- [x] API: migration, margin awal, public/CMS read, update margin, kontrak OpenAPI.
+- [x] Provider parser dan pengambilan production terjadwal dengan claim slot (fake).
+- [x] Uji API/provider boundary fake: sukses CNH sell; 401/429/timeout/5xx;
   body invalid; field hilang; timestamp lama; snapshot terakhir tidak tertimpa.
-- [ ] Uji kalender Senin–Jumat dan timezone; tidak berjalan akhir pekan;
+- [x] Uji kalender Senin–Jumat dan timezone; tidak berjalan akhir pekan;
   duplikasi instance/restart; anggaran/429; staging/dev tidak memakai provider.
-- [ ] Uji maksimal satu retry setelah sepuluh menit untuk gangguan sementara;
+- [x] Uji maksimal satu retry setelah sepuluh menit untuk gangguan sementara;
   401/403/429 dan payload invalid tidak retry; saldo 10 vs 11 untuk 10 slot
   mendatang; reservasi anggaran atomik dan request gagal tetap dihitung.
-- [ ] Uji update margin langsung tanpa request provider; job dan save serentak
+- [x] Uji update margin langsung tanpa request provider; job dan save serentak
   tidak saling menimpa; semua CMS_ACCESS boleh, tanpa sesi 401/tanpa izin 403.
-- [ ] Uji usia sumber kurang dari dan tepat 72 jam; Jumat ke Senin; response baru
+- [x] Uji usia sumber kurang dari dan tepat 72 jam; Jumat ke Senin; response baru
   berisi timestamp lama tidak memperpanjang validitas; margin save tidak meremajakan sumber.
 - [ ] Uji numerik contoh 2841.15 + 90, admin 50, total 3077708;
   margin nol, input invalid, desimal nominal, dan batas representasi aman.
-- [ ] CMS: save sukses/gagal, sesi habis, reload mempertahankan margin, preview,
+- [x] CMS (backend fake): save sukses/gagal, sesi habis, reload mempertahankan margin, preview,
   stale/unavailable, dan konflik perubahan bersamaan bila versi diterapkan.
-- [ ] Web: ketiga page, SSR/hydration, konsistensi snapshot, hitung ulang terbaru,
+- [x] Web: ketiga page, SSR/hydration, konsistensi snapshot, hitung ulang terbaru,
   tab lama tidak berubah diam-diam, unavailable dan tidak ada fetch provider dari browser.
-- [ ] UI mengikuti matriks 320, 390, 768, 1023, 1024, 1280, 1440 px dan laptop
+- [x] UI web mengikuti matriks 320, 390, 768, 1023, 1024, 1280, 1440 px dan laptop
   pendek; periksa horizontal overflow, wrapping, keyboard, focus, dan tap target.
   Periksa Figma 390/1440 bila tersedia; jika tidak, dokumentasikan keterbatasan.
 - [ ] Jalankan API lint/build/type-check dan integration/API suite yang diwajibkan

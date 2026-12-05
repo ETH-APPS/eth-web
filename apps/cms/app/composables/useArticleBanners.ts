@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { toast } from 'vue-sonner'
+import { isAxiosError } from 'axios'
 import type { ArticleBanner } from '#shared/types/article'
 import { createBanner as createBannerRequest, deleteBanner as deleteBannerRequest, listBanners, updateBanner as updateBannerRequest, type CreateBannerInput, type UpdateBannerInput } from '~/services/api/articles'
 
@@ -21,7 +23,9 @@ export function useArticleBanners() {
         ...(values ?? []).filter(item => item.id !== banner.id),
       ])
       void queryClient.invalidateQueries({ queryKey: bannerKey })
+      toast.success('Banner berhasil dibuat.')
     },
+    onError: () => toast.error('Banner gagal dibuat. Periksa isian dan gambar lalu coba lagi.'),
   })
 
   const updateMutation = useMutation({
@@ -32,7 +36,9 @@ export function useArticleBanners() {
         (values ?? []).map(item => item.id === banner.id ? banner : item)
       ))
       void queryClient.invalidateQueries({ queryKey: bannerKey })
+      toast.success('Perubahan banner berhasil disimpan.')
     },
+    onError: () => toast.error('Banner gagal disimpan. Periksa isian dan gambar lalu coba lagi.'),
   })
 
   const deleteMutation = useMutation({
@@ -43,6 +49,11 @@ export function useArticleBanners() {
         (values ?? []).filter(item => item.id !== id)
       ))
       void queryClient.invalidateQueries({ queryKey: bannerKey })
+      toast.success('Banner berhasil dihapus.')
+    },
+    onError: (error) => {
+      if (isAxiosError(error) && error.response?.status === 404) return
+      toast.error('Banner gagal dihapus. Periksa pemakaiannya lalu coba lagi.')
     },
   })
 

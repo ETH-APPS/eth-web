@@ -1,9 +1,8 @@
 # Plan teknis apps/api — kurs estimasi RMB
 
-Status: **belum diimplementasikan**. Mulai dari
+Status: **API terverifikasi lokal dan direview; belum dirilis**. Mulai dari
 [urutan lintas project](00-implementation-plan.md). Kontrak wire di bagian 4
-dipakai persis oleh CMS dan web. Nama file/model di sini adalah target baru,
-bukan klaim sudah tersedia.
+dipakai persis oleh CMS dan web. Bukti verifikasi dan batas aktivasi ada di bagian 9.
 
 ## 1. Bacaan dan source existing
 
@@ -164,6 +163,40 @@ CMS GET terbaru dalam transaksi yang konsisten. Mutation tidak memanggil provide
 Tidak mensyaratkan AuthorProfile dan tidak membatasi ke penulis tertentu.
 401 tanpa sesi/token; 403 tanpa CMS_ACCESS; 400 format field existing.
 
+Contoh PATCH sukses (GET CMS berikutnya mengembalikan shape yang sama):
+
+```json
+{
+  "request_id": "example-request-id",
+  "data": {
+    "marginRupiah": 100,
+    "marginVersion": 2,
+    "marginUpdatedAt": "2026-12-04T02:05:00.000Z",
+    "marginUpdatedById": "e1dcc78e-0e71-4a5e-ad44-933643bfb9ce",
+    "sourceStatus": "AVAILABLE",
+    "source": {
+      "bankCode": "bca", "currency": "CNH", "quoteCurrency": "IDR", "rateType": "tt-counter",
+      "sellRate": "2841.15", "sourceFetchedAt": "2026-12-04T02:00:00.000Z",
+      "receivedAt": "2026-12-04T02:00:02.000Z", "validUntil": "2026-12-07T02:00:00.000Z"
+    },
+    "effectiveRate": "2941.15",
+    "schedule": { "timezone": "Asia/Jakarta", "weekdays": [1, 2, 3, 4, 5], "times": ["09:00", "11:00", "14:00"] }
+  }
+}
+```
+
+PATCH dengan `expectedVersion: 1` berikutnya mendapat 409:
+
+```json
+{
+  "request_id": "example-request-id",
+  "error": {
+    "code": "RMB_MARGIN_VERSION_CONFLICT",
+    "message": "RMB margin version has changed; reload the settings"
+  }
+}
+```
+
 ### Ketentuan pembacaan dan penyimpanan
 
 - Baca settings beserta current snapshot sebagai satu query relasional atau
@@ -179,9 +212,11 @@ Tidak mensyaratkan AuthorProfile dan tidak membatasi ke penulis tertentu.
 
 ## 5. Boundary provider
 
-Gunakan native fetch server dengan timeout 10 detik dan redirect ditolak;
+Gunakan `node:https` dengan timeout 10 detik dan redirect ditolak;
 URL tetap `https://use.api.co.id/api/bank-rates?bank_code=bca`, bukan input CMS.
-Disable segala retry tersembunyi. Parse hasil sebagai unknown dan narrow.
+Pada Node 24, native fetch dapat mengirim ulang HTTP 421 secara internal.
+Satu request HTTPS tanpa pooling menjaga satu hit per claim tanpa dependency
+baru. Parse hasil sebagai unknown dan narrow.
 
 1. Klasifikasi status HTTP sebelum membaca body sebagai data kurs.
 2. Pastikan is_success true, bank_code bca, rate object, tt-counter object,
@@ -243,8 +278,7 @@ Interface CLI yang perlu dibuat dan didokumentasikan:
 pnpm --filter api rmb-rate:budget --starts-at=<ISO-UTC> --ends-at=<ISO-UTC> --external-used=<integer>
 ```
 
-Command ini adalah target baru setelah script package diimplementasikan, bukan
-command yang sudah tersedia. Bila row periode yang sama ada, CLI hanya boleh
+Jalankan command setelah build. Bila periode yang sama ada, CLI hanya boleh
 memperbarui externalUsed/reconciledAt dengan lock; jangan mereset attemptsUsed
 atau exhausted otomatis. Perubahan batas periode yang sudah mempunyai attempt
 ditolak. Jadwal pemeliharaan periode berikutnya harus tercatat pada runbook.
@@ -328,9 +362,19 @@ Laporkan command yang benar-benar dijalankan, hasil, dan celah integrasi nyata.
 
 ## 9. Handoff ke project berikutnya
 
-- [ ] Tambahkan bukti migration dan checks, tanpa menyebut belum diuji sebagai lulus.
-- [ ] Simpan contoh response GET/PATCH/error sesuai kontrak bagian 4 dan OpenAPI.
-- [ ] Dokumentasikan script budget beserta input, periode selanjutnya, dan rekonsiliasi.
-- [ ] Pastikan semua CMS_ACCESS boleh, tanpa AuthorProfile requirement.
-- [ ] Serahkan API yang bekerja dengan fixture ke CMS/web; live provider tetap
-  menunggu header/key/quota preflight yang tercatat.
+- [x] Migration `20261204120000_rmb_rate` dan sembilan migration sebelumnya
+  lulus di PostgreSQL 18.4 `eth_rmb_api_stage_test`; deploy ulang tidak ada
+  pending migration dan `prisma migrate diff` tidak mendeteksi drift.
+- [x] `db:validate`, `lint` (0 warning/error), `build`, `exec tsc --noEmit -p
+  tsconfig.json`, dan `git diff --check` lulus. Full `test:e2e` lulus 166/166
+  pada 9 file (34 tes RMB); provider/transport fake. Satu percobaan sebelumnya
+  timeout pada tes auth existing; rerun tanpa build paralel lulus.
+- [x] Contoh GET/PATCH/error ada di bagian 4 dan [README API](../../apps/api/README.md#kurs-estimasi-rmb);
+  OpenAPI dan akses CMS tanpa AuthorProfile diuji lewat HTTP.
+- [x] CLI budget didokumentasikan. Smoke CLI hasil build di database terisolasi:
+  provision, update pemakaian, dan penolakan overlap lulus.
+- [x] SQL fixture staging dari README diuji dua kali di database terisolasi:
+  satu snapshot dibuat, pengulangan tidak membuat snapshot baru, margin tetap.
+- [x] Review API selesai sebelum tahap CMS, sesuai handoff pengguna.
+- [ ] Staging/production belum dirilis. Header efektif akun dan periode reset
+  belum diverifikasi. Tidak ada hit akun nyata.

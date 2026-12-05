@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { toast } from 'vue-sonner'
 import { useQueryClient } from '@tanstack/vue-query'
 import { getCmsUser, loginCms, logoutCms } from '~/services/api/auth'
 
@@ -34,8 +35,10 @@ export function useAuth() {
     try {
       await loginCms($api, email, password)
       await session.fetch()
+      toast.success('Berhasil masuk ke CMS.')
     } catch (error) {
       loginError.value = messageOf(error)
+      toast.error(loginError.value)
       throw error
     } finally {
       isLoggingIn.value = false
@@ -52,6 +55,9 @@ export function useAuth() {
     isLoggingOut.value = true
     try {
       await logoutCms($api)
+      toast.success('Anda telah keluar dari CMS.')
+    } catch {
+      toast.error('Sesi di perangkat ini diakhiri, tetapi logout API belum dapat dikonfirmasi.')
     } finally {
       queryClient.clear()
       await session.clear()
