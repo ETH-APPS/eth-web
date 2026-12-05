@@ -14,7 +14,7 @@ const supportServices = [
     icon: Landmark,
     title: 'Jasa Transfer RMB',
     description:
-      'Fasilitas pembayaran kilat dan aman ke rekening bank China, Alipay, WeChat Pay, atau tagihan 1688 dengan kurs real-time dan bukti transfer resmi.',
+      'Fasilitas pembayaran kilat dan aman ke rekening bank China, Alipay, WeChat Pay, atau tagihan 1688 dengan konfirmasi kurs oleh CS dan bukti transfer resmi.',
     ctaLabel: 'Selengkapnya',
     to: '/transfer-rmb',
   },

@@ -12,6 +12,35 @@ rilis dan CMS dijalankan sebelum web. Pemasangan helper langsung ke entry point
 pada bagian riwayat di bawah adalah prosedur legacy, bukan prosedur setelah
 bootstrap launcher.
 
+## Aktivasi kurs estimasi RMB
+
+Tahap API dapat dirilis dengan scheduler disabled, melalui migration additive
+sebelum startup API. Jangan aktifkan scheduler atau pasang key di staging,
+CMS, ataupun web. Compose existing memuat env API melalui `API_ENV_FILE`;
+tidak perlu port, network, atau service baru. Simpan konfigurasi production
+hanya di `/etc/eth-cms/production/api.env` yang root-owned.
+
+1. Verifikasi periode reset dan pemakaian akun yang sebenarnya. Dengan scheduler
+   tetap disabled, lakukan satu preflight provider terkontrol dengan satu header
+   yang dipilih. Rekonsiliasi hit tersebut sebagai pemakaian luar ledger, termasuk
+   jika gagal; jangan menyalin key, header lengkap, atau body ke log/laporan.
+   Dokumentasi provider mencantumkan `x-api-co-id` dan endpoint Deprecated;
+   header efektif untuk akun ini dan periode reset belum diverifikasi.
+2. Provisi periode aktif (dan periode berikutnya sebelum reset) dengan
+   [CLI budget](../apps/api/README.md#operasional-budget-dan-rilis). Pada image
+   runtime production yang sudah dirilis, operator dapat memakai executable
+   `node dist/rmb-rate/configure-rmb-rate-budget.js` dalam container API dengan
+   tiga argumen yang sama. Pastikan target database production benar.
+3. Setelah preflight diterima, set `RMB_RATE_DEPLOYMENT_ENV=production`, header
+   terverifikasi dan key privat, lalu `RMB_RATE_SCHEDULER_ENABLED=true`.
+   Terapkan env dengan recreate API melalui prosedur operasi/rilis yang berlaku;
+   restart container saja tidak membaca ulang env file. Pantau ledger dan
+   freshness setelah slot berikutnya; tidak ada fetch langsung saat startup.
+4. Jika 429, periksa pemakaian akun dan hentikan pengambilan ekstra; CLI tidak
+   membuka periode yang exhausted. Jika aktivasi harus dibatalkan, kembali ke
+   disabled dan recreate API. Rollback image mempertahankan migration, margin,
+   snapshot, dan ledger; jangan drop tabel atau reset kuota.
+
 ## Aktivasi perbaikan promosi merge PR
 
 Bagian ini menyimpan riwayat perbaikan sebelum launcher. Instalasi langsung

@@ -249,7 +249,7 @@ export const faqContentByPath: Record<string, MarketingFaqContent> = {
       {
         question: 'Bagaimana menentukan nilai kurs RMB yang berlaku untuk transaksi saya?',
         answer:
-          'Nilai kurs RMB menggunakan patokan harga real-time transparan yang diperbarui setiap hari sesuai fluktuasi pasar finansial. Kurs yang Anda dapatkan akan dikunci (rate lock) saat Anda mengonfirmasi pesanan transfer bersama Account Manager kami.',
+          'Kurs estimasi di website mengacu pada kurs jual BCA dan diperbarui secara terjadwal. Kurs final dikonfirmasi dan dikunci (rate lock) saat Anda mengonfirmasi pesanan transfer bersama tim kami.',
       },
       {
         question: 'Apakah aman bayar ke supplier via 1688 / Taobao / Alipay tanpa risiko pembekuan akun?',

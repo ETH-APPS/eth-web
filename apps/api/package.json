@@ -25,7 +25,8 @@
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
-    "staff:create": "node --env-file=.env dist/auth/create-staff.js"
+    "staff:create": "node --env-file=.env dist/auth/create-staff.js",
+    "rmb-rate:budget": "node --env-file-if-exists=.env dist/rmb-rate/configure-rmb-rate-budget.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1177.0",

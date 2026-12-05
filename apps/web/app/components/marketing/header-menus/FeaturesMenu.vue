@@ -83,7 +83,7 @@ async function submitTracking() {
               />
             </span>
             <span class="mt-2 block text-xs leading-6 text-text-tertiary">
-              Simulasi hitung konversi Rupiah ke Yuan (RMB) secara real-time dengan kurs kompetitif dan transparan.
+              Hitung estimasi biaya transfer RMB dengan kurs yang diperbarui secara terjadwal.
             </span>
           </span>
         </NuxtLink>

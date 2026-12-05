@@ -10,7 +10,7 @@ const benefits = [
   {
     icon: kursIcon,
     title: 'Kurs Kompetitif & Transparan',
-    description: 'Dapatkan penawaran nilai tukar RMB terbaik yang diupdate secara real-time tanpa ada biaya tersembunyi.',
+    description: 'Lihat kurs estimasi RMB yang diperbarui secara terjadwal dan konfirmasikan kurs transaksi bersama CS.',
   },
   {
     icon: truckBoltIcon,

@@ -27,7 +27,7 @@ const services = [
   },
   {
     title: 'JASA TRANSFER RMB',
-    description: 'Proses pembayaran ke supplier di China cepat, transparan, dan tanpa limit. Menggunakan kurs realtime yang kompetitif lengkap dengan bukti kuitansi resmi untuk pembukuan bisnis.',
+    description: 'Proses pembayaran ke supplier di China cepat, transparan, dan tanpa limit. Kurs transaksi dikonfirmasi oleh CS dan dilengkapi kuitansi resmi untuk pembukuan bisnis.',
     eyebrow: 'Proses Cepat & Legal',
     image: transferUrl,
     imageAlt: 'Pembayaran transfer RMB berhasil melalui ponsel dan kartu kredit',

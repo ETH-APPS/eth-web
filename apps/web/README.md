@@ -1,5 +1,32 @@
 # Nuxt Minimal Starter
 
+## Kurs estimasi RMB
+
+`/`, `/transfer-rmb`, dan `/calculator-transfer-rmb` membaca public `GET /rmb-rate`
+melalui BFF no-store `/api/rmb-rate` dengan `NUXT_API_BASE_URL` privat existing.
+Tidak ada autentikasi, key provider, polling, atau retry otomatis. Satu context
+per halaman menyediakan kurs saat SSR dan dipakai juga oleh contoh perhitungan.
+Hitung selalu mengambil snapshot baru. Hasil yang sudah tampil tidak berubah
+diam-diam; kurs final dikonfirmasi CS.
+
+Verifikasi dari root (build sebelum suite BFF/SSR):
+
+```sh
+pnpm --filter web build
+pnpm --filter web test:rmb-rate
+pnpm --filter web test:calculator
+pnpm --filter web typecheck
+git diff --check
+CHROME_BIN=/path/to/chrome RMB_BROWSER_ARTIFACTS=/tmp/web-rmb-rate-artifacts node apps/web/tests/rmb-rate-browser.mjs
+```
+
+Browser smoke biasa memakai API fake loopback. Untuk smoke dengan NestJS dan
+CMS lokal, arahkan `RMB_SMOKE_BACKEND_ORIGIN` dan `RMB_SMOKE_CMS_ORIGIN` ke
+instance terisolasi, isi `RMB_SMOKE_CMS_EMAIL`/`RMB_SMOKE_CMS_PASSWORD` dengan
+akun fixture `CMS_ACCESS`, dan gunakan database disposable dengan margin awal
+90, sumber 2841.15, scheduler disabled, dan tanpa key. Smoke ini menyimpan
+margin 100. Prosedur dan hasil ada di [handoff web](../../docs/rmb-rate/03-web-plan.md#10-hasil-verifikasi-lokal).
+
 ## Artikel dari API
 
 Halaman `/artikel`, pencarian, tag, detail, dan profil penulis memakai backend

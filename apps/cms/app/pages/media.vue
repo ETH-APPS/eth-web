@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { isAxiosError } from 'axios'
+import { toast } from 'vue-sonner'
 import { ChevronDown, Upload } from 'lucide-vue-next'
 import type { ArticleAssetKind, CmsMediaItem, CmsMediaKind, MediaGalleryStatus } from '#shared/types/article'
 import { deleteArticleAsset, listArticleAssets, updateArticleAsset, uploadArticleAsset } from '~/services/api/articles'
@@ -28,7 +29,6 @@ const uploadKind = ref<ArticleAssetKind>('ARTICLE_COVER')
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 const uploading = ref(false)
 const uploadError = ref('')
-const uploadMessage = ref('')
 const maxBytes = 5 * 1024 * 1024
 const supportedTypes = ['image/jpeg', 'image/png', 'image/webp']
 const sizeFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 })
@@ -43,7 +43,6 @@ const detailDialog = useTemplateRef<HTMLDialogElement>('detailDialog')
 const galleryTitle = useTemplateRef<HTMLHeadingElement>('galleryTitle')
 const confirmingDelete = ref(false)
 const saving = ref(false)
-const galleryNotice = ref('')
 const detailError = ref('')
 
 async function openDetails(asset: CmsMediaItem) {
@@ -57,13 +56,11 @@ async function openDetails(asset: CmsMediaItem) {
 function toggleArchiveView() {
   page.value = 1
   status.value = status.value === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE'
-  galleryNotice.value = ''
 }
 
 async function changeAsset(action: 'delete' | 'restore') {
   const asset = selectedAsset.value
   if (!asset || saving.value) return
-  galleryNotice.value = ''
   detailError.value = ''
   saving.value = true
   try {
@@ -72,7 +69,7 @@ async function changeAsset(action: 'delete' | 'restore') {
     detailDialog.value?.close()
     galleryTitle.value?.focus()
     page.value = 1
-    galleryNotice.value = action === 'delete' ? 'Aset dan file berhasil dihapus permanen.' : 'Aset dipulihkan ke galeri.'
+    toast.success(action === 'delete' ? 'Aset dan file berhasil dihapus permanen.' : 'Aset dipulihkan ke galeri.')
     await queryClient.invalidateQueries({ queryKey })
   } catch (error) {
     const status = isAxiosError(error) ? error.response?.status : undefined
@@ -81,6 +78,7 @@ async function changeAsset(action: 'delete' | 'restore') {
       : status === 409
         ? 'Aset masih dipakai artikel, draft, atau banner. Lepaskan gambar dari konten tersebut sebelum menghapusnya.'
         : 'Perubahan aset gagal disimpan. Coba lagi.'
+    toast.error(detailError.value)
   } finally {
     saving.value = false
   }
@@ -89,7 +87,6 @@ async function changeAsset(action: 'delete' | 'restore') {
 async function upload() {
   if (uploading.value) return
   uploadError.value = ''
-  uploadMessage.value = ''
   const file = fileInput.value?.files?.[0]
   if (!file || !supportedTypes.includes(file.type) || file.size > maxBytes) {
     uploadError.value = 'Pilih gambar JPEG, PNG, atau WebP dengan ukuran maksimal 5 MB.'
@@ -103,13 +100,14 @@ async function upload() {
     page.value = 1
     status.value = 'ACTIVE'
     if (kind.value) kind.value = uploadKind.value
-    uploadMessage.value = 'Gambar berhasil diunggah.'
+    toast.success('Gambar berhasil diunggah.')
     await queryClient.invalidateQueries({ queryKey })
   } catch (error) {
     const status = isAxiosError(error) ? error.response?.status : undefined
     uploadError.value = status === 400 || status === 413
       ? 'Gambar ditolak. Pastikan file tidak rusak, formatnya JPEG, PNG, atau WebP, dan ukurannya maksimal 5 MB.'
       : 'Gambar gagal diunggah. Coba lagi.'
+    toast.error(uploadError.value)
   } finally {
     uploading.value = false
   }
@@ -140,14 +138,13 @@ async function upload() {
         </label>
         <label class="flex min-w-0 flex-col gap-1 text-[12px] font-normal text-text-secondary sm:flex-1">
           File gambar
-          <input ref="fileInput" type="file" required :accept="supportedTypes.join(',')" :disabled="uploading" aria-describedby="media-upload-hint" :class="controlClass" class="w-full font-normal file:mr-2 file:rounded file:border-0 file:bg-primary-500 file:px-2 file:py-1 file:text-white" @change="uploadError = ''; uploadMessage = ''">
+          <input ref="fileInput" type="file" required :accept="supportedTypes.join(',')" :disabled="uploading" aria-describedby="media-upload-hint" :class="controlClass" class="w-full font-normal file:mr-2 file:rounded file:border-0 file:bg-primary-500 file:px-2 file:py-1 file:text-white" @change="uploadError = ''">
         </label>
         <button type="submit" :disabled="uploading" class="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary-500 px-5 text-[13px] font-semibold text-white hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:opacity-50">
           <Upload :size="16" aria-hidden="true" /> {{ uploading ? 'Mengunggah…' : 'Unggah gambar' }}
         </button>
       </form>
       <p v-if="uploadError" role="alert" class="mt-3 text-[12px] text-error-700">{{ uploadError }}</p>
-      <p v-else-if="uploadMessage" role="status" class="mt-3 text-[12px] text-green-800">{{ uploadMessage }}</p>
     </section>
 
     <section class="min-w-0 rounded-xl border border-border-200 bg-white p-4 sm:p-6" aria-labelledby="media-gallery-title">
@@ -173,7 +170,6 @@ async function upload() {
         </div>
       </div>
 
-      <p role="status" class="text-[12px] text-green-800" :class="galleryNotice && 'mt-3'">{{ galleryNotice }}</p>
       <p v-if="isPending" role="status" class="py-10 text-center text-[13px] text-text-tertiary">Memuat media…</p>
       <div v-else-if="isError" class="py-10 text-center text-[13px] text-text-secondary">
         <p role="alert" class="mb-3">Galeri media belum dapat dimuat.</p>

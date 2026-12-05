@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { toast } from 'vue-sonner'
+import { isAxiosError } from 'axios'
 import type { ArticleTaxonomy } from '#shared/types/article'
 import {
   createTaxonomy,
@@ -16,6 +18,7 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
   const { $api } = useNuxtApp()
   const queryClient = useQueryClient()
   const queryKey = ['articles', resource] as const
+  const label = resource === 'categories' ? 'Kategori' : 'Tag'
 
   const query = useQuery({
     queryKey,
@@ -31,7 +34,9 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
         sortByName([...(values ?? []).filter(value => value.id !== item.id), item])
       ))
       void queryClient.invalidateQueries({ queryKey })
+      toast.success(`${label} “${item.name}” berhasil ditambahkan.`)
     },
+    onError: () => toast.error(`${label} gagal ditambahkan. Periksa isian lalu coba lagi.`),
   })
 
   const updateMutation = useMutation({
@@ -42,6 +47,11 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
         sortByName((values ?? []).map(value => (value.id === item.id ? item : value)))
       ))
       void queryClient.invalidateQueries({ queryKey: ['articles'] })
+      toast.success(`${label} “${item.name}” berhasil diperbarui.`)
+    },
+    onError: (error) => {
+      if (isAxiosError(error) && error.response?.status === 404) return
+      toast.error(`${label} gagal diperbarui. Periksa isian lalu coba lagi.`)
     },
   })
 
@@ -53,6 +63,11 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
         (values ?? []).filter(value => value.id !== id)
       ))
       void queryClient.invalidateQueries({ queryKey: ['articles'] })
+      toast.success(`${label} berhasil dihapus.`)
+    },
+    onError: (error) => {
+      if (isAxiosError(error) && error.response?.status === 404) return
+      toast.error(`${label} gagal dihapus. Periksa pemakaiannya lalu coba lagi.`)
     },
   })
 

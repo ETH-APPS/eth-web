@@ -113,9 +113,6 @@ async function handleSubmit() {
         {{ isLoggingIn ? 'Memproses...' : 'Masuk' }}
       </button>
     </form>
-    <p class="mt-5 rounded-full border border-border-200 px-4 py-2.5 text-center text-[13px] font-medium text-primary-500">
-      Belum punya akun?
-    </p>
     <p class="mt-5 text-center text-[11px] leading-5 text-text-tertiary">
       Akses CMS diberikan oleh tim ETH Cargo.
     </p>

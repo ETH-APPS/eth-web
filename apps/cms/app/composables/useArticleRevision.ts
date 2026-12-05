@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { toast } from 'vue-sonner'
 import { useQueryClient } from '@tanstack/vue-query'
 import { createArticleRevisionDraft } from '~/services/api/articles'
 
@@ -24,6 +25,7 @@ export function useArticleRevision() {
         : status === 403 ? 'Akun ini tidak memiliki akses CMS. Periksa izin sebelum mencoba lagi.'
           : status === 404 ? 'Artikel tidak ditemukan atau bukan milik Anda. Perbarui daftar dan coba lagi.'
             : 'Draft revisi gagal dibuka. Periksa koneksi lalu pilih aksi revisi lagi.'
+      toast.error(revisionError.value)
     } finally {
       pendingArticleId.value = undefined
     }

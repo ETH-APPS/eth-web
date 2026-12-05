@@ -88,7 +88,7 @@ export const faqDirectoryGroups: readonly FaqDirectoryGroup[] = [
       {
         question: 'Bagaimana cara menghitung total tagihan untuk layanan transfer ini?',
         answer:
-          'Kami mengedepankan transparansi tanpa biaya tersembunyi. Total tagihan dihitung menggunakan rumus baku: (Nominal RMB yang ditransfer + Biaya Transfer RMB) × Kurs Harian. Nilai kurs mengikuti pembaruan harian dari bank nasional (BCA), sehingga Anda disarankan untuk menghubungi tim kami guna mengunci kurs (lock rate) hari ini.',
+          'Estimasi dihitung dengan rumus (nominal RMB + biaya admin dalam RMB) × kurs estimasi. Kurs website mengacu pada kurs jual BCA dan diperbarui secara terjadwal. Hubungi tim kami untuk konfirmasi dan penguncian kurs transaksi.',
       },
       {
         question: 'Berapa besaran Biaya Admin (Fee Transfer) yang dikenakan?',

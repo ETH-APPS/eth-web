@@ -1,0 +1,283 @@
+// Run after build with CHROME_BIN. No browser dependency or live provider needed.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { pages, startRateFixture, startWeb } from './rmb-rate-fixture.mjs'
+
+const chromePath = process.env.CHROME_BIN
+if (!chromePath) throw new Error('Set CHROME_BIN to the absolute Chrome/Chromium path')
+const artifacts = process.env.RMB_BROWSER_ARTIFACTS ?? join(tmpdir(), 'web-rmb-rate-artifacts')
+const profile = await mkdtemp(join(tmpdir(), 'web-rmb-chrome-'))
+const integration = process.env.RMB_SMOKE_BACKEND_ORIGIN
+const cms = process.env.RMB_SMOKE_CMS_ORIGIN
+let fixture, web, chrome
+const sockets = []
+
+async function connect(target) {
+  const ws = new WebSocket(target.webSocketDebuggerUrl)
+  sockets.push(ws)
+  await once(ws, 'open')
+  let seq = 0
+  const pending = new Map()
+  const requests = []
+  const hydrationWarnings = []
+  ws.onmessage = ({ data }) => {
+    const message = JSON.parse(data)
+    if (message.id) {
+      pending.get(message.id)?.(message)
+      pending.delete(message.id)
+    } else if (message.method === 'Network.requestWillBeSent') {
+      requests.push(message.params.request.url)
+    } else if (message.method === 'Runtime.consoleAPICalled') {
+      hydrationWarnings.push(...message.params.args.map(arg => arg.value).filter(value => typeof value === 'string' && /hydration.*mismatch/i.test(value)))
+    }
+  }
+  function c(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++seq
+      pending.set(id, message => message.error ? reject(new Error(`${method}: ${message.error.message}`)) : resolve(message.result))
+      ws.send(JSON.stringify({ id, method, params }))
+    })
+  }
+  async function js(expression) {
+    const response = await c('Runtime.evaluate', { expression, returnByValue: true, userGesture: true })
+    if (response.exceptionDetails) throw new Error(`Browser expression failed: ${expression}: ${response.exceptionDetails.exception?.description}`)
+    return response.result.value
+  }
+  async function wait(expression) {
+    for (let attempt = 0; attempt < 180; attempt++) {
+      if (await js(expression).catch(() => false)) return
+      await delay(30)
+    }
+    throw new Error(`Browser condition timed out: ${expression}`)
+  }
+  await c('Page.enable')
+  await c('Network.enable')
+  await c('Runtime.enable')
+  await c('Emulation.setFocusEmulationEnabled', { enabled: true })
+  return { c, js, wait, requests, hydrationWarnings }
+}
+
+const q = selector => `document.querySelector(${JSON.stringify(selector)})`
+const bodyHas = text => `document.body.innerText.includes(${JSON.stringify(text)})`
+const fill = (tab, selector, value, event = 'input') => tab.js(`(()=>{const el=${q(selector)};el.value=${JSON.stringify(value)};el.dispatchEvent(new Event(${JSON.stringify(event)},{bubbles:true}))})()`)
+const submit = (tab, page) => tab.js(`${q(`${page.form} button[type=submit]`)}.click()`)
+const reset = (tab, page) => tab.js(`${q(`${page.form} button[type=button]`)}.click()`)
+const output = page => q(`${page.form} output[data-snapshot-version]`)
+const total = (tab, page, text, version) => tab.wait(`${output(page)}?.textContent.trim() === ${JSON.stringify(text)} && ${output(page)}.dataset.snapshotVersion === ${JSON.stringify(version)}`)
+const assertNoProvider = tab => assert.ok(tab.requests.every(url => !/^https?:/.test(url) || !/(^|\.)api\.co\.id$/i.test(new URL(url).hostname)))
+
+async function navigate(tab, origin, path, expression) {
+  await tab.c('Page.navigate', { url: `${origin}${path}` })
+  await tab.wait(`location.href === ${JSON.stringify(`${origin}${path}`)} && document.readyState === 'complete' && (${expression})`)
+  await delay(180)
+}
+
+async function calculate(tab, page, amount = '1000.00') {
+  await fill(tab, page.amount, amount)
+  await submit(tab, page)
+}
+
+async function testFake(tab) {
+  const { state } = fixture
+  for (const page of pages) {
+    const reads = state.reads.length
+    await navigate(tab, web.origin, page.path, bodyHas('Rp 2.931,15'))
+    assert.equal(state.reads.length, reads + 1, `${page.path}: SSR only, no hydration refetch`)
+    await calculate(tab, page)
+    await total(tab, page, 'Rp 3.077.708', 'fixture:1')
+    assert.equal(await tab.js(`!document.querySelector('time[datetime=${JSON.stringify(state.sourceFetchedAt)}]')`), true)
+    assert.equal(state.reads.length, reads + 2)
+  }
+  const page = pages[2]
+  const breakdown = q('#rmb-calculation-breakdown [data-snapshot-version]')
+  state.estimatedRate = '2941.15'; state.version = 'fixture:2'
+  const reads = state.reads.length
+  await tab.js("window.dispatchEvent(new Event('focus'))")
+  await delay(250)
+  await total(tab, page, 'Rp 3.077.708', 'fixture:1')
+  assert.equal(state.reads.length, reads)
+  await submit(tab, page)
+  await total(tab, page, 'Rp 3.088.208', 'fixture:2')
+  assert.equal(await tab.js(`${breakdown}.dataset.snapshotVersion`), 'fixture:2')
+
+  state.mode = 'disconnect'
+  await submit(tab, page)
+  await tab.wait(bodyHas('Kurs estimasi gagal dimuat'))
+  await total(tab, page, 'Rp 3.088.208', 'fixture:2')
+  assert.equal(await tab.js(bodyHas('Hasil sebelumnya')), true)
+  assert.equal(await tab.js(`!${breakdown}`), true)
+  await calculate(tab, page, '1100')
+  await tab.wait(`!${q(`${page.form} button[type=submit]`)}.disabled`)
+  assert.equal(await tab.js(`!${output(page)}`), true)
+  state.mode = 'ok'; state.wait = 450
+  const beforeDouble = state.reads.length
+  await tab.js(`${q(page.form)}.requestSubmit(); ${q(page.form)}.requestSubmit()`)
+  await tab.wait(bodyHas('Menghitung…'))
+  await delay(520)
+  assert.equal(state.reads.length, beforeDouble + 1)
+
+  for (const invalidate of [() => reset(tab, page), () => fill(tab, page.amount, '1200'), () => fill(tab, `${page.form} select`, 'Bank of China', 'change')]) {
+    await calculate(tab, page)
+    await tab.wait(bodyHas('Menghitung…'))
+    await invalidate()
+    await delay(520)
+    assert.equal(await tab.js(`!${output(page)}`), true)
+  }
+  await calculate(tab, page)
+  await tab.wait(bodyHas('Menghitung…'))
+  // Existing footer link uses client routing.
+  await tab.js(`${q('footer a[href="/transfer-rmb"]')}.click()`)
+  await tab.wait("location.pathname === '/transfer-rmb'")
+  state.wait = 0
+  await tab.wait(bodyHas('Rp 2.941,15'))
+  await tab.js('history.back()')
+  await tab.wait(`location.pathname === '${page.path}' && ${bodyHas('Rp 2.941,15')}`)
+  assert.equal(await tab.js(`!${output(page)}`), true)
+
+  await tab.js(`window.__rmbNow = Date.now; Date.now = () => ${Date.parse(state.validUntil)}`)
+  await calculate(tab, page)
+  await tab.wait(bodyHas('Kurs estimasi belum diperbarui'))
+  assert.equal(await tab.js(`!${output(page)}`), true)
+  await tab.js('Date.now = window.__rmbNow')
+  for (const [mode, message] of [['unavailable', 'belum tersedia'], ['expired', 'belum diperbarui'], ['disconnect', 'gagal dimuat']]) {
+    state.mode = mode
+    await navigate(tab, web.origin, page.path, bodyHas(`Kurs estimasi ${message}`))
+    assert.equal(await tab.js(`${bodyHas('Hubungi CS untuk konfirmasi kurs')} && !${bodyHas('Rp 2.700')} && !${output(page)}`), true)
+  }
+  state.mode = 'ok'
+  await navigate(tab, web.origin, '/', bodyHas('Rp 2.941,15'))
+  await fill(tab, '#home-cargo-estimator-cargo-service', 'Air Cargo', 'change')
+  await tab.wait(`!!${q('#home-cargo-estimator [name=weight]')}`)
+  await fill(tab, '#home-cargo-estimator-shipping-price', '12000')
+  await fill(tab, '#home-cargo-estimator [name=weight]', '2')
+  await fill(tab, '#home-cargo-estimator [name=box-count]', '3')
+  await tab.js(`${q('#home-cargo-estimator button[type=submit]')}.click()`)
+  await tab.wait(bodyHas('72.000'))
+  assertNoProvider(tab)
+  assert.deepEqual(tab.hydrationWarnings, [])
+  console.log('Fake API: all pages, hydration, no focus refresh, margin 90→100, double submit, reset/input/account/navigation races, exact expiry, stale-cache failures, cargo (Rp72.000), no browser provider')
+}
+
+async function matrix(tab) {
+  await mkdir(artifacts, { recursive: true })
+  const { state } = fixture
+  for (const [i, page] of pages.entries()) {
+    await navigate(tab, web.origin, page.path, bodyHas('Rp 2.941,15'))
+    for (const [width, height] of [[320, 800], [390, 844], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 540]]) {
+      await tab.c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+      const normal = 'Rp 3.088.208'
+      await calculate(tab, page, '1000.00')
+      await total(tab, page, normal, 'fixture:2')
+      const metrics = () => tab.js(`(()=>{
+        const root=${q(page.form)}, scope=${q(page.section)};
+        const hasOverflow=el=>el.scrollWidth>el.clientWidth+1;
+        const boxes=[root, root.querySelector('output'), ...scope.querySelectorAll('time, [role=status]'), ...(document.querySelector('#rmb-calculation-breakdown')?.querySelectorAll('dl, dd') ?? [])].filter(Boolean);
+        return { doc:hasOverflow(document.documentElement), overflow:boxes.filter(el=>el.getClientRects().length&&hasOverflow(el)).map(el=>el.outerHTML.slice(0,160)), hamburger:!!document.querySelector('[aria-label="Buka menu navigasi"]').getClientRects().length, controls:[...root.querySelectorAll('input, select, button')].map(el=>{const r=el.getBoundingClientRect();return [r.width,r.height]}) };
+      })()`)
+      const normalMetrics = await metrics()
+      assert.equal(normalMetrics.doc, false, `${page.path} ${width} document overflow`)
+      assert.deepEqual(normalMetrics.overflow, [], `${page.path} ${width} normal overflow`)
+      assert.equal(normalMetrics.hamburger, width < 1024)
+      assert.ok(normalMetrics.controls.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, path: page.path, normalMetrics }))
+      await tab.js(`${q(page.amount)}.focus()`)
+      await tab.c('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+      await tab.c('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+      assert.equal(await tab.js(`document.activeElement === ${q(`${page.form} select`)} && getComputedStyle(document.activeElement).boxShadow !== 'none'`), true, `${page.path} ${width} tab focus`)
+      if (width === 390 || width === 1440) {
+        await tab.js(`${q(page.form)}.scrollIntoView({block:'center',behavior:'instant'}); document.activeElement.blur()`)
+        await delay(140)
+        const shot = await tab.c('Page.captureScreenshot', { format: 'png' })
+        await writeFile(join(artifacts, `${['home', 'transfer', 'calculator'][i]}-${width}.png`), Buffer.from(shot.data, 'base64'))
+      }
+      await calculate(tab, page, '999999999999999999999.99')
+      await total(tab, page, 'Rp 2.941.150.000.000.000.000.147.028', 'fixture:2')
+      assert.deepEqual((await metrics()).overflow, [], `${page.path} ${width} long number overflow`)
+      state.mode = 'disconnect'
+      await submit(tab, page)
+      await tab.wait(bodyHas('Kurs estimasi gagal dimuat'))
+      const errorMetrics = await metrics()
+      assert.equal(errorMetrics.doc, false)
+      assert.deepEqual(errorMetrics.overflow, [], `${page.path} ${width} error overflow`)
+      state.mode = 'ok'
+      console.log(`${page.path} ${width}×${height}: overflow=0, wrapping/focus/touch/nav OK`)
+    }
+  }
+  assertNoProvider(tab)
+  assert.deepEqual(tab.hydrationWarnings, [])
+}
+
+async function testIntegration(tab, cmsTab) {
+  const page = pages[2]
+  const read = async () => (await (await fetch(`${integration}/rmb-rate`)).json()).data
+  const before = await read()
+  assert.equal(before.estimatedRate, '2931.15')
+  await navigate(tab, web.origin, page.path, bodyHas('Rp 2.931,15'))
+  await calculate(tab, page)
+  await total(tab, page, 'Rp 3.077.708', before.snapshotVersion)
+  await navigate(cmsTab, cms, '/login', `!!${q('#email')}`)
+  await fill(cmsTab, '#email', process.env.RMB_SMOKE_CMS_EMAIL)
+  await fill(cmsTab, '#password', process.env.RMB_SMOKE_CMS_PASSWORD)
+  await cmsTab.js(`${q('form button[type=submit]')}.click()`)
+  await cmsTab.wait("location.pathname === '/dashboard'")
+  await navigate(cmsTab, cms, '/kurs', `${q('#rmb-margin')}?.value === '90'`)
+  await fill(cmsTab, '#rmb-margin', '100')
+  await cmsTab.js(`${q('form button[type=submit]')}.click()`)
+  await cmsTab.wait(bodyHas('Margin tersimpan: 100'))
+  assert.equal(await cmsTab.js(bodyHas('berhasil disimpan')), false)
+  await navigate(cmsTab, cms, '/kurs', `${q('#rmb-margin')}?.value === '100'`)
+  const after = await read()
+  assert.equal(after.estimatedRate, '2941.15')
+  assert.equal(after.adminFeeRmb, '50.00')
+  assert.equal(after.sourceFetchedAt, before.sourceFetchedAt)
+  assert.equal(after.validUntil, before.validUntil)
+  assert.notEqual(after.snapshotVersion, before.snapshotVersion)
+  await total(tab, page, 'Rp 3.077.708', before.snapshotVersion)
+  await submit(tab, page)
+  await total(tab, page, 'Rp 3.088.208', after.snapshotVersion)
+  for (const other of pages.slice(0, 2)) {
+    await navigate(tab, web.origin, other.path, bodyHas('Rp 2.941,15'))
+    await calculate(tab, other)
+    await total(tab, other, 'Rp 3.088.208', after.snapshotVersion)
+  }
+  assertNoProvider(tab); assertNoProvider(cmsTab)
+  console.log('NestJS/PostgreSQL: CMS login/save/reload 90→100; public rate 2931.15→2941.15, new version, source/validity/admin unchanged; old total stable then new total on all pages')
+}
+
+try {
+  if (!integration) fixture = await startRateFixture()
+  web = await startWeb(integration ?? fixture.backendOrigin)
+  chrome = spawn(chromePath, ['--headless', '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const origin = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Chrome did not start')), 10_000)
+    chrome.once('error', error => { clearTimeout(timer); reject(error) })
+    chrome.stderr.on('data', chunk => {
+      const match = String(chunk).match(/DevTools listening on (ws:\/\/\S+)/)
+      if (match) { clearTimeout(timer); resolve(`http://${new URL(match[1]).host}`) }
+    })
+  })
+  const [target] = (await (await fetch(`${origin}/json/list`)).json()).filter(target => target.type === 'page')
+  const tab = await connect(target)
+  const { product } = await tab.c('Browser.getVersion')
+  console.log(product)
+  if (integration) {
+    const other = await (await fetch(`${origin}/json/new?about:blank`, { method: 'PUT' })).json()
+    await testIntegration(tab, await connect(other))
+  } else {
+    await testFake(tab)
+    await matrix(tab)
+    console.log(`Screenshots: ${artifacts}`)
+  }
+} finally {
+  for (const socket of sockets) socket.close()
+  if (chrome?.pid && chrome.exitCode === null && chrome.signalCode === null) {
+    const exited = once(chrome, 'exit'); chrome.kill(); await exited
+  }
+  await web?.stop()
+  await fixture?.stop()
+  await rm(profile, { recursive: true, force: true })
+}
