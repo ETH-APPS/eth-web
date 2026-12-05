@@ -1,91 +1,32 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, Search } from 'lucide-vue-next'
+import { getPolicyContent, policies, policyDirectoryPath, policyNavigation, policyPath } from '~/constants/policyDocuments'
 
-interface PolicyNavigationGroup {
-  label: string
-  items: readonly {
-    id: string
-    label: string
-  }[]
-}
-
-interface PolicyContentBlock {
-  type: 'paragraph' | 'list'
-  text?: string
-  items?: readonly string[]
-}
-
-interface PolicyDocumentItem {
-  id: string
-  title: string
-  updatedAt: string
-  updatedAtIso: string
-  content: readonly PolicyContentBlock[]
-}
-
-const props = defineProps<{
-  navigation: readonly PolicyNavigationGroup[]
-  documents: readonly PolicyDocumentItem[]
-  initialPolicyId?: string
-}>()
+const props = defineProps<{ slug: string }>()
 
 const searchQuery = ref('')
 const isMobileTocOpen = ref(false)
-const documentTop = ref<HTMLElement>()
-const activePolicyId = ref(
-  props.initialPolicyId
-  || props.navigation[0]?.items[0]?.id
-  || props.documents[0]?.id
-  || '',
-)
+const activeDocument = computed(() => policies.find(policy => policy.slug === props.slug))
+const content = computed(() => getPolicyContent(props.slug))
+const relatedDocuments = computed(() => policies.filter(policy => policy.slug !== props.slug).slice(0, 2))
 
-const activeDocument = computed(() => (
-  props.documents.find(document => document.id === activePolicyId.value)
-  || props.documents[0]
-))
-
-const activeDocumentIndex = computed(() => (
-  props.documents.findIndex(document => document.id === activeDocument.value?.id)
-))
-
-const previousDocument = computed(() => {
-  const index = activeDocumentIndex.value
-  return index > 0 ? props.documents[index - 1] : undefined
-})
-
-const nextDocument = computed(() => {
-  const index = activeDocumentIndex.value
-  return index >= 0 && index < props.documents.length - 1
-    ? props.documents[index + 1]
-    : undefined
+watch(() => props.slug, () => {
+  isMobileTocOpen.value = false
+  searchQuery.value = ''
 })
 
 const filteredNavigation = computed(() => {
   const query = searchQuery.value.trim().toLocaleLowerCase('id')
-  if (!query) return props.navigation
+  if (!query) return policyNavigation
 
-  return props.navigation
+  return policyNavigation
     .map(group => ({
       ...group,
-      items: group.items.filter(item => item.label.toLocaleLowerCase('id').includes(query)),
+      items: group.items.filter(item => item.title.toLocaleLowerCase('id').includes(query)),
     }))
     .filter(group => group.items.length > 0)
 })
 
-function selectPolicy(policyId: string, shouldScroll = true) {
-  activePolicyId.value = policyId
-  isMobileTocOpen.value = false
-
-  if (!shouldScroll)
-    return
-
-  nextTick(() => {
-    documentTop.value?.scrollIntoView({
-      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-      block: 'start',
-    })
-  })
-}
 </script>
 
 <template>
@@ -93,9 +34,9 @@ function selectPolicy(policyId: string, shouldScroll = true) {
     <UiContainer>
       <div class="hidden flex-col gap-5 pb-7 sm:flex-row sm:items-center sm:justify-between lg:flex">
         <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-[10px] text-text-disable">
-          <NuxtLink to="/">Home</NuxtLink>
+          <NuxtLink to="/">Beranda</NuxtLink>
           <ChevronRight :size="14" aria-hidden="true" />
-          <NuxtLink to="/legalities">Legals</NuxtLink>
+          <NuxtLink :to="policyDirectoryPath">Kebijakan &amp; Ketentuan</NuxtLink>
           <ChevronRight :size="14" aria-hidden="true" />
           <span aria-current="page" class="font-medium text-primary-500">{{ activeDocument?.title }}</span>
         </nav>
@@ -146,7 +87,7 @@ function selectPolicy(policyId: string, shouldScroll = true) {
             :aria-expanded="isMobileTocOpen"
             @click="isMobileTocOpen = !isMobileTocOpen"
           >
-            <span>Table of Content</span>
+            <span>Kebijakan &amp; Ketentuan</span>
             <ChevronDown :size="20" class="shrink-0 transition-transform duration-200" :class="isMobileTocOpen ? 'rotate-180' : ''" aria-hidden="true" />
           </button>
         </div>
@@ -162,7 +103,7 @@ function selectPolicy(policyId: string, shouldScroll = true) {
           <nav
             v-show="isMobileTocOpen"
             id="mobile-policy-toc"
-            aria-label="Table of Content"
+            aria-label="Kebijakan & Ketentuan"
             class="absolute inset-x-0 top-full max-h-[calc(100dvh-7rem)] overflow-y-auto bg-bg-0 px-4 pb-4 pt-3 shadow-[0_14px_28px_rgba(15,23,42,0.14)]"
           >
             <label class="relative block">
@@ -180,21 +121,20 @@ function selectPolicy(policyId: string, shouldScroll = true) {
 
             <div v-if="filteredNavigation.length" class="mt-2">
               <div v-for="group in filteredNavigation" :key="group.label">
+                <p class="mt-2 text-[14px] font-medium text-text-disable">{{ group.label }}</p>
                 <ul class="space-y-1">
-                  <li v-for="item in group.items" :key="item.id">
-                    <button
-                      type="button"
+                  <li v-for="item in group.items" :key="item.slug">
+                    <NuxtLink
+                      :to="policyPath(item.slug)"
                       class="flex min-h-11 w-full items-center gap-3 rounded-lg px-1 text-left text-[12px] transition-colors focus-visible:outline-2 focus-visible:outline-primary-500"
-                      :class="item.id === activePolicyId ? 'font-medium text-primary-500' : 'text-text-secondary hover:text-primary-500'"
-                      :aria-current="item.id === activePolicyId ? 'true' : undefined"
-                      aria-controls="policy-document"
-                      @click="selectPolicy(item.id)"
+                      :class="item.slug === slug ? 'font-medium text-primary-500' : 'text-text-secondary hover:text-primary-500'"
+                      @click="isMobileTocOpen = false"
                     >
                       <span class="flex size-4 shrink-0 items-center justify-center">
-                        <ArrowUpRight v-if="item.id !== activePolicyId" :size="16" aria-hidden="true" />
+                        <ArrowUpRight v-if="item.slug !== slug" :size="16" aria-hidden="true" />
                       </span>
-                      <span>{{ item.label }}</span>
-                    </button>
+                      <span>{{ item.title }}</span>
+                    </NuxtLink>
                   </li>
                 </ul>
                 <div class="my-4 h-px w-24 bg-border-200" aria-hidden="true" />
@@ -202,9 +142,9 @@ function selectPolicy(policyId: string, shouldScroll = true) {
             </div>
             <p v-else class="mt-5 text-[14px] text-text-tertiary">Kebijakan tidak ditemukan.</p>
 
-            <NuxtLink to="/legalities" class="mt-2 flex min-h-11 items-center gap-3 px-1 text-[14px] text-text-tertiary focus-visible:outline-2 focus-visible:outline-primary-500">
+            <NuxtLink :to="policyDirectoryPath" class="mt-2 flex min-h-11 items-center gap-3 px-1 text-[14px] text-text-tertiary focus-visible:outline-2 focus-visible:outline-primary-500">
               <ArrowLeft :size="16" aria-hidden="true" />
-              Back to Legalities
+              Kembali ke Kebijakan &amp; Ketentuan
             </NuxtLink>
           </nav>
         </Transition>
@@ -213,7 +153,7 @@ function selectPolicy(policyId: string, shouldScroll = true) {
       <div class="mt-6 grid items-start gap-6 lg:mt-8 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-8">
         <nav aria-labelledby="other-policies-title" class="hidden rounded-2xl border border-border-200 bg-bg-0 p-4 shadow-[0_6px_14px_rgba(15,23,42,0.09)] lg:sticky lg:top-28 lg:block">
           <h2 id="other-policies-title" class="mb-4 text-[16px] font-medium text-primary-700">
-            Other Policies
+            Kebijakan &amp; Ketentuan
           </h2>
 
           <div v-if="filteredNavigation.length" class="space-y-4">
@@ -231,26 +171,23 @@ function selectPolicy(policyId: string, shouldScroll = true) {
               <ul class="text-[12px] leading-[18px]">
                 <li
                   v-for="item in group.items"
-                  :key="item.id"
+                  :key="item.slug"
                 >
-                  <button
-                    type="button"
+                  <NuxtLink
+                    :to="policyPath(item.slug)"
                     class="group flex w-full items-center justify-between gap-3 py-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
-                    :class="item.id === activePolicyId
+                    :class="item.slug === slug
                       ? 'font-medium text-primary-500'
                       : 'text-text-secondary hover:text-primary-500'"
-                    :aria-current="item.id === activePolicyId ? 'true' : undefined"
-                      aria-controls="policy-document"
-                    @click="selectPolicy(item.id)"
                   >
-                    <span>{{ item.label }}</span>
+                    <span>{{ item.title }}</span>
                     <ArrowRight
-                      v-if="item.id === activePolicyId"
+                      v-if="item.slug === slug"
                       :size="14"
                       aria-hidden="true"
                       class="shrink-0"
                     />
-                  </button>
+                  </NuxtLink>
                 </li>
               </ul>
             </section>
@@ -261,64 +198,52 @@ function selectPolicy(policyId: string, shouldScroll = true) {
           </p>
         </nav>
 
-        <article id="policy-document" ref="documentTop" aria-labelledby="policy-document-title" class="min-w-0 scroll-mt-28">
+        <article id="policy-document" aria-labelledby="policy-document-title" class="min-w-0 scroll-mt-28">
           <header v-if="activeDocument">
             <h1 id="policy-document-title" class="text-[32px] font-semibold leading-tight text-text-secondary lg:text-[36px]">
               {{ activeDocument.title }}
             </h1>
-            <div class="mt-3 flex items-center gap-3 text-[16px] text-text-secondary">
-              <span>Update</span>
-              <span class="h-px w-6 bg-border-300" aria-hidden="true" />
-              <time :datetime="activeDocument.updatedAtIso">{{ activeDocument.updatedAt }}</time>
+            <div v-if="content" class="mt-3 flex flex-wrap items-center gap-3 text-[16px] text-text-secondary">
+              <span>Terakhir diupdate</span>
+              <span class="h-px w-6 shrink-0 bg-border-300" aria-hidden="true" />
+              <time :datetime="content.updatedAtIso">{{ content.updatedAt }}</time>
             </div>
           </header>
 
-          <div v-if="activeDocument" :key="activeDocument.id" class="mt-9 space-y-6 text-justify text-[14px] leading-[1.65] text-text-secondary lg:text-left">
-            <template v-for="(block, index) in activeDocument.content" :key="index">
-              <p v-if="block.type === 'paragraph'">
-                {{ block.text }}
-              </p>
-              <ol
-                v-else
-                class="ml-7 list-decimal space-y-1"
-              >
-                <li v-for="item in block.items" :key="item">
-                  {{ item }}
+          <div v-if="content" class="mt-9 space-y-4 text-[14px] leading-[1.65] text-text-secondary">
+            <p>{{ content.intro }}</p>
+            <section v-for="(section, index) in content.sections" :key="section.title">
+              <h2 class="text-[18px] leading-snug">{{ index + 1 }}. {{ section.title }}</h2>
+              <ul class="mt-3 list-disc space-y-3 pl-5">
+                <li v-for="item in section.items" :key="typeof item === 'string' ? item : item.label" class="wrap-break-word">
+                  <template v-if="typeof item === 'string'">{{ item }}</template>
+                  <template v-else><strong>{{ item.label }}:</strong> {{ item.text }}</template>
                 </li>
-              </ol>
-            </template>
+              </ul>
+            </section>
           </div>
+          <p v-else class="mt-9 text-[14px] leading-[1.65] text-text-secondary">
+            Dokumen ini belum tersedia. Silakan hubungi tim Marketing ETH Cargo untuk informasi lebih lanjut.
+          </p>
 
           <footer
-            v-if="previousDocument || nextDocument"
             class="mt-10 border-t border-border-200 pt-6"
           >
             <p class="text-left text-[16px] font-medium text-text-tertiary">
-              Another Policies
+              Kebijakan &amp; Ketentuan Lain
             </p>
             <div class="mt-6 flex flex-col items-start gap-5 text-[14px] font-normal text-text-tertiary lg:grid lg:grid-cols-2 lg:items-stretch">
-              <button
-                v-if="previousDocument"
-                type="button"
-                class="group flex min-h-11 items-center gap-3 text-left transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:min-h-0"
-                @click="selectPolicy(previousDocument.id)"
+              <NuxtLink
+                v-for="(policy, index) in relatedDocuments"
+                :key="policy.slug"
+                :to="policyPath(policy.slug)"
+                class="group flex min-h-11 items-center gap-3 text-left transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:min-h-0 lg:justify-between"
+                :class="index === 1 ? 'lg:border-l lg:border-border-200 lg:pl-5' : ''"
               >
-                <ArrowLeft :size="17" aria-hidden="true" class="lg:hidden" />
-                <ChevronLeft :size="17" aria-hidden="true" class="hidden transition-transform group-hover:-translate-x-0.5 lg:block" />
-                <span>{{ previousDocument.title }}</span>
-              </button>
-              <span v-else class="hidden lg:block" />
-
-              <button
-                v-if="nextDocument"
-                type="button"
-                class="group flex min-h-11 items-center gap-3 text-left transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:min-h-0 lg:justify-end lg:text-right"
-                @click="selectPolicy(nextDocument.id)"
-              >
-                <ArrowLeft :size="17" aria-hidden="true" class="lg:hidden" />
-                <span>{{ nextDocument.title }}</span>
-                <ChevronRight :size="17" aria-hidden="true" class="hidden transition-transform group-hover:translate-x-0.5 lg:block" />
-              </button>
+                <ArrowLeft v-if="index === 0" :size="17" aria-hidden="true" class="shrink-0" />
+                <ArrowRight v-else :size="17" aria-hidden="true" class="shrink-0 lg:order-last" />
+                <span>{{ policy.title }}</span>
+              </NuxtLink>
             </div>
           </footer>
         </article>
