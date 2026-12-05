@@ -14,6 +14,7 @@ import iconInstagram from '~/assets/images/marketing/instagram.png?no-inline'
 import iconTiktok from '~/assets/images/marketing/tiktok.png?no-inline'
 import iconYoutube from '~/assets/images/marketing/youtube.png?no-inline'
 import linkedinIcon from '~/assets/images/marketing/linkedin.png'
+import { policyDirectoryPath } from '~/constants/policyDocuments'
 
 const currentYear = new Date().getFullYear()
 const route = useRoute()
@@ -119,7 +120,7 @@ const navigationGroups = [
     links: [
       { label: 'Tentang Kami', to: '/about-us' },
       { label: 'FAQ', to: '/faq' },
-      { label: 'Syarat & Ketentuan', to: '/terms-and-conditions' },
+      { label: 'Syarat & Ketentuan', to: policyDirectoryPath },
     ],
   },
 ] as const

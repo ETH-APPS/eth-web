@@ -5,6 +5,7 @@ import {
 } from 'lucide-vue-next'
 import ContractIcon from '../ContractIcon.vue'
 import QuestionMarkIcon from '../QuestionMarkIcon.vue'
+import { policyDirectoryPath } from '~/constants/policyDocuments'
 
 const sections = [
   {
@@ -30,7 +31,7 @@ const sections = [
     title: 'Legalitas & Kebijakan',
     items: [
       {
-        to: '/terms-and-conditions',
+        to: policyDirectoryPath,
         label: 'Syarat & Ketentuan Layanan',
         icon: ContractIcon,
         description: 'Ketentuan hukum, kebijakan klaim asuransi kargo, tanggung jawab pengiriman, dan regulasi kepabeanan.',
