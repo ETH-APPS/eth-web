@@ -20,6 +20,7 @@ import ShippingContainerIcon from './ShippingContainerIcon.vue'
 import logoUrl from '~/assets/images/brand/logo-white.webp'
 import chinaFlagUrl from '~/assets/images/flag/china.png'
 import { quoteNavigation } from '~/constants/navigation'
+import { policyDirectoryPath } from '~/constants/policyDocuments'
 import { multinationalCountries, multinationalCountryPath } from '~/constants/multinationalCountries'
 
 const emit = defineEmits<{
@@ -95,7 +96,7 @@ const informationSections = [
     title: 'Legalitas & Kebijakan',
     items: [
       {
-        to: '/terms-and-conditions',
+        to: policyDirectoryPath,
         label: 'Syarat & Ketentuan Layanan',
         description: 'Ketentuan hukum, kebijakan klaim asuransi kargo, tanggung jawab pengiriman, dan regulasi kepabeanan.',
         icon: ContractIcon,
