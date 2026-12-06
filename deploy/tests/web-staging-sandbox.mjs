@@ -14,7 +14,6 @@ const helperPath = scenario === 'managed_payload'
 const composePath = '/etc/eth-web/staging/web.compose.yaml'
 const containers = {
   production: { project: 'eth-web', service: 'web', running: true, healthy: true },
-  gateway: { project: 'eth-web', service: 'gateway', running: true, healthy: true },
   tunnel: { project: 'eth-web-named-tunnel', service: 'cloudflared', running: true },
   cms: { project: 'eth-cms-production', service: 'cms', running: true },
   api: { project: 'eth-cms-production', service: 'api', running: true },
@@ -101,12 +100,23 @@ if (args[0] === 'inspect') {
   else throw new Error('Unexpected inspect format: ' + format);
   process.exit(0);
 }
+if (args[0] === 'exec') {
+  if (args[1] !== 'current' || args[2] !== 'node') throw new Error('Wrong staging probe target');
+  const path = args.at(-1);
+  if (!['/api/article-homepage', '/artikel'].includes(path)) throw new Error('Unexpected article probe');
+  state.probes.push(path); save();
+  const fail = (path === '/api/article-homepage' && ['article_homepage_failure', 'article_rollback'].includes(state.scenario))
+    || (path === '/artikel' && state.scenario === 'article_page_failure')
+    || state.scenario === 'article_redirect';
+  process.exit(fail ? 1 : 0);
+}
 if (args[0] === 'image' && args[1] === 'inspect') {
   if (!state.images[args.at(-1)]) process.exit(1);
   if (args.includes('--format')) console.log(state.images[args.at(-1)]);
   process.exit(0);
 }
 if (args[0] === 'build') {
+  if (value('--build-arg') !== 'NUXT_NOINDEX=true') throw new Error('Staging build must preserve noindex without Caddy');
   state.mutations.push('build'); save();
   if (state.scenario === 'build_failure') process.exit(1);
   state.images[value('--tag')] = state.sha; save(); process.exit(0);
@@ -135,23 +145,10 @@ if (args[0] === 'compose') {
 throw new Error('Unexpected Docker boundary: ' + args);
 `, { mode: 0o755 })
 
-fs.writeFileSync('/test/bin/curl', `#!/usr/local/bin/node
-const fs = require('node:fs');
-const file = '/test/state.json';
-const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-const args = process.argv.slice(2);
-if (args[args.indexOf('--header') + 1] !== 'Host: staging.ethcargoindo.com') throw new Error('Wrong staging Host header');
-const path = new URL(args.at(-1)).pathname;
-if (!['/api/article-homepage', '/artikel'].includes(path)) throw new Error('Unexpected article probe');
-state.probes.push(path); fs.writeFileSync(file, JSON.stringify(state));
-console.log(state.scenario === 'article_redirect' ? '302' : '200');
-process.exit((path === '/api/article-homepage' && ['article_homepage_failure', 'article_rollback'].includes(state.scenario)) || (path === '/artikel' && state.scenario === 'article_page_failure') ? 22 : 0);
-`, { mode: 0o755 })
-
 const result = spawnSync('/bin/bash', [helperPath], { input: sha + '\n', encoding: 'utf8', timeout: 30_000 })
 const output = result.stdout + result.stderr
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
-for (const id of ['production', 'gateway', 'tunnel', 'cms', 'api', 'postgres', 'legacy']) {
+for (const id of ['production', 'tunnel', 'cms', 'api', 'postgres', 'legacy']) {
   assert.deepEqual(final.containers[id], initial.containers[id], `${id} changed`)
 }
 if (['bootstrap', 'upgrade', 'managed_payload'].includes(scenario)) {

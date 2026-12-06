@@ -177,7 +177,6 @@ wait_database_ready() {
 
 production_unchanged() {
   [[ "$(single_container_id web "$WEB_PROJECT_NAME")" == "$PRODUCTION_WEB_ID" ]] \
-    && [[ "$(single_container_id gateway "$WEB_PROJECT_NAME")" == "$PRODUCTION_GATEWAY_ID" ]] \
     && [[ "$(single_container_id cloudflared "$TUNNEL_PROJECT_NAME")" == "$PRODUCTION_TUNNEL_ID" ]]
 }
 
@@ -286,12 +285,9 @@ flock -n 7 || fail 'web deployment is running; retry after it settles'
 
 PRODUCTION_WEB_ID="$(single_container_id web "$WEB_PROJECT_NAME")"
 readonly PRODUCTION_WEB_ID
-PRODUCTION_GATEWAY_ID="$(single_container_id gateway "$WEB_PROJECT_NAME")"
-readonly PRODUCTION_GATEWAY_ID
 PRODUCTION_TUNNEL_ID="$(single_container_id cloudflared "$TUNNEL_PROJECT_NAME")"
 readonly PRODUCTION_TUNNEL_ID
 wait_healthy "$PRODUCTION_WEB_ID" 1 || fail 'production web is not healthy before production deployment'
-wait_healthy "$PRODUCTION_GATEWAY_ID" 1 || fail 'production gateway is not healthy before production deployment'
 
 log 'fetching origin/main with the read-only deploy key'
 git_as_ethapps "$REPO_DIR" fetch --force --no-tags \
@@ -489,5 +485,5 @@ printf '{"sourceSha":"%s","artifactSourceSha":"%s","sourceTree":"%s","imageTag":
   > "$MANIFEST_PATH"
 
 swap_started=false
-log "successfully deployed ${TARGET_SHA} using staging artifacts ${ARTIFACT_SHA}; staging, production web, gateway, and tunnel are unchanged"
+log "successfully deployed ${TARGET_SHA} using staging artifacts ${ARTIFACT_SHA}; staging, production web, and tunnel are unchanged"
 log "release manifest: ${MANIFEST_PATH}"

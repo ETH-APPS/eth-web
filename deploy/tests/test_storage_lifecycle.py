@@ -58,7 +58,6 @@ class FakeCommands:
                 ("eth-cms-production", "cms", "eth-cms-web", 7),
                 ("eth-cms-staging", "postgres", "postgres", None),
                 ("eth-cms-production", "postgres", "postgres", None),
-                ("eth-web", "gateway", "caddy", None),
                 ("eth-web-named-tunnel", "cloudflared", "cloudflare/cloudflared", None)):
             self.container_records.append({"Id": project + "-" + service,
                 "Image": self.find(family, number)["Id"] if number else image_id(family),

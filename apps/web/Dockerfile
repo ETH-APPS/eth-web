@@ -1,6 +1,8 @@
 # ---------- Tahap 1: build ----------
 FROM node:24-slim AS build
 WORKDIR /repo
+ARG NUXT_NOINDEX=false
+ENV NUXT_NOINDEX=${NUXT_NOINDEX}
 
 # Corepack membaca "packageManager" di package.json,
 # jadi versi pnpm di sini sama dengan di Mac.

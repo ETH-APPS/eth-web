@@ -19,7 +19,6 @@ const image = 'eth-crm:' + tag
 const oldImage = 'eth-crm:' + oldSha.slice(0,12)
 const hasOld = ['upgrade','rollback','production_rollback','route_fallback','alias_failure'].includes(scenario)
 const containers = {
-  gateway: {project:'eth-web',service:'gateway',healthy:true,image:'caddy:2'},
   web: {project:'eth-web',service:'web',healthy:true,image:'web:live'},
   tunnel: {project:'eth-web-named-tunnel',service:'cloudflared',healthy:true,image:'cloudflared:live'},
   api: {project:'eth-cms-production',service:'api',healthy:true,image:'api:live'},
@@ -94,6 +93,13 @@ if(a[0]==='inspect'){
  else if(f.includes('.Aliases'))console.log(s.scenario==='alias_failure'&&c.image===('${image}')?'web\\n'+s.service:s.service);
  else throw new Error('Unknown inspect');process.exit(0);
 }
+if(a[0]==='exec'){
+ const target=Object.entries(s.containers).find(([id])=>id===a[1]);
+ if(!target||target[1].project!==s.project||a[2]!=='node')throw new Error('Wrong CRM probe target');
+ const candidate=target[1].image==='${image}';
+ const bad=(s.scenario==='route_fallback'||s.scenario==='redirect')&&candidate;
+ process.exit(bad?1:0);
+}
 if(a[0]==='image'&&a[1]==='inspect'){
  const i=s.images[a.at(-1)]??Object.values(s.images).find(i=>i.id===a.at(-1));if(!i)process.exit(1);
  if(a.includes('--format'))console.log(value('--format').includes('.Id')?i.id:i.revision);process.exit(0);
@@ -119,15 +125,6 @@ if(a[0]==='compose'){
  }
 }
 throw new Error('Unsafe or unexpected Docker operation: '+a);
-`,{mode:0o755})
-fs.writeFileSync('/test/bin/curl',`#!/usr/local/bin/node
-const fs=require('node:fs');const s=JSON.parse(fs.readFileSync('/test/state.json','utf8'));const a=process.argv.slice(2);
-const expected=s.scope==='staging'?'crm-staging.ethcargoindo.com':'crm.ethcargoindo.com';
-if(a[a.indexOf('--header')+1]!=='Host: '+expected)throw new Error('Wrong CRM hostname');
-const path=new URL(a.at(-1)).pathname;const candidate=s.containers.current?.image==='${image}';
-const bad=s.scenario==='route_fallback'&&candidate;
-console.log(path==='/api/health'?'{"status":"ok"}':bad?'<title>Other app</title>':'<title>Segera hadir | ETH Cargo CRM</title>');
-console.log(s.scenario==='redirect'?'302':'200');
 `,{mode:0o755})
 const result=spawnSync('/bin/bash',[helperPath,...(scenario==='arguments'?['unexpected']:[])],{
  input:scenario==='invalid_sha'?'no\n':scenario==='extra_input'?sha+'\nextra\n':sha+'\n',

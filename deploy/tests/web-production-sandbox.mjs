@@ -20,7 +20,6 @@ const initial = {
       image: `eth-web-web:${sameImage ? tag : oldTag}`,
       api: scenario !== 'same_missing_api_url', network: scenario !== 'same_wrong_network', cross: false,
       configHash: scenario === 'same_config_changed' ? 'd'.repeat(64) : configHash },
-    gateway: { id: 'gateway', project: 'eth-web', service: 'gateway', healthy: true },
     tunnel: { id: 'tunnel', project: 'eth-web-named-tunnel', service: 'cloudflared' },
   },
 }
@@ -92,6 +91,18 @@ if (args[0] === 'inspect') {
   else throw new Error('Unexpected inspect format: ' + format);
   process.exit(0);
 }
+if (args[0] === 'exec') {
+  if (args[1] !== state.containers.web.id || args[2] !== 'node') throw new Error('Wrong web probe target');
+  const path = args.at(-1);
+  if (path === '/favicon-eth.png') process.exit(0);
+  if (!['/api/article-homepage', '/artikel'].includes(path)) throw new Error('Unexpected article probe');
+  state.probes.push(path); save();
+  const candidate = state.containers.web.image.endsWith(state.tag);
+  const fail = candidate && ((path === '/api/article-homepage' && ['article_homepage_failure', 'same_articles_fail'].includes(state.scenario))
+    || (path === '/artikel' && state.scenario === 'article_page_failure')
+    || state.scenario === 'article_redirect');
+  process.exit(fail ? 1 : 0);
+}
 if (args[0] === 'image' && args[1] === 'inspect') {
   const image = state.images[args.at(-1)]; if (!image) process.exit(1);
   if (args.includes('--format')) console.log(image);
@@ -114,26 +125,11 @@ if (args[0] === 'compose') {
 }
 throw new Error('Unexpected Docker boundary: ' + args);
 `, { mode: 0o755 })
-fs.writeFileSync('/test/bin/curl', `#!/usr/local/bin/node
-const fs = require('node:fs');
-const file = '/test/state.json';
-const state = JSON.parse(fs.readFileSync(file, 'utf8'));
-const args = process.argv.slice(2);
-const path = new URL(args.at(-1)).pathname;
-if (path === '/favicon-eth.png') process.exit(0);
-if (args[args.indexOf('--header') + 1] !== 'Host: ethcargoindo.com') throw new Error('Wrong production Host header');
-if (!['/api/article-homepage', '/artikel'].includes(path)) throw new Error('Unexpected article probe');
-state.probes.push(path); fs.writeFileSync(file, JSON.stringify(state));
-console.log(state.scenario === 'article_redirect' ? '302' : '200');
-const fail = state.containers.web.image.endsWith(state.tag) && ((path === '/api/article-homepage' && ['article_homepage_failure', 'same_articles_fail'].includes(state.scenario)) || (path === '/artikel' && state.scenario === 'article_page_failure'));
-process.exit(fail ? 22 : 0);
-`, { mode: 0o755 })
-
 const result = spawnSync('/bin/bash', [helperPath], { input: sha + '\n', encoding: 'utf8', timeout: 30_000 })
 const output = result.stdout + result.stderr
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
 assert(!output.includes(secret), 'secret leaked to output')
-for (const id of ['gateway', 'tunnel']) assert.deepEqual(final.containers[id], initial.containers[id])
+assert.deepEqual(final.containers.tunnel, initial.containers.tunnel)
 const success = ['upgrade', 'build_upgrade', 'already_deployed', 'same_missing_api_url', 'same_wrong_network', 'same_config_changed'].includes(scenario)
 if (success) {
   assert.equal(result.status, 0, output)
