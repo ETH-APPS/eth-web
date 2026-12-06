@@ -6,6 +6,9 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   telemetry: false,
   ssr: false,
+  routeRules: {
+    '/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
+  },
   app: {
     head: {
       title: 'Segera hadir | ETH Cargo CRM',

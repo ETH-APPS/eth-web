@@ -177,7 +177,7 @@ class Lifecycle:
 
     def services(self, containers):
         active = {}
-        required = {("eth-web", "web"), ("eth-web", "gateway"),
+        required = {("eth-web", "web"),
                     ("eth-web-staging", "staging-web"),
                     ("eth-web-named-tunnel", "cloudflared")}
         required.update(("eth-cms-" + scope, service)

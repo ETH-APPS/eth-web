@@ -211,7 +211,6 @@ build_image() {
 
 production_unchanged() {
   [[ "$(single_container_id web "$WEB_PROJECT_NAME")" == "$PRODUCTION_WEB_ID" ]] \
-    && [[ "$(single_container_id gateway "$WEB_PROJECT_NAME")" == "$PRODUCTION_GATEWAY_ID" ]] \
     && [[ "$(single_container_id cloudflared "$TUNNEL_PROJECT_NAME")" == "$PRODUCTION_TUNNEL_ID" ]]
 }
 
@@ -238,12 +237,9 @@ flock -n 9 || fail 'another CMS staging deployment is already running'
 
 PRODUCTION_WEB_ID="$(single_container_id web "$WEB_PROJECT_NAME")"
 readonly PRODUCTION_WEB_ID
-PRODUCTION_GATEWAY_ID="$(single_container_id gateway "$WEB_PROJECT_NAME")"
-readonly PRODUCTION_GATEWAY_ID
 PRODUCTION_TUNNEL_ID="$(single_container_id cloudflared "$TUNNEL_PROJECT_NAME")"
 readonly PRODUCTION_TUNNEL_ID
 wait_healthy "$PRODUCTION_WEB_ID" 1 || fail 'production web is not healthy before staging deployment'
-wait_healthy "$PRODUCTION_GATEWAY_ID" 1 || fail 'production gateway is not healthy before staging deployment'
 
 log 'fetching origin/staging with the read-only deploy key'
 git_as_ethapps "$REPO_DIR" fetch --force --no-tags \
@@ -370,4 +366,4 @@ wait_healthy "$CMS_ID" 180 || fail 'staging CMS did not become healthy'
 production_unchanged || fail 'production containers changed during staging deployment'
 
 swap_started=false
-log "successfully deployed ${TARGET_SHA}; production web, gateway, and tunnel are unchanged"
+log "successfully deployed ${TARGET_SHA}; production web and tunnel are unchanged"
