@@ -1,5 +1,19 @@
 # Lifecycle storage VM
 
+## Pembaruan tanpa Caddy — 6 Desember 2026
+
+Tool VM sudah dipasang dari production SHA
+`d063b1d0884d380e01fea8972ed1cfe2e555757b` melalui installer; policy existing
+dipertahankan. Gateway tidak lagi menjadi layanan wajib. Dry-run sebelum
+penghentian Caddy lulus dengan kandidat `images=0 worktrees=0 manifests=0`,
+ruang 22,77 GiB dan 4.283.474 inode bebas. Ini snapshot filesystem yang sama,
+bukan kapasitas yang dijumlahkan per path. Sesudah Caddy berhenti, dry-run
+juga lulus tanpa kandidat, dengan 22,77 GiB dan 4.283.476 inode bebas.
+
+Tool tidak disinkronkan otomatis oleh launcher. Update infrastruktur berikutnya
+tetap memakai installer dari exact SHA yang ditinjau. Bukti penghentian dan
+cleanup Caddy dicatat pada [cutover](direct-tunnel-cutover-plan.md).
+
 Tahap pertama mengatur retensi image dan source rilis. Build berdasarkan aplikasi
 yang berubah memerlukan pembaruan catatan rilis tersendiri dan belum dikerjakan.
 
@@ -160,7 +174,8 @@ Nama folder harus cocok dengan HEAD detached, tidak terkunci, tidak berisi
 perubahan/untracked/ignored file, melewati umur minimum, dan tidak dibutuhkan
 image/source yang dipertahankan. Symlink ditolak. Checkout `/opt/eth-web`, worktree
 pengguna di lokasi lain, bundle launcher, backup, database/volume, container,
-Caddy, tunnel, dan secret tetap disimpan.
+tunnel, dan secret tetap disimpan. Image Caddy tidak termasuk keluarga image
+rilis ETH yang boleh dibersihkan oleh tool ini.
 
 ## Pemasangan pertama: satu langkah VM per giliran
 
@@ -174,7 +189,7 @@ sebelum installer dijalankan sebagai root.
 1. Cek Python dan simpan baseline disk, Docker, serta container. Snapshot awal di
    atas sudah ada; cek ulang bila ada rilis sesudahnya.
 2. Fetch `dev` yang berisi tool lewat deploy key SSH 443 existing. Jangan pull/reset
-   checkout `/opt/eth-web` karena Caddy aktif memiliki perubahan di sana.
+   checkout `/opt/eth-web`; pertahankan perubahan lokal operator dan worktree lain.
 3. Ambil `deploy/install-storage-lifecycle.sh` dari exact SHA yang ditinjau ke
    file sementara root-owned. Cocokkan checksum source dan jalankan `bash -n`.
 4. Jalankan installer dengan exact SHA itu. Installer memasang file root-owned,

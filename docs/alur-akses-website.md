@@ -1,25 +1,41 @@
 # Alur akses website dari internet ke VM
 
-Dokumen ini menjelaskan jalur yang dilewati pengunjung saat membuka frontend ETH
-Cargo. Domain utama dan `www` sekarang memakai Named Cloudflare Tunnel.
+**Diperbarui 6 Desember 2026.** Web, CMS, dan CRM memakai Named Cloudflare
+Tunnel langsung ke container aplikasi. Caddy sudah dihentikan; 37 pemeriksaan
+HTTPS setelah penghentian lulus. Bukti rilis dan cleanup ada di
+[catatan cutover](../deploy/direct-tunnel-cutover-plan.md).
 
 ## Saat ini: domain sendiri melalui Named Tunnel
 
 ```text
 Pengunjung
-  → ethcargoindo.com atau www.ethcargoindo.com
+  → hostname web, CMS, atau CRM
   → Cloudflare (HTTPS untuk pengunjung)
   → Named Tunnel ethcargo
   → cloudflared di VM kantor (proyek eth-web-named-tunnel)
-  → Caddy di jaringan Docker
-  → frontend Nuxt di jaringan Docker
+  → container Nuxt tujuan pada network eth-web_default, port 3000
 ```
 
 Respons halaman kembali lewat jalur yang sama, dari Nuxt ke pengunjung. Tunnel
 dibuka **dari VM ke Cloudflare**, sehingga pengunjung tidak perlu masuk langsung
 melalui router kantor. Hostname domain tetap sama jika proses tunnel mulai ulang.
-`www` diarahkan ke domain utama. Record `api`, `member`, dan `cdn` masih menuju
-layanan sebelumnya.
+`www` mendapat redirect 301 ke domain utama sebelum origin, dengan path/query
+tetap utuh. Record `api`, `member`, dan `cdn` tetap milik layanan sebelumnya.
+Route `revamp-preview.ethcargoindo.com` dihapus atas keputusan pengguna.
+
+| Published application | Service URL HTTP |
+| --- | --- |
+| `ethcargoindo.com`, `www.ethcargoindo.com` | `http://web:3000` |
+| `staging.ethcargoindo.com` | `http://web-staging:3000` |
+| `cms.ethcargoindo.com` | `http://cms-production:3000` |
+| `cms-staging.ethcargoindo.com` | `http://cms-staging:3000` |
+| `crm.ethcargoindo.com` | `http://crm-production:3000` |
+| `crm-staging.ethcargoindo.com` | `http://crm-staging:3000` |
+
+Ini tujuh route pada tunnel `ethcargo`; DNS dan published application route
+adalah dua pengaturan berbeda. Tidak ada Transform Rule baru. CMS/CRM mengirim
+`X-Robots-Tag: noindex, nofollow` melalui route rules aplikasi. Web staging
+dibangun dengan `NUXT_NOINDEX=true`; web production tidak membawa noindex.
 
 Untuk section produk di Home, Nuxt juga menjalankan endpoint server yang
 menghubungi gateway Ducking dengan signature privat. Browser tidak mengirim
@@ -28,18 +44,20 @@ secret ke Ducking. Detailnya ada di [alur produk Ducking](ducking-product-flow.m
 | Bagian | Tugas sederhana |
 | --- | --- |
 | Cloudflare | Menerima pengunjung di domain dan menyediakan HTTPS. |
-| `cloudflared` | Menjaga sambungan tunnel dari VM ke Cloudflare dan meneruskan request ke Caddy. |
-| Caddy | Menerima request dari tunnel lalu meneruskannya ke frontend. |
+| `cloudflared` | Menjaga sambungan tunnel dari VM ke Cloudflare dan meneruskan request ke service URL tiap hostname. |
 | Nuxt (`web`) | Membuat dan mengirim halaman website. |
-| Docker | Menjalankan `cloudflared`, Caddy, dan Nuxt sebagai container yang saling terhubung. |
+| Docker | Menjalankan `cloudflared` dan aplikasi pada network bersama; web juga memakai network API environment masing-masing. |
 
 Nuxt mendengarkan pada port `3000` **di dalam jaringan Docker**, bukan terbuka
-langsung ke internet. Caddy bisa diperiksa dari VM melalui
-`http://127.0.0.1:8080/`; alamat `127.0.0.1` hanya berlaku di VM itu sendiri.
-Saat ini HTTPS publik ditangani Cloudflare, sedangkan Caddy menerima HTTP di
-dalam jaringan Docker.
+langsung ke internet. HTTPS publik ditangani Cloudflare; koneksi origin dari
+`cloudflared` ke aplikasi memakai HTTP internal. Port Caddy lama `127.0.0.1:8080`
+tidak lagi dipakai. Probe helper rilis memeriksa container langsung; pemeriksaan
+HTTPS publik tetap diperlukan untuk membuktikan routing tunnel.
 
-## CMS staging: status 29 November 2026
+## Riwayat CMS staging: 29 November 2026
+
+Bagian ini menyimpan kondisi sebelum cutover 6 Desember. Route aktif sekarang
+memakai tujuan langsung pada tabel di atas; jangan memasang ulang Caddy.
 
 Bootstrap staging awal memakai commit `2b85ebe`. API/CMS sekarang terverifikasi
 memakai image `e16d74ac27cf`, healthy, dan PostgreSQL juga healthy.
@@ -107,7 +125,7 @@ meneruskan port website `80` dan `443` ke VM; firewall VM harus mengizinkannya;
 Caddy harus mendengarkan pada port tersebut dan mengurus HTTPS. **Mengganti DNS
 saja belum membuka jalur website.** Port SSH bukan port website.
 
-## Apa yang sudah diketahui dari pemeriksaan VM
+## Riwayat pemeriksaan jaringan VM sebelum migrasi tunnel
 
 - IP VM di jaringan kantor: `192.168.10.95`; alamat router: `192.168.10.1`.
 - SSH dari luar berhasil lewat `103.118.175.181:58811` dan sampai ke port `22`
@@ -139,7 +157,7 @@ DNS domain utama telah dialihkan ke tunnel tanpa mengubah router atau firewall.
 
 Rincian operasional ada di
 [panduan deployment](../deploy/README.md). File sumber konfigurasi repository dapat
-dilihat pada [Compose web/gateway](../compose.yaml),
-[Compose Named Tunnel](../deploy/named-tunnel.compose.yaml), dan
-[Caddyfile](../deploy/Caddyfile). Route Caddy staging dipasang manual di VM;
-perbedaannya dengan file repository dicatat pada deployment CMS.
+dilihat pada [Compose web](../deploy/web.compose.yaml),
+[Compose web staging](../deploy/web-staging.compose.yaml), dan
+[Compose Named Tunnel](../deploy/named-tunnel.compose.yaml). Root
+[Compose](../compose.yaml) tidak lagi mendefinisikan gateway atau Quick Tunnel.

@@ -1,5 +1,11 @@
 # Deployment CRM
 
+**Routing terbaru, 6 Desember 2026:** kedua hostname CRM langsung ke container
+masing-masing; Caddy sudah dihapus. Halaman, login, health, CSS, dan noindex
+lulus lewat HTTPS setelah penghentian. Riwayat bootstrap Caddy di bawah tetap
+disimpan sebagai bukti lama; kondisi aktif ada pada
+[catatan cutover](direct-tunnel-cutover-plan.md).
+
 ## Status akses — 4 Desember 2026
 
 Source CI/CD sudah tersedia di repository. **CRM staging dan production sudah
@@ -120,7 +126,7 @@ ke kandidat berbeda, promotion ditolak sampai kandidat staging sesuai.
 Setiap deployment memakai worktree terpisah, global lock rilis yang sama, serta
 lock CRM. Tidak ada `docker compose down` atau restart API/database. Helper hanya
 mengganti service CRM environment tujuan, memeriksa health, alias network,
-identity image, dan respons Caddy yang benar-benar milik CRM. Jika swap gagal,
+identity image, dan respons langsung container yang benar-benar milik CRM. Jika swap gagal,
 helper mencoba mengembalikan image CRM sebelumnya. Bootstrap gagal hanya
 menghapus container CRM baru tersebut; workflow tetap gagal.
 
@@ -135,15 +141,18 @@ seluruh monorepo; workflow CMS/API dan web tetap mengikuti perilaku existing.
 Browser membuka crm-staging.ethcargoindo.com atau crm.ethcargoindo.com
   → Cloudflare HTTPS / hostname DNS
   → Named Tunnel existing dari VM kantor
-  → Caddy gateway:80, membaca hostname
-  → crm-staging:3000 atau crm-production:3000
+  → cloudflared pada eth-web_default
+  → http://crm-staging:3000 atau http://crm-production:3000
   → halaman Segera hadir
 ```
 
 Domain sendiri tetap bisa memakai Named Tunnel. Jalur ini tidak memerlukan A
 record ke IP publik VM atau pembukaan port inbound 80/443. CRM hanya terhubung ke
 network Docker existing `eth-web_default`, tanpa published port host atau network
-database/API. HTTPS publik ditangani Cloudflare, HTTP internal oleh Caddy.
+database/API. HTTPS publik ditangani Cloudflare; HTTP origin langsung ke CRM.
+Sejak 6 Desember 2026 kedua route sudah dipindah dan diuji tanpa Caddy.
+Noindex untuk halaman, health, dan aset berasal dari aplikasi; lihat
+[catatan cutover](direct-tunnel-cutover-plan.md).
 
 ## File dan lokasi penting
 
@@ -165,7 +174,11 @@ melindungi runtime, kandidat, dan riwayat rollback; catatan kedaluwarsa diarsipk
 Retensi tidak berarti semua image lama langsung dihapus saat image baru dibuat.
 Build baru memakai batas cache 10 GB serta preflight minimal 20 GiB / 500.000 inode.
 
-## Urutan aktivasi VM: kerjakan satu langkah per giliran
+## Riwayat aktivasi VM sebelum cutover 6 Desember
+
+Langkah Caddy pada bagian ini adalah riwayat bootstrap 3 Desember, bukan
+instruksi routing saat ini. Provisioning baru memakai service URL langsung
+di atas; jangan memasang route `gateway:80` atau menambahkan kembali Caddy.
 
 Langkah update storage, bootstrap launcher, aktivasi HTTP/2, dan penerapan route
 Caddy sudah selesai seperti pada tabel progres. Lanjutkan dari hostname Cloudflare

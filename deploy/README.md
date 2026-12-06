@@ -1,6 +1,29 @@
 # Deployment ETH Cargo
 
-**Diperbarui 4 Desember 2026 (WIB).** Dokumen ini menjadi sumber
+## Routing aktif — 6 Desember 2026
+
+Named Tunnel `ethcargo` langsung menuju web, CMS, dan CRM pada network
+`eth-web_default`. Ketujuh route aktif sudah dipindah operator; route
+`revamp-preview.ethcargoindo.com` dihapus atas keputusan pengguna. Caddy sudah
+dihentikan dan container `eth-web-gateway-1` dihapus. Seluruh 37 pemeriksaan
+HTTPS setelah penghentian lulus, termasuk artikel, aset, sitemap/canonical,
+noindex, 401 CMS tanpa sesi, dan redirect `www` dengan path/query utuh.
+
+Rilis [staging PR #50](https://github.com/ETH-APPS/eth-web/pull/50) memakai source
+`a3a06f7d89c673405259152a6d60dcfd1a822977`; [production PR #51](https://github.com/ETH-APPS/eth-web/pull/51)
+memakai source `d063b1d0884d380e01fea8972ed1cfe2e555757b`. Kedua workflow sukses.
+CMS/API dan CRM production memakai artifact staging; web production dibangun
+dari source main. Kesamaan tree source tidak berarti SHA/tag runtime sama.
+
+Noindex berasal dari aplikasi CMS/CRM dan build web staging
+`NUXT_NOINDEX=true`; web production tetap tanpa noindex. Helper memeriksa
+container langsung. Tool storage VM dipasang dari SHA production dan dry-run
+sebelum/sesudah penghentian lulus tanpa kandidat cleanup. Root Compose VM sudah
+mengikuti SHA production, file Caddy aktif dihapus, dan konfigurasi lama disimpan
+di `/var/backups/eth-caddy-retired/20261206.O2fyhz`. Lihat
+[catatan cutover dan target route](direct-tunnel-cutover-plan.md).
+
+**Diperbarui 6 Desember 2026 (WIB).** Dokumen ini menjadi sumber
 utama status layanan dan alur rilis. Peta dokumentasi ada di
 [docs/README.md](../docs/README.md), konfigurasi web staging di
 [docs/web-staging-plan.md](../docs/web-staging-plan.md), dan detail CMS production
@@ -199,7 +222,8 @@ dan Compose disinkronkan oleh launcher sebelum helper melakukan self-check.
 Helper web di repository sekarang memeriksa keberadaan network API sebelum
 deploy, URL API runtime, koneksi ke network API yang tepat, dan tidak adanya
 koneksi ke network API environment lain. `/api/article-homepage` serta `/artikel`
-wajib merespons tepat HTTP 200 melalui gateway dengan Host environment tujuan.
+wajib merespons tepat HTTP 200 langsung dari container target. HTTPS publik
+diperiksa terpisah untuk membuktikan route tunnel.
 Container healthy dengan artikel 502 atau redirect tidak dianggap deploy sukses;
 setelah swap gagal, helper menjalankan rollback aplikasi existing.
 
@@ -293,9 +317,10 @@ Sinkronisasi branch tidak memerlukan perubahan konfigurasi production.
 
 ## Routing dan identitas Docker
 
-Request publik melewati Cloudflare Named Tunnel ke Caddy
-`eth-web-gateway-1`. Caddy merutekan web production ke `web:3000`, web staging
-ke `web-staging:3000`, dan CMS ke alias `cms-production`/`cms-staging`.
+Request publik melewati Named Tunnel langsung ke service URL per hostname:
+web production `web:3000`, web staging `web-staging:3000`, CMS
+`cms-production:3000` / `cms-staging:3000`, dan CRM
+`crm-production:3000` / `crm-staging:3000`.
 API CMS memakai PostgreSQL pada network internal project masing-masing;
 `api.ethcargoindo.com` tetap digunakan layanan lain.
 
@@ -320,19 +345,18 @@ termasuk yang stopped. Rollback image memakai service baru pada Compose baru.
 | `deploy/web-staging.compose.yaml` | `/etc/eth-web/staging/web.compose.yaml`, `root:root 0644`. |
 | `deploy/github-runner-web-staging.sudoers` | `/etc/sudoers.d/github-runner-deploy-eth-web-staging`, `root:root 0440`. |
 | `deploy/deploy-cms-*.sh`, `deploy/cms.compose.yaml` | Payload CMS/API di bundle exact SHA dan Compose per environment. |
-| `deploy/Caddyfile` | Baseline repository; bukan salinan lengkap konfigurasi gateway aktif. |
 | `deploy/named-tunnel.compose.yaml` | Cloudflare Named Tunnel project `eth-web-named-tunnel`. |
 | `deploy/tests/` | Pengujian helper deployment dan backup. |
 
 Sesudah bootstrap, launcher mengambil payload helper dan Compose dari exact SHA
 pemicu, memvalidasinya, menyimpan bundle root-owned, lalu menyinkronkan Compose
 sebelum deployment. Self-check source tetap aktif pada payload. Launcher sendiri,
-env/secret, Caddy/tunnel, dan sudoers merupakan maintenance infrastruktur yang
+env/secret, tunnel, dan sudoers merupakan maintenance infrastruktur yang
 terpisah dari allowlist sinkronisasi rutin.
 
-Caddyfile aktif berada di `/opt/eth-web/deploy/Caddyfile` dan dipasang melalui
-bind mount. Checkout VM memiliki modifikasi route aktif serta file backup Caddy;
-jangan reset/pull checkout itu atau menimpa Caddyfile dengan baseline repository.
+Caddy tidak lagi dipakai. Arsip konfigurasi lama dan status cleanup checkout VM
+tercatat pada [cutover](direct-tunnel-cutover-plan.md). Jangan reset/pull checkout
+VM atau mengubah worktree lain sebagai bagian maintenance.
 Env CMS berada di `/etc/eth-cms/staging/` dan `/etc/eth-cms/production/`.
 Jangan mencetak secret. Operasi VM dilakukan satu command per giliran dengan
 pemeriksaan output sebelum tindakan berikutnya; akses SSH langsung tidak diasumsikan.
@@ -366,8 +390,8 @@ Staging dipublikasikan sementara dengan `noindex` atas persetujuan operator;
 Cloudflare Access belum aktif. `noindex` tidak membatasi akses pengunjung.
 
 Akun penulis production dengan `CMS_ACCESS` sudah diprovisi. Penerimaan browser,
-sesi, serta upload/create/read konten production belum lengkap. Route aktif
-Caddy juga belum seluruhnya menjadi satu sumber konfigurasi di repository.
+sesi, serta upload/create/read konten production belum lengkap di luar penerimaan
+cutover ini. Routing aktif dicatat pada runbook tunnel langsung.
 
 Backup sebelum cutover `20261130T021623Z-before-main-cutover.dump` berhasil
 di-restore ke PostgreSQL 17 terpisah. Backup/manifest rilis CMS production tersimpan

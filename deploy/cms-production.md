@@ -1,5 +1,10 @@
 # Bootstrap dan promosi CMS/API production
 
+**Routing 6 Desember 2026:** `cms.ethcargoindo.com` langsung ke
+`http://cms-production:3000`; staging ke `http://cms-staging:3000`. Header noindex
+berasal dari CMS. HTTPS login/health/aset dan 401 endpoint terproteksi tanpa sesi
+lulus setelah Caddy dihentikan. Lihat [catatan cutover](direct-tunnel-cutover-plan.md).
+
 **Status terbaru, 1 Desember 2026:** launcher sudah dipasang pada keempat entry
 point VM. Operator mengonfirmasi promosi `dev` → `staging` → `main` semalam
 berhasil tanpa masalah. Rilis CMS/API production tetap berasal dari `main` dan
@@ -342,9 +347,10 @@ keberadaan branch saja tidak membuktikan job sudah berjalan. Jangan menjalankan
 helper manual bersamaan dengan run Actions. Bila perlu dispatch ulang, pastikan
 tidak ada run aktif dan head `prod` masih cocok dengan artifact staging.
 
-## Caddy, tunnel, dan hostname production
+## Riwayat Caddy, tunnel, dan hostname production — 29 November
 
-Blok berikut sudah aktif di Caddy sejak 29 November pukul 13:18:46 UTC,
+Bagian ini menyimpan konfigurasi sebelum cutover; jangan memasang ulang Caddy.
+Blok berikut pernah aktif sejak 29 November pukul 13:18:46 UTC,
 sebelum catch-all web. Blok CMS staging tetap dipertahankan:
 
 ```caddyfile

@@ -1,5 +1,12 @@
 # Alur rilis terpadu dan launcher VM
 
+**Pembaruan routing 6 Desember 2026:** helper web/CRM memeriksa container
+langsung; CMS dan lifecycle storage tidak mensyaratkan gateway. Rilis staging
+`a3a06f7d89c673405259152a6d60dcfd1a822977` dan production
+`d063b1d0884d380e01fea8972ed1cfe2e555757b` sukses sebelum Caddy dihentikan.
+Tool storage terpasang diperbarui terpisah dari payload launcher. HTTPS publik
+setelah rilis tetap wajib; lihat [catatan cutover](direct-tunnel-cutover-plan.md).
+
 ## Status dan tujuan
 
 **Status 1 Desember 2026: launcher sudah dipasang dan alur rilis sudah dipakai.**
@@ -87,7 +94,7 @@ destination path, atau shell command bebas. Launcher:
    root-owned tanpa mencetak nilai secret. Bundle existing harus identik dengan
    source pinned; symlink dan bundle yang berubah ditolak.
 5. Backup Compose existing jika berbeda dan menggantinya secara atomik dengan
-   Compose dari bundle. Env, Caddy, tunnel, dan sudoers tidak termasuk allowlist.
+   Compose dari bundle. Env, tunnel, dan sudoers tidak termasuk allowlist.
 6. Menjalankan helper bundle sebagai root dengan SHA yang sama. Helper tetap
    memegang lock aplikasi, membandingkan source, memeriksa artifact/health,
    melakukan backup/migration CMS, dan rollback aplikasi sesuai perilaku existing.

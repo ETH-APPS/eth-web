@@ -1,5 +1,11 @@
 # Deployment CMS, API, dan database
 
+**Routing 6 Desember 2026:** kedua hostname CMS menuju container langsung
+melalui Named Tunnel; Caddy sudah dihentikan dan noindex berasal dari aplikasi.
+HTTPS login/health/aset dan 401 tanpa sesi lulus setelah cutover. Bagian Caddy di
+bawah adalah riwayat bootstrap; routing saat ini ada pada
+[catatan cutover](../../deploy/direct-tunnel-cutover-plan.md).
+
 **Status terbaru, 1 Desember 2026:** bootstrap launcher VM telah selesai dan
 operator mengonfirmasi promosi `dev` → `staging` → `main` semalam berhasil tanpa
 masalah. Satu workflow per environment menjalankan CMS/API dahulu, lalu web,

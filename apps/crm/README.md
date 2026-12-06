@@ -40,9 +40,10 @@ atau form yang mengirim data.
 
 Fondasi warna dan Poppins berasal dari `packages/ui`. Dockerfile, check PR,
 deployment staging/production, promosi image, dan retensi storage sudah disiapkan
-di repository. Aktivasi VM, Caddy, Named Tunnel, dan HTTPS masih menunggu sesi
-operator. Hostname yang disetujui: `crm-staging.ethcargoindo.com` dan
-`crm.ethcargoindo.com`. Alur serta urutan aktivasi ada di
+di repository dan sudah aktif di VM. Sejak 6 Desember 2026 Named Tunnel langsung
+ke `crm-staging:3000` / `crm-production:3000`, dengan HTTPS dan noindex terverifikasi
+tanpa Caddy. Hostname aktif: `crm-staging.ethcargoindo.com` dan
+`crm.ethcargoindo.com`. Alur rilis dan catatan aktivasi ada di
 [runbook deployment CRM](../../deploy/crm.md).
 
 ## Verifikasi
