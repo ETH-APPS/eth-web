@@ -1,5 +1,5 @@
 # Root-owned production runtime definition used by the automatic deploy helper.
-# It contains only the web service, so a deploy cannot recreate Caddy or the
+# It contains only the web service, so a deploy cannot recreate the
 # Cloudflare Tunnel container.
 services:
   web:

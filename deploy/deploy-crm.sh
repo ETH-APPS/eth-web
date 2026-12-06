@@ -114,17 +114,20 @@ protected_snapshot() {
     | awk -v project="$PROJECT" '$2 != project' | sort
 }
 routes_ok() {
-  local path body status
+  local container_id="$1" path
   for path in /api/health / /login; do
-    body="$(curl --fail --silent --show-error --max-time 20 --write-out $'\n%{http_code}' \
-      --header "Host: ${HOST}" "http://127.0.0.1:8080${path}")" || return 1
-    status="${body##*$'\n'}"
-    [[ "$status" == 200 ]] || return 1
-    if [[ "$path" == /api/health ]]; then
-      [[ "$body" == *'"status":"ok"'* ]] || return 1
-    else
-      [[ "$body" == *'<title>Segera hadir | ETH Cargo CRM</title>'* ]] || return 1
-    fi
+    docker exec "$container_id" node -e '
+      const path = process.argv[1];
+      fetch("http://127.0.0.1:3000" + path, {
+        redirect: "manual", signal: AbortSignal.timeout(20000)
+      }).then(async response => {
+        const body = await response.text();
+        const valid = response.status === 200 && (path === "/api/health"
+          ? JSON.parse(body).status === "ok"
+          : body.includes("<title>Segera hadir | ETH Cargo CRM</title>"));
+        process.exit(valid ? 0 : 1);
+      }).catch(() => process.exit(1));
+    ' "$path" || return 1
   done
 }
 runtime_ok() {
@@ -142,7 +145,6 @@ runtime_ok() {
 }
 
 docker network inspect eth-web_default >/dev/null
-healthy "$(container eth-web gateway)" || fail 'gateway is not healthy'
 PROTECTED="$(protected_snapshot)"
 readonly PROTECTED
 refspecs=("+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}")
@@ -214,7 +216,7 @@ rollback() {
     if [[ -n "$OLD_IMAGE" ]]; then
       compose "${OLD_IMAGE#eth-crm:}" up --detach --no-build --pull never --no-deps --force-recreate "$SERVICE"
       restored="$(container "$PROJECT" "$SERVICE")"
-      if healthy "$restored" && runtime_ok "$restored" && routes_ok; then
+      if healthy "$restored" && runtime_ok "$restored" && routes_ok "$restored"; then
         log 'CRM rollback succeeded; release remains failed'
       else
         log 'URGENT: CRM rollback failed'
@@ -233,7 +235,7 @@ trap 'exit 143' TERM
 swap_started=true
 compose "$TAG" up --detach --no-build --pull never --no-deps --force-recreate "$SERVICE"
 NEW_ID="$(container "$PROJECT" "$SERVICE")"
-healthy "$NEW_ID" && runtime_ok "$NEW_ID" && routes_ok || fail 'CRM runtime or gateway probes failed'
+healthy "$NEW_ID" && runtime_ok "$NEW_ID" && routes_ok "$NEW_ID" || fail 'CRM runtime or direct probes failed'
 [[ "$(docker inspect --format '{{.Image}}' "$NEW_ID")" == "$IMAGE_ID" ]] || fail 'runtime image mismatch'
 [[ "$(protected_snapshot)" == "$PROTECTED" ]] || fail 'unrelated containers changed during swap'
 install -d -o root -g root -m 0750 "$MANIFEST_ROOT"

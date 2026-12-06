@@ -124,11 +124,14 @@ article_runtime_matches() {
 }
 
 article_routes_ok() {
-  local path status
+  local container_id="$1" path
   for path in /api/article-homepage /artikel; do
-    status="$(curl --fail --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' \
-      --header 'Host: staging.ethcargoindo.com' "http://127.0.0.1:8080${path}")" || return 1
-    [[ "$status" == 200 ]] || { log "article probe failed: ${path} HTTP ${status}"; return 1; }
+    docker exec "$container_id" node -e '
+      fetch("http://127.0.0.1:3000" + process.argv[1], {
+        redirect: "manual", signal: AbortSignal.timeout(20000)
+      }).then(response => process.exit(response.status === 200 ? 0 : 1))
+        .catch(() => process.exit(1))
+    ' "$path" || { log "article probe failed: ${path}"; return 1; }
   done
 }
 
@@ -152,10 +155,8 @@ exec 8>/run/lock/eth-web-staging-deploy.lock
 flock -n 8 || fail 'another web staging deployment is running'
 
 PROD_WEB_ID="$(single_container_id eth-web web)"
-GATEWAY_ID="$(single_container_id eth-web gateway)"
 TUNNEL_ID="$(single_container_id eth-web-named-tunnel cloudflared)"
 wait_healthy "$PROD_WEB_ID" || fail 'production web is unhealthy'
-wait_healthy "$GATEWAY_ID" || fail 'gateway is unhealthy'
 
 log 'fetching origin/staging'
 git_as_ethapps "$REPO_DIR" fetch --force --no-tags "$REPO_URL" \
@@ -198,10 +199,11 @@ if ! docker image inspect "$TARGET_IMAGE" >/dev/null 2>&1 || \
   [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$TARGET_IMAGE")" != "$TARGET_SHA" ]]; then
   log "building ${TARGET_IMAGE}"
   build_with_capacity --label "org.opencontainers.image.revision=${TARGET_SHA}" \
+    --build-arg NUXT_NOINDEX=true \
     --tag "$TARGET_IMAGE" --file "$RELEASE_DIR/apps/web/Dockerfile" "$RELEASE_DIR"
 fi
 [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$TARGET_IMAGE")" == "$TARGET_SHA" ]] || fail 'image revision mismatch'
-[[ "$(container_id eth-web web)" == "$PROD_WEB_ID" && "$(container_id eth-web gateway)" == "$GATEWAY_ID" && "$(container_id eth-web-named-tunnel cloudflared)" == "$TUNNEL_ID" ]] || fail 'production changed during build'
+[[ "$(container_id eth-web web)" == "$PROD_WEB_ID" && "$(container_id eth-web-named-tunnel cloudflared)" == "$TUNNEL_ID" ]] || fail 'production changed during build'
 
 swap_started=false
 rollback() {
@@ -236,10 +238,10 @@ trap 'exit 143' TERM
 swap_started=true
 compose "$TARGET_TAG" up --detach --no-build --no-deps --force-recreate "$STAGING_SERVICE"
 NEW_WEB_ID="$(single_container_id "$PROJECT_NAME" "$STAGING_SERVICE")"
-safe_staging_aliases "$NEW_WEB_ID" || fail 'staging gateway aliases must include web-staging and exclude web'
+safe_staging_aliases "$NEW_WEB_ID" || fail 'staging tunnel aliases must include web-staging and exclude web'
 wait_healthy "$NEW_WEB_ID" || fail 'staging web did not become healthy'
 article_runtime_matches "$NEW_WEB_ID" || fail 'staging web article API URL or network isolation is invalid'
-article_routes_ok || fail 'staging article routes failed; the container healthcheck alone is insufficient'
-[[ "$(container_id eth-web web)" == "$PROD_WEB_ID" && "$(container_id eth-web gateway)" == "$GATEWAY_ID" && "$(container_id eth-web-named-tunnel cloudflared)" == "$TUNNEL_ID" ]] || fail 'production changed during staging deploy'
+article_routes_ok "$NEW_WEB_ID" || fail 'staging article routes failed; the container healthcheck alone is insufficient'
+[[ "$(container_id eth-web web)" == "$PROD_WEB_ID" && "$(container_id eth-web-named-tunnel cloudflared)" == "$TUNNEL_ID" ]] || fail 'production changed during staging deploy'
 swap_started=false
 log "deployed ${TARGET_SHA} to web staging"

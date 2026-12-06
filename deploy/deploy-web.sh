@@ -225,19 +225,15 @@ wait_healthy() {
   return 1
 }
 
-# Check that the site is reachable through the Caddy gateway (up to 15 tries).
-gateway_ok() {
-  local attempt
-
-  for attempt in {1..15}; do
-    if curl --fail --silent --show-error --max-time 10 \
-      http://127.0.0.1:8080/favicon-eth.png >/dev/null; then
-      return 0
-    fi
-    sleep 2
-  done
-
-  return 1
+# Probe the selected container itself so release health does not depend on Caddy.
+web_path_ok() {
+  local container_id="$1" path="$2"
+  docker exec "$container_id" node -e '
+    fetch("http://127.0.0.1:3000" + process.argv[1], {
+      redirect: "manual", signal: AbortSignal.timeout(20000)
+    }).then(response => process.exit(response.status === 200 ? 0 : 1))
+      .catch(() => process.exit(1))
+  ' "$path"
 }
 
 article_runtime_matches() {
@@ -250,11 +246,9 @@ article_runtime_matches() {
 }
 
 article_routes_ok() {
-  local path status
+  local container_id="$1" path
   for path in /api/article-homepage /artikel; do
-    status="$(curl --fail --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' \
-      --header 'Host: ethcargoindo.com' "http://127.0.0.1:8080${path}")" || return 1
-    [[ "$status" == 200 ]] || { log "article probe failed: ${path} HTTP ${status}"; return 1; }
+    web_path_ok "$container_id" "$path" || { log "article probe failed: ${path}"; return 1; }
   done
 }
 
@@ -266,14 +260,12 @@ article_routes_ok() {
 
 OLD_WEB_ID="$(single_container_id web)"
 readonly OLD_WEB_ID
-GATEWAY_ID="$(single_container_id gateway)"
-readonly GATEWAY_ID
 NAMED_TUNNEL_ID="$(single_container_id cloudflared "$TUNNEL_PROJECT_NAME")"
 readonly NAMED_TUNNEL_ID
 
 [[ "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$OLD_WEB_ID")" == 'healthy' ]] \
   || fail 'the current web container is not healthy'
-gateway_ok || fail 'the existing site is not reachable through Caddy'
+web_path_ok "$OLD_WEB_ID" /favicon-eth.png || fail 'the existing web container is not serving its assets'
 
 # Record the image and runtime config currently running.
 OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$OLD_WEB_ID")"
@@ -341,7 +333,7 @@ if [[ "$OLD_IMAGE" == "$TARGET_IMAGE" ]] && \
   [[ "$CURRENT_SIGNING_SECRET" == "$SIGNING_SECRET" ]] && \
   [[ "$TARGET_CONFIG_HASH" == "web ${CURRENT_CONFIG_HASH}" ]] && \
   article_runtime_matches "$OLD_WEB_ID"; then
-  article_routes_ok || fail 'existing article routes failed despite a healthy container'
+  article_routes_ok "$OLD_WEB_ID" || fail 'existing article routes failed despite a healthy container'
   log "${TARGET_SHA} is already deployed"
   exit 0
 fi
@@ -367,8 +359,8 @@ rollback_on_exit() {
     compose "$OLD_TAG" up --detach --no-build --no-deps web
     if [[ $? -eq 0 ]]; then
       rollback_id="$(single_container_id web)"
-      if wait_healthy "$rollback_id" 150 && gateway_ok && \
-        [[ "$(single_container_id gateway)" == "$GATEWAY_ID" ]] && \
+      if wait_healthy "$rollback_id" 150 && web_path_ok "$rollback_id" /favicon-eth.png && \
+        article_routes_ok "$rollback_id" && \
         [[ "$(single_container_id cloudflared "$TUNNEL_PROJECT_NAME")" == "$NAMED_TUNNEL_ID" ]]; then
         rollback_ok=true
       fi
@@ -420,7 +412,7 @@ compose "$TARGET_TAG" config --quiet
 
 # From this point on, any failure triggers the rollback handler above.
 swap_started=true
-log 'replacing only web; gateway and named tunnel remain running'
+log 'replacing only web; named tunnel remains running'
 
 # The compose() helper reads /etc/eth-web/web.compose.yaml on the VM.
 # It validates that configuration before replacing the web container.
@@ -429,15 +421,14 @@ compose "$TARGET_TAG" up --detach --no-build --no-deps --force-recreate web
 NEW_WEB_ID="$(single_container_id web)"
 readonly NEW_WEB_ID
 wait_healthy "$NEW_WEB_ID" 150 || fail 'new web container did not become healthy'
-gateway_ok || fail 'new web container is not reachable through Caddy'
+web_path_ok "$NEW_WEB_ID" /favicon-eth.png || fail 'new web container is not serving its assets'
 article_runtime_matches "$NEW_WEB_ID" || fail 'production web article API URL or network isolation is invalid'
-article_routes_ok || fail 'production article routes failed; the container healthcheck alone is insufficient'
+article_routes_ok "$NEW_WEB_ID" || fail 'production article routes failed; the container healthcheck alone is insufficient'
 
 # Make sure the other services were not recreated during the deployment.
-[[ "$(single_container_id gateway)" == "$GATEWAY_ID" ]] || fail 'gateway container changed during deployment'
 [[ "$(single_container_id cloudflared "$TUNNEL_PROJECT_NAME")" == "$NAMED_TUNNEL_ID" ]] || fail 'named tunnel container changed during deployment'
 
 # Success: disarm the rollback.
 swap_started=false
-log "successfully deployed ${TARGET_SHA} as ${TARGET_IMAGE}; gateway and named tunnel are unchanged"
+log "successfully deployed ${TARGET_SHA} as ${TARGET_IMAGE}; named tunnel is unchanged"
 

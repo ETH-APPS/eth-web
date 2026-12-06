@@ -8,6 +8,9 @@ export default defineNuxtConfig({
   telemetry: false,
   // Legacy URLs with known replacements. Unmapped URLs still return 404.
   routeRules: {
+    ...(process.env.NUXT_NOINDEX === 'true'
+      ? { '/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } } }
+      : {}),
     '/syarat-ketentuan': { redirect: { to: '/terms-and-conditions', statusCode: 301 } },
     '/tentang': { redirect: { to: '/about-us', statusCode: 301 } },
     '/cara-order': { redirect: { to: '/cara-import-barang-dari-china', statusCode: 301 } },

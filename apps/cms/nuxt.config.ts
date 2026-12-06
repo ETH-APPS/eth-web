@@ -7,6 +7,9 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   telemetry: false,
   ssr: false,
+  routeRules: {
+    '/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
+  },
   runtimeConfig: {
     apiBaseUrl: 'http://localhost:3001',
     cmsOrigin: 'http://localhost:3002',

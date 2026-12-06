@@ -23,7 +23,6 @@ function add(id, project, service, image, imageId = id, healthy = true) {
   containers[id] = { id, project, service, image, imageId, healthy, running: true }
 }
 add('web', 'eth-web', 'web', 'web:live')
-add('gateway', 'eth-web', 'gateway', 'caddy:2')
 add('tunnel', 'eth-web-named-tunnel', 'cloudflared', 'cloudflared:live')
 add('staging-api', 'eth-cms-staging', 'api', `eth-cms-api:${tag}`, images[`eth-cms-api:${tag}`].id)
 add('staging-cms', 'eth-cms-staging', 'cms', `eth-cms-web:${tag}`, images[`eth-cms-web:${tag}`].id)
@@ -211,7 +210,7 @@ const result = spawnSync(runner, arguments_, {
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
 const output = result.stdout + result.stderr
 assert(!output.includes(prodPassword) && !output.includes(stagePassword), 'credentials leaked to output')
-for (const id of ['web', 'gateway', 'tunnel', 'staging-api', 'staging-cms']) assert.deepEqual(final.containers[id], initial.containers[id])
+for (const id of ['web', 'tunnel', 'staging-api', 'staging-cms']) assert.deepEqual(final.containers[id], initial.containers[id])
 const applications = Object.values(final.containers).filter(item => item.project === 'eth-cms-production' && ['api', 'cms'].includes(item.service))
 const postgres = Object.values(final.containers).filter(item => item.project === 'eth-cms-production' && item.service === 'postgres')
 if (['bootstrap', 'upgrade', 'merge_commit', 'merge_upgrade', 'staging_advanced_same_tree', 'managed_payload'].includes(scenario)) {
