@@ -1,6 +1,6 @@
 # Peta dokumentasi ETH Cargo
 
-**Diperbarui 4 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
+**Diperbarui 6 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
 Status deployment paling baru diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
 menggambarkan kondisi VM sekarang.
@@ -73,12 +73,14 @@ Review FE, integrasi provider nyata, dan rilis masih terpisah.
 | File | Fungsi |
 | --- | --- |
 | [deploy/README.md](../deploy/README.md) | **Sumber utama kondisi deployment**, alur approval PR, routing, lokasi VM, dan hasil verifikasi. |
+| [deploy/history.md](../deploy/history.md) | Arsip insiden, SHA, dan bukti deployment lama yang dipindahkan dari ringkasan utama. |
+| [deploy/direct-tunnel-cutover-plan.md](../deploy/direct-tunnel-cutover-plan.md) | Hasil cutover tanpa Caddy, tujuh route aktif, SHA rilis, noindex aplikasi, verifikasi, dan cleanup VM. |
 | [deploy/release-flow.md](../deploy/release-flow.md) | Launcher stabil, sinkronisasi payload/Compose exact SHA, workflow CMS → web, dan bootstrap VM satu kali. |
 | [deploy/storage-lifecycle.md](../deploy/storage-lifecycle.md) | Retensi image/source, proteksi promosi dan rollback, dry-run, serta pemeriksaan kapasitas VM. |
-| [deploy/crm.md](../deploy/crm.md) | CI, deploy/promosi CRM, alur domain → tunnel → Caddy, dan aktivasi VM yang masih menunggu operator. |
+| [deploy/crm.md](../deploy/crm.md) | CI, deploy/promosi CRM, serta routing Named Tunnel langsung ke CRM staging/production. |
 | [deploy/cms-production.md](../deploy/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
 | [web-staging-plan.md](web-staging-plan.md) | Konfigurasi web staging aktif, aturan branch/PR, helper deployment, dan hasil verifikasi alias serta canonical. |
-| [alur-akses-website.md](alur-akses-website.md) | Penjelasan Cloudflare Tunnel, Caddy, DNS, dan akses browser ke VM. |
+| [alur-akses-website.md](alur-akses-website.md) | Jalur Cloudflare HTTPS → Named Tunnel → aplikasi, service URL, noindex, dan riwayat jaringan VM. |
 | [ducking-product-flow.md](ducking-product-flow.md) | Alur request produk Ducking di Home, kontrak internal, secret, dan pengujian. |
 
 ## Cargo shipment

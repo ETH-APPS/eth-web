@@ -1,4 +1,4 @@
-# Production named tunnel; managed separately from the web and gateway stack.
+# Production named tunnel; managed separately from application releases.
 # The token stays in a root-managed file on the VM, outside the repository.
 services:
   cloudflared:

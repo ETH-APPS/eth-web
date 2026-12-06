@@ -7,17 +7,33 @@ definePageMeta({
   key: route => String(route.params.slug),
 })
 
-const route = useRoute()
-const detail = usePublishedArticle(() => String(route.params.slug ?? ''))
-const { data: article, isPending, error, refetch } = detail
-try {
-  await detail.suspense()
-  if (detail.error.value)
-    throw detail.error.value
-}
-catch (cause) {
-  const missing = axios.isAxiosError(cause) && cause.response?.status === 404
-  throw createError({ statusCode: missing ? 404 : 502, statusMessage: missing ? 'Artikel tidak ditemukan' : 'Artikel belum dapat dimuat', cause })
+// Nuxt remounts this page per slug; keep the query bound to that instance.
+const slug = String(useRoute().params.slug ?? '')
+const detail = usePublishedArticle(slug)
+const { data: article, isPending, isFetching, error, refetch } = detail
+const isMissing = (cause: unknown) => axios.isAxiosError(cause) && cause.response?.status === 404
+
+// SSR needs the article and its head tags before rendering. Browser navigation
+// must mount synchronously so the nested NuxtPage can show the loading state.
+onServerPrefetch(async () => {
+  try {
+    await detail.suspense()
+    if (error.value)
+      throw error.value
+  }
+  catch (cause) {
+    const missing = isMissing(cause)
+    throw createError({ statusCode: missing ? 404 : 502, statusMessage: missing ? 'Artikel tidak ditemukan' : 'Artikel belum dapat dimuat', cause })
+  }
+})
+
+if (import.meta.client) {
+  const nuxtApp = useNuxtApp()
+  watch([error, isFetching], ([cause, fetching]) => {
+    if (!fetching && isMissing(cause)) {
+      nuxtApp.runWithContext(() => showError({ statusCode: 404, statusMessage: 'Artikel tidak ditemukan' }))
+    }
+  }, { immediate: true })
 }
 const content = computed(() => prepareArticleContent(article.value?.bodyHtml ?? ''))
 const catalog = useAllBlogArticles()
@@ -99,8 +115,10 @@ if (siteUrl) {
 </script>
 
 <template>
-  <MarketingBlogDataState :pending="isPending" :error="error" @retry="refetch()" />
-  <div v-if="article && !error" :key="article.slug">
+  <div v-if="isPending || error" class="bg-slate-900">
+    <MarketingBlogDataState class="lg:pt-[110px]" :pending="isFetching || isPending" :error="isFetching ? null : error" @retry="refetch()" />
+  </div>
+  <div v-else-if="article" :key="article.slug">
     <MarketingBlogMobileArticleToc :table-of-contents="content.toc" />
 
     <MarketingBlogArticleHero
