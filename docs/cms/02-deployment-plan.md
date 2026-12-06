@@ -12,7 +12,7 @@ masalah. Satu workflow per environment menjalankan CMS/API dahulu, lalu web,
 dengan helper dan Compose dari exact SHA rilis. Production bersumber dari `main`
 dan mempromosikan artifact CMS/API yang telah diuji di staging.
 
-Gunakan [ringkasan deployment](../../deploy/README.md) untuk source rilis PR
+Gunakan [arsip deployment](../../deploy/history.md) untuk source rilis PR
 #9/#10, bukti operator, serta snapshot runtime, dan [alur rilis terpadu](../../deploy/release-flow.md)
 untuk prosedur aktif. Pemasangan launcher tidak diulang pada PR rutin. Backup
 PostgreSQL 17 pernah diuji restore terpisah; penerimaan sesi/konten production,

@@ -12,7 +12,7 @@ setelah rilis tetap wajib; lihat [catatan cutover](direct-tunnel-cutover-plan.md
 **Status 1 Desember 2026: launcher sudah dipasang dan alur rilis sudah dipakai.**
 Operator mengonfirmasi promosi `dev` → `staging` → `main` pada malam 30 November
 berhasil tanpa masalah. Metadata source PR #9 dan #10 tercatat di
-[ringkasan deployment](README.md#riwayat-rilis-launcher--1-desember-2026).
+[arsip deployment](history.md#riwayat-rilis-launcher--1-desember-2026).
 
 Output bootstrap pada 30 November 2026 pukul 14:13 UTC membuktikan:
 
@@ -41,12 +41,13 @@ manual di VM lagi setelah migrasi ini.
 4. Workflow **Release production to VM** mempromosikan artifact CMS/API staging,
    lalu merilis web dari exact SHA merge production.
 
-**Tambahan CRM disiapkan 2 Desember, belum diaktifkan di VM:** workflow menambahkan
-langkah CRM sesudah web, sebelum maintenance. Langkah ini menunggu marker
-`/etc/eth-crm/<environment>/ready` dari operator. Staging membangun CRM;
-production memakai artifact staging dengan image ID yang sama. Alur provisioning,
-domain, rollback, dan penerimaan ada di [deployment CRM](crm.md). Empat launcher
-CMS/web existing tetap dipakai; installer CRM memasang dua entry baru terpisah.
+**Pembaruan CRM 4 Desember:** staging dan production sudah dapat diakses melalui
+HTTPS. Workflow menjalankan CRM sesudah web, sebelum maintenance, bila marker
+`/etc/eth-crm/<environment>/ready` tersedia. Staging membangun CRM; production
+memakai artifact staging. Identitas image production terhadap staging masih
+memerlukan verifikasi dari output VM. Alur provisioning, domain, rollback, dan
+penerimaan ada di [deployment CRM](crm.md). Empat launcher CMS/web existing tetap
+dipakai; installer CRM telah memasang dua entry baru terpisah.
 
 Kedua workflow berbagi antrean `eth-vm-release`, tidak membatalkan run aktif,
 dan memproses setiap push branch rilis. Filter path dihapus agar commit web-only
@@ -71,8 +72,9 @@ yang sudah diizinkan sudoers:
 | `/usr/local/sbin/deploy-eth-cms-production` | `main` | `deploy/deploy-cms-production.sh` | `/etc/eth-cms/production/cms.compose.yaml` |
 | `/usr/local/sbin/deploy-eth-web` | `main` | `deploy/deploy-web.sh` | `/etc/eth-web/web.compose.yaml` |
 
-Source launcher juga mendukung dua entry CRM berikut. Keduanya belum terpasang
-di VM; gunakan `install-crm-deploy.sh`, bukan bootstrap ulang keempat entry lama.
+Source launcher juga mendukung dua entry CRM berikut. Keduanya telah dipasang
+di VM; `install-crm-deploy.sh` digunakan untuk provisioning VM baru, bukan
+bootstrap ulang keempat entry CMS/web.
 
 | Entry point CRM | Branch tetap | Payload | Compose root-owned |
 | --- | --- | --- | --- |
@@ -156,7 +158,7 @@ workflow sukses. Bootstrap tidak menyalin akun atau konten antar-database.
 repository; aktivasi VM menunggu promosi patch melalui PR dan hasil rilisnya.
 Launcher existing otomatis mengambil payload versi baru, sehingga perubahan ini
 tidak memerlukan bootstrap launcher lagi. Cleanup manual yang sudah memulihkan
-disk VM dicatat di [ringkasan insiden](README.md#insiden-disk-penuh-dan-pemulihan--1-desember-2026).
+disk VM dicatat di [arsip insiden](history.md#insiden-disk-penuh-dan-pemulihan--1-desember-2026).
 
 Payload CMS staging, web staging, dan web production menjalankan kebijakan yang
 sama sebelum setiap build image yang benar-benar diperlukan. Payload CRM staging

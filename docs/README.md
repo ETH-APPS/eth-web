@@ -73,6 +73,7 @@ Review FE, integrasi provider nyata, dan rilis masih terpisah.
 | File | Fungsi |
 | --- | --- |
 | [deploy/README.md](../deploy/README.md) | **Sumber utama kondisi deployment**, alur approval PR, routing, lokasi VM, dan hasil verifikasi. |
+| [deploy/history.md](../deploy/history.md) | Arsip insiden, SHA, dan bukti deployment lama yang dipindahkan dari ringkasan utama. |
 | [deploy/direct-tunnel-cutover-plan.md](../deploy/direct-tunnel-cutover-plan.md) | Hasil cutover tanpa Caddy, tujuh route aktif, SHA rilis, noindex aplikasi, verifikasi, dan cleanup VM. |
 | [deploy/release-flow.md](../deploy/release-flow.md) | Launcher stabil, sinkronisasi payload/Compose exact SHA, workflow CMS → web, dan bootstrap VM satu kali. |
 | [deploy/storage-lifecycle.md](../deploy/storage-lifecycle.md) | Retensi image/source, proteksi promosi dan rollback, dry-run, serta pemeriksaan kapasitas VM. |
