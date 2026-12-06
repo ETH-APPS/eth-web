@@ -59,6 +59,12 @@ Artikel lama yang belum dimigrasikan tidak muncul dan detailnya menghasilkan
 Verifikasi dari root: `pnpm --filter web typecheck`, `pnpm --filter web build`,
 `pnpm --filter web test:articles`, dan `git diff --check`.
 
+Setelah build, jalankan `CHROME_BIN=/path/to/chrome pnpm --filter web test:articles:browser`
+untuk menguji navigasi detail di Chrome/Chromium. Fixture menahan respons API
+sampai loading terlihat, lalu memeriksa histori, kegagalan API, retry, 404,
+hydration, dan overflow pada matriks viewport. Isi `ARTICLE_BROWSER_ARTIFACTS`
+dengan direktori tujuan jika ingin menyimpan screenshot 390px dan 1440px.
+
 ### FAQ artikel publik
 
 Detail `/artikel/:slug` merender `data.faq` dalam kolom isi artikel, sesudah

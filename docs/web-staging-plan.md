@@ -1,5 +1,11 @@
 # Web staging dan alur branch
 
+**Routing 6 Desember 2026:** published application `staging.ethcargoindo.com`
+langsung ke `http://web-staging:3000`. Caddy sudah dihentikan; halaman, artikel,
+API, aset, sitemap, canonical staging, dan noindex tetap lulus. Header noindex
+berasal dari build `NUXT_NOINDEX=true`. Lihat
+[catatan cutover](../deploy/direct-tunnel-cutover-plan.md).
+
 **Diperbarui 1 Desember 2026.** Operator mengonfirmasi rilis terpadu
 `dev` → `staging` → `main` semalam berhasil tanpa masalah. Web staging berada di
 `https://staging.ethcargoindo.com`. Status seluruh layanan, source rilis, dan
@@ -66,9 +72,9 @@ Deployment web membangun image dari source branch tujuan.
 | Container | `eth-web-staging-staging-web-1` |
 | Image sebelum migrasi launcher | `eth-web-staging:6dac0ca92e51`; bukan snapshot rilis terakhir. |
 | Exact SHA runtime sebelum migrasi | `6dac0ca92e51eb700213d529ecb43d1eb6ae7047` |
-| Network gateway | `eth-web_default` |
+| Network tunnel | `eth-web_default` (key Compose `gateway` tetap dipakai sebagai nama network) |
 | Alias | Nama container, `staging-web`, `web-staging`; tanpa `web`. |
-| Route Caddy | `staging.ethcargoindo.com` → `web-staging:3000` |
+| Published application route | `staging.ethcargoindo.com` → `http://web-staging:3000` |
 | Origin aplikasi | `NUXT_PUBLIC_SITE_URL=https://staging.ethcargoindo.com` |
 | API artikel | `NUXT_API_BASE_URL=http://api:3001` melalui `eth-cms-staging_egress`. |
 | Indeks mesin pencari | `X-Robots-Tag: noindex, nofollow` |
@@ -103,8 +109,8 @@ menghidupkan kembali service `web` atau memasang Compose lama.
 
 Helper di repository kini memeriksa URL/network API runtime dan menolak koneksi
 ke API production. Sebelum dianggap sukses, `/api/article-homepage` dan `/artikel`
-harus merespons HTTP 200 melalui gateway dengan Host staging. Pemeriksaan ini
-telah ikut dirilis melalui alur launcher yang dilaporkan berhasil oleh operator.
+harus merespons HTTP 200 langsung dari container target. Probe helper tidak lagi
+memerlukan gateway; uji HTTPS publik dilakukan terpisah setelah rilis/cutover.
 Kegagalan setelah swap memicu rollback/cleanup existing, meskipun container
 berstatus healthy.
 

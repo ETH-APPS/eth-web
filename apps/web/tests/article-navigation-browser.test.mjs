@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
+const site = 'https://web-fixture.test'
+const primary = 'delivery-order-artinya'
+const slugs = [primary, 'kedua', 'api-error', 'hilang']
+const route = slug => `/artikel/${slug}`
+const cover = { id: 'cover', url: '/favicon-eth.png', width: 512, height: 512 }
+const author = { id: 'author', name: 'Penulis Uji', slug: 'penulis', jobTitle: 'Editor', bio: 'Profil penulis.', linkedinUrl: '' }
+const cards = slugs.map(slug => ({
+  id: slug, slug, title: `Artikel ${slug}`, metaDescription: 'Ringkasan fixture',
+  publishedAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-02T00:00:00Z',
+  cover, coverImageAlt: 'Sampul fixture', tags: [], author,
+  category: { id: 'logistik', slug: 'logistik', name: 'Logistik' },
+}))
+const catalog = { items: cards, pagination: { page: 1, limit: 100, total: cards.length, totalPages: 1 } }
+
+async function until(read, message) {
+  const end = Date.now() + 5_000
+  do {
+    const value = await read()
+    if (value) return value
+    await delay(25)
+  } while (Date.now() < end)
+  assert.fail(message)
+}
+
+async function start(t, command, args, stream, pattern, env = process.env) {
+  const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null || !child.pid) return
+    const exited = once(child, 'exit')
+    child.kill()
+    await exited
+  })
+  let output = ''
+  let failure
+  child.once('error', error => { failure = error })
+  for (const name of ['stdout', 'stderr']) {
+    child[name].setEncoding('utf8').on('data', chunk => { if (name === stream) output += chunk })
+  }
+  return until(() => {
+    if (failure) throw failure
+    assert.equal(child.exitCode, null, output)
+    return output.match(pattern)?.[1]
+  }, `No listening address from ${command}`)
+}
+
+test('cold article navigation renders a visible status before the API responds', { timeout: 60_000 }, async (t) => {
+  assert.ok(process.env.CHROME_BIN, 'Set CHROME_BIN to Chrome/Chromium and build web first')
+  const gates = new Map()
+  const requests = []
+  let fail = true
+  const api = createServer(async (req, res) => {
+    const { pathname } = new URL(req.url, 'http://fixture.test')
+    const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
+    if (pathname === '/article-homepage') return send({ featured: [], popular: [], categories: [], allArticles: catalog })
+    if (pathname === '/articles') return send(catalog)
+    const slug = pathname.split('/').at(-1)
+    requests.push(pathname)
+    await gates.get(slug)?.promise
+    if (slug === 'hilang') return send(null, 404)
+    if (slug === 'api-error' && fail) return send(null, 503)
+    const card = cards.find(card => card.slug === slug)
+    if (!card) return send(null, 404)
+    send({
+      ...card, seoTitle: `SEO ${slug}`, seoDescription: `Deskripsi ${slug}`, seoKeywords: ['logistik'], keyPoints: [],
+      bodyHtml: `<h2>Pengantar</h2><p>Isi ${slug}.</p>`,
+      banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
+    })
+  })
+  api.listen(0, '127.0.0.1')
+  await once(api, 'listening')
+  t.after(() => {
+    for (const gate of gates.values()) gate.resolve()
+    api.closeAllConnections()
+    api.close()
+  })
+  const entry = process.env.ARTICLE_WEB_ENTRY ?? fileURLToPath(new URL('../.output/server/index.mjs', import.meta.url))
+  const origin = await start(t, process.execPath, [entry], 'stdout', /Listening on (http:\/\/127\.0\.0\.1:\d+)/, {
+    ...process.env, NODE_ENV: 'production', NITRO_HOST: '127.0.0.1', NITRO_PORT: '0',
+    NUXT_API_BASE_URL: `http://127.0.0.1:${api.address().port}`, NUXT_PUBLIC_SITE_URL: site,
+  })
+  const profile = await mkdtemp(join(tmpdir(), 'web-article-chrome-'))
+  const debuggerUrl = await start(t, process.env.CHROME_BIN, [
+    '--headless', '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`, 'about:blank',
+  ], 'stderr', /DevTools listening on (ws:\/\/\S+)/)
+  t.after(() => rm(profile, { recursive: true, force: true, maxRetries: 5 }))
+  const [target] = (await (await fetch(`http://${new URL(debuggerUrl).host}/json/list`)).json()).filter(target => target.type === 'page')
+  const socket = new WebSocket(target.webSocketDebuggerUrl)
+  t.after(() => socket.close())
+  await once(socket, 'open')
+  let seq = 0
+  const pending = new Map()
+  const hydrationWarnings = []
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data)
+    if (message.method === 'Runtime.consoleAPICalled') {
+      hydrationWarnings.push(...message.params.args.map(arg => arg.value)
+        .filter(value => typeof value === 'string' && /hydration.*mismatch/i.test(value)))
+    }
+    pending.get(message.id)?.(message)
+    pending.delete(message.id)
+  }
+  function cdp(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++seq
+      pending.set(id, message => message.error ? reject(new Error(message.error.message)) : resolve(message.result))
+      socket.send(JSON.stringify({ id, method, params }))
+    })
+  }
+  async function js(expression) {
+    const result = await cdp('Runtime.evaluate', { expression, returnByValue: true })
+    assert.ok(!result.exceptionDetails, `${expression}: ${result.exceptionDetails?.exception?.description}`)
+    return result.result.value
+  }
+  const wait = (expression, message = expression) => until(() => js(expression), message)
+  const q = selector => `document.querySelector(${JSON.stringify(selector)})`
+  const visible = selector => `${q(selector)}?.checkVisibility()`
+  const heading = slug => `${q('#article-detail-title')}?.textContent.trim() === ${JSON.stringify(`Artikel ${slug}`)}`
+  const path = value => `location.pathname === ${JSON.stringify(value)}`
+  const hydrated = `${q('#__nuxt')}?.__vue_app__?.config.globalProperties.$nuxt?.isHydrating === false`
+  const click = selector => js(`${q(selector)}.click()`)
+  const articleLink = slug => `main a[href="${route(slug)}"]`
+  const loading = `main [role="status"]`
+  const gone = selector => `!${q(selector)}`
+  const count = slug => requests.filter(pathname => pathname === `/articles/${slug}`).length
+  await cdp('Runtime.enable')
+  await cdp('Page.enable')
+
+  async function open(pathname, ready) {
+    await cdp('Page.navigate', { url: origin + pathname })
+    await wait(`${path(pathname)} && ${hydrated} && (${ready})`)
+  }
+
+  async function holdDetail(slug, trigger = articleLink(slug)) {
+    const before = count(slug)
+    const gate = Promise.withResolvers()
+    gates.set(slug, gate)
+    try {
+      await click(trigger)
+      await until(() => count(slug) > before, `No detail request for ${slug}`)
+      await wait(`${path(route(slug))} && ${visible(loading)} && ${q(loading)}.innerText === 'Memuat artikel…'`,
+        `Expected a visible article loading state while the ${slug} response was still held`)
+      assert.ok(await js(gone('#article-detail-title')), 'Must not show the previous article while loading')
+      assert.equal(count(slug), before + 1)
+      return () => {
+        gates.delete(slug)
+        gate.resolve()
+      }
+    }
+    catch (error) {
+      gate.resolve()
+      throw error
+    }
+  }
+
+  async function checkLayout(width, height, state) {
+    const layout = await js(`(() => {
+      const main = document.querySelector('main')
+      const header = document.querySelector('header')
+      const status = main.querySelector('[role="status"]')
+      const rect = status?.getBoundingClientRect()
+      const viewport = document.documentElement.clientWidth
+      return {
+        scroll: document.documentElement.scrollWidth - viewport,
+        overflow: [...main.querySelectorAll('*')].filter(el => {
+          const box = el.getBoundingClientRect()
+          return el.checkVisibility() && box.width > 0 && (box.left < -1 || box.right > viewport + 1)
+        }).map(el => el.tagName),
+        nav: header.querySelector('nav').checkVisibility(),
+        hamburger: header.querySelector('[aria-label="Buka menu navigasi"]').checkVisibility(),
+        statusInView: rect ? rect.top >= header.getBoundingClientRect().bottom && rect.bottom <= innerHeight : false,
+      }
+    })()`)
+    assert.equal(layout.scroll, 0, `${width}×${height} ${state}: document overflow`)
+    assert.deepEqual(layout.overflow, [], `${width}×${height} ${state}: main overflow`)
+    assert.equal(layout.nav, width >= 1024)
+    assert.equal(layout.hamburger, width < 1024)
+    if (state === 'loading') assert.ok(layout.statusInView, `${width}×${height}: status must clear the sticky header`)
+    const artifacts = process.env.ARTICLE_BROWSER_ARTIFACTS
+    if (artifacts && [390, 1440].includes(width)) {
+      await mkdir(artifacts, { recursive: true })
+      const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(artifacts, `${state}-${width}.png`), Buffer.from(data, 'base64'))
+    }
+  }
+
+  // A held upstream response makes the regression deterministic (no sleep to
+  // guess whether it is still pending). Full reload clears the in-memory cache.
+  for (const width of [320, 390, 768, 1023, 1024, 1280, 1440]) {
+    const height = width === 1280 ? 600 : 900
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height, mobile: false, deviceScaleFactor: 1 })
+    await open('/artikel', visible(articleLink(primary)))
+    const release = await holdDetail(primary)
+    await checkLayout(width, height, 'loading')
+    release()
+    await wait(`${heading(primary)} && ${gone(loading)}`)
+    await checkLayout(width, height, 'success')
+    t.diagnostic(`${width}×${height}: loading and success visible, no horizontal overflow`)
+  }
+
+  const doc = await js('performance.timeOrigin')
+  const releaseSecond = await holdDetail('kedua')
+  releaseSecond()
+  await wait(heading('kedua'))
+  await js('history.back()')
+  await wait(`${path(route(primary))} && ${heading(primary)}`)
+  await js('history.back()')
+  await wait(`${path('/artikel')} && ${visible(articleLink(primary))}`)
+  await js('history.forward()')
+  await wait(`${path(route(primary))} && ${heading(primary)}`)
+  await js('history.forward()')
+  await wait(`${path(route('kedua'))} && ${heading('kedua')}`)
+  assert.equal(await js('performance.timeOrigin'), doc, 'Navigation must stay in the same document')
+  assert.equal(count(primary), 7)
+  assert.equal(count('kedua'), 1)
+
+  const releaseError = await holdDetail('api-error')
+  releaseError()
+  const retryButton = 'main [role="alert"] button'
+  await wait(visible(retryButton))
+  assert.ok(await js(`${q('main [role="alert"]')}.innerText.includes('Artikel belum dapat dimuat')`))
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, mobile: false, deviceScaleFactor: 1 })
+  await checkLayout(390, 900, 'error')
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  const retry = await js(`(() => {
+    const button = ${q(retryButton)}
+    button.focus()
+    const { width, height } = button.getBoundingClientRect()
+    return { focused: document.activeElement === button && button.matches(':focus-visible'), width, height }
+  })()`)
+  assert.ok(retry.focused && retry.width >= 44 && retry.height >= 44, `Retry focus and touch target: ${JSON.stringify(retry)}`)
+  fail = false
+  const releaseRetry = await holdDetail('api-error', retryButton)
+  releaseRetry()
+  await wait(heading('api-error'))
+  assert.equal(count('api-error'), 2)
+
+  const releaseMissing = await holdDetail('hilang')
+  releaseMissing()
+  await wait(`document.body.innerText.includes('Artikel tidak ditemukan') && document.body.innerText.includes('404')`)
+  assert.equal(count('hilang'), 1)
+
+  const before = count(primary)
+  await open(route(primary), heading(primary))
+  const direct = await js('performance.timeOrigin')
+  await cdp('Page.reload')
+  await wait(`performance.timeOrigin !== ${direct} && ${hydrated} && ${heading(primary)}`)
+  assert.equal(count(primary), before + 2, 'Hydration must not repeat the fresh SSR detail query')
+  assert.deepEqual(hydrationWarnings, [])
+})

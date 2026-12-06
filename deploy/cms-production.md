@@ -1,5 +1,10 @@
 # Bootstrap dan promosi CMS/API production
 
+**Routing 6 Desember 2026:** `cms.ethcargoindo.com` langsung ke
+`http://cms-production:3000`; staging ke `http://cms-staging:3000`. Header noindex
+berasal dari CMS. HTTPS login/health/aset dan 401 endpoint terproteksi tanpa sesi
+lulus setelah Caddy dihentikan. Lihat [catatan cutover](direct-tunnel-cutover-plan.md).
+
 **Status terbaru, 1 Desember 2026:** launcher sudah dipasang pada keempat entry
 point VM. Operator mengonfirmasi promosi `dev` → `staging` → `main` semalam
 berhasil tanpa masalah. Rilis CMS/API production tetap berasal dari `main` dan
@@ -14,18 +19,63 @@ bootstrap launcher.
 
 ## Aktivasi kurs estimasi RMB
 
+**Status VM, 5 Desember 2026:** operator memasang env API staging dan production,
+kemudian recreate masing-masing API memakai image aktif `6fc01df182ce`.
+Staging: deployment `staging`, scheduler `false`, key kosong, health OK.
+Production: deployment `production`, scheduler `false`, header `x-api-co-id`,
+key terpasang secara privat, health OK. Tidak ada aktivasi otomatis.
+
+Satu request bootstrap production berhasil mengambil CNH TT Counter sell
+`2836.18`, waktu sumber `2026-12-05T00:00:58.000Z`, lalu operator menyimpannya
+tanpa mengubah margin. Margin production tetap 90/version 1, kurs estimasi
+`2926.18`, berlaku sampai `2026-12-08T00:00:58.000Z` (8 Desember 07.00 WIB).
+Public BFF production `/api/rmb-rate` terverifikasi HTTP 200 dengan nilai tersebut.
+Operator kemudian mengisi fixture staging dari sumber yang sama tanpa request
+provider dan tanpa mengubah margin. Staging tetap scheduler `false`, key kosong,
+margin 90; public BFF kedua environment terverifikasi HTTP 200 dengan kurs
+estimasi `2926.18` dan masa berlaku yang sama. Data staging adalah fixture,
+bukan sinkronisasi otomatis dengan production.
+Request bootstrap ini merupakan pemakaian di luar ledger, untuk direkonsiliasi
+dengan dashboard sebelum mengaktifkan scheduler. Periode reset belum diketahui.
+Scheduler kedua environment masih nonaktif: ketersediaan sumber awal ini tidak
+membuktikan pembaruan otomatis sudah aktif. Tanpa pembaruan, sumber mencapai
+batas 72 jam pada 8 Desember 2026 pukul 07.00.58 WIB.
+
 Tahap API dapat dirilis dengan scheduler disabled, melalui migration additive
 sebelum startup API. Jangan aktifkan scheduler atau pasang key di staging,
 CMS, ataupun web. Compose existing memuat env API melalui `API_ENV_FILE`;
 tidak perlu port, network, atau service baru. Simpan konfigurasi production
 hanya di `/etc/eth-cms/production/api.env` yang root-owned.
 
+**Preflight lokal terverifikasi 4 Desember 2026:** key akun yang digunakan
+berhasil dengan header `x-api-co-id`; pengujian `x-api-key` mendapat 401.
+Total dua request diagnosis dilakukan di luar ledger. Rekonsiliasikan dengan
+pemakaian Postman dan dashboard akun; jangan mengulang uji header hanya karena
+rilis baru. Snapshot hasilnya hanya disimpan di database development, bukan VM.
+Pada 5 Desember, periode reset dan pemakaian aktual akun masih belum diketahui;
+konfigurasi awal production tetap scheduler disabled sampai budget siap.
+
+Env lokal tidak ikut push/deployment. Ubah hanya field fitur di file API VM,
+pertahankan konfigurasi database/auth/storage existing, dan jangan mencetak key:
+
+| File VM | Deployment env | Scheduler saat persiapan | Key |
+| --- | --- | --- | --- |
+| `/etc/eth-cms/staging/api.env` | `staging` | `false` | Kosong |
+| `/etc/eth-cms/production/api.env` | `production` | `false`, lalu `true` setelah budget siap | Key privat di file VM |
+
+`API_CO_ID_AUTH_HEADER=x-api-co-id` pada kedua environment. Menyimpan key atau
+mengubah header tidak membuat request kurs pertama. Setelah perubahan env,
+recreate hanya service API environment tujuan memakai image aktif dan prosedur
+lock yang berlaku, lalu periksa health. Jangan mengganti image, database,
+gateway, atau tunnel untuk menerapkan env.
+
 1. Verifikasi periode reset dan pemakaian akun yang sebenarnya. Dengan scheduler
    tetap disabled, lakukan satu preflight provider terkontrol dengan satu header
    yang dipilih. Rekonsiliasi hit tersebut sebagai pemakaian luar ledger, termasuk
    jika gagal; jangan menyalin key, header lengkap, atau body ke log/laporan.
-   Dokumentasi provider mencantumkan `x-api-co-id` dan endpoint Deprecated;
-   header efektif untuk akun ini dan periode reset belum diverifikasi.
+   Dokumentasi provider mencantumkan endpoint Deprecated. Header akun telah
+   terverifikasi secara lokal seperti catatan di atas; periode reset dan
+   pemakaian dashboard masih perlu direkonsiliasi sebelum aktivasi otomatis.
 2. Provisi periode aktif (dan periode berikutnya sebelum reset) dengan
    [CLI budget](../apps/api/README.md#operasional-budget-dan-rilis). Pada image
    runtime production yang sudah dirilis, operator dapat memakai executable
@@ -342,9 +392,10 @@ keberadaan branch saja tidak membuktikan job sudah berjalan. Jangan menjalankan
 helper manual bersamaan dengan run Actions. Bila perlu dispatch ulang, pastikan
 tidak ada run aktif dan head `prod` masih cocok dengan artifact staging.
 
-## Caddy, tunnel, dan hostname production
+## Riwayat Caddy, tunnel, dan hostname production — 29 November
 
-Blok berikut sudah aktif di Caddy sejak 29 November pukul 13:18:46 UTC,
+Bagian ini menyimpan konfigurasi sebelum cutover; jangan memasang ulang Caddy.
+Blok berikut pernah aktif sejak 29 November pukul 13:18:46 UTC,
 sebelum catch-all web. Blok CMS staging tetap dipertahankan:
 
 ```caddyfile
