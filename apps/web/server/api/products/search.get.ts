@@ -1,4 +1,4 @@
-import { createSigningHeaders, normalizeProducts, parseSearchParams, SEARCH_PATH } from '../../utils/duckingProducts'
+import { createSigningHeaders, DUCKING_GATEWAY_ORIGIN, normalizeProducts, parseSearchParams, SEARCH_PATH } from '../../utils/duckingProducts'
 import type { SearchParams } from '../../utils/duckingProducts'
 import type { ProductSearchResult } from '../../../shared/types/products'
 
@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
   if (!secret)
     throw createError({ statusCode: 503, statusMessage: 'Pencarian produk belum tersedia' })
 
-  const url = new URL(SEARCH_PATH, 'https://dev.ducking.id')
+  const url = new URL(SEARCH_PATH, DUCKING_GATEWAY_ORIGIN)
   url.searchParams.set('source', params.source)
   url.searchParams.set('keyword', params.keyword)
   url.searchParams.set('page_no', String(params.pageNo))

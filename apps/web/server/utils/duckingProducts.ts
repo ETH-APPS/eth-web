@@ -3,6 +3,7 @@ import type { Product, ProductSearchResult, ProductSource } from '../../shared/t
 
 export const SEARCH_PATH = '/api/v2/products/search'
 export const TOPLIST_PATH = '/api/v2/products/toplist/all'
+export const DUCKING_GATEWAY_ORIGIN = 'https://gateway.ducking.id'
 export const PAGE_SIZE = 20
 const EMPTY_BODY_HASH = createHash('sha256').update('').digest('hex')
 
@@ -49,6 +50,7 @@ export function createSigningHeaders(secret: string, path = SEARCH_PATH): Record
   const timestamp = Math.floor(Date.now() / 1000).toString()
   const nonce = randomUUID()
   return {
+    'X-Client-App': 'ethcargoindo',
     'X-Timestamp': timestamp,
     'X-Nonce': nonce,
     'X-Signature': signDuckingRequest(secret, timestamp, nonce, path),
