@@ -1,3 +1,5 @@
+import { policies, policyDirectoryPath, policyPath } from '../../app/constants/policyDocuments'
+
 // Optional protocol hints, ignored by Google. Priority expresses relative importance,
 // independently of the estimated editorial update frequency (not live form results).
 export const indexablePages = [
@@ -15,17 +17,12 @@ export const indexablePages = [
   { path: '/faq/jasa-cargo-china', changefreq: 'monthly', priority: 0.6 },
   { path: '/faq/jasa-transfer-rmb', changefreq: 'monthly', priority: 0.6 },
   { path: '/faq/jasa-sourcing-china', changefreq: 'monthly', priority: 0.6 },
-  { path: '/terms-and-conditions', changefreq: 'yearly', priority: 0.3 },
-  { path: '/terms-and-conditions/privacy-policy', changefreq: 'yearly', priority: 0.3 },
-  { path: '/terms-and-conditions/fcl-policy', changefreq: 'yearly', priority: 0.3 },
-  { path: '/terms-and-conditions/lcl-policy', changefreq: 'yearly', priority: 0.3 },
-  { path: '/terms-and-conditions/air-cargo-policy', changefreq: 'yearly', priority: 0.3 },
-  { path: '/terms-and-conditions/sourcing-policy', changefreq: 'yearly', priority: 0.3 },
-  { path: '/terms-and-conditions/transfer-rmb-policy', changefreq: 'yearly', priority: 0.3 },
-  { path: '/legalities', changefreq: 'yearly', priority: 0.3 },
   { path: '/promo', changefreq: 'weekly', priority: 0.7 },
   { path: '/cara-import-barang-dari-china', changefreq: 'monthly', priority: 0.8 },
   { path: '/artikel', changefreq: 'weekly', priority: 0.7 },
 ] as const
 
-export const indexableRoutes = indexablePages.map(page => page.path)
+export const indexableLegalities = [policyDirectoryPath, ...policies.map(({ slug }) => policyPath(slug))]
+  .map(path => ({ path, changefreq: 'yearly', priority: 0.3 } as const))
+
+export const indexableRoutes = [...indexablePages, ...indexableLegalities].map(page => page.path)

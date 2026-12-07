@@ -1,11 +1,11 @@
-export const policyBasePath = '/terms-and-conditions'
 export const policyDirectoryPath = '/legalities'
+export const generalTermsSlug = 'terms-and-conditions'
 
 export const policyNavigation = [
   {
     label: 'Umum',
     items: [
-      { slug: '', title: 'Syarat & Ketentuan' },
+      { slug: generalTermsSlug, title: 'Syarat & Ketentuan' },
       { slug: 'privacy-policy', title: 'Kebijakan Privasi' },
     ],
   },
@@ -24,12 +24,14 @@ export const policyNavigation = [
       { slug: 'transfer-rmb-policy', title: 'Ketentuan Transfer RMB' },
     ],
   },
-]
+] as const
 
-export const policies = policyNavigation.flatMap(group => group.items)
+type Policy = (typeof policyNavigation)[number]['items'][number]
+
+export const policies = policyNavigation.flatMap<Policy>(group => group.items)
 
 export function policyPath(slug: string) {
-  return slug ? `${policyBasePath}/${slug}` : policyBasePath
+  return `${policyDirectoryPath}/${slug}`
 }
 
 interface PolicyContent {
@@ -447,7 +449,7 @@ const transferRmbPolicy: PolicyContent = {
 }
 
 const policyContent = new Map([
-  ['', generalTerms],
+  [generalTermsSlug, generalTerms],
   ['privacy-policy', privacyPolicy],
   ['fcl-policy', fclPolicy],
   ['lcl-policy', lclPolicy],
