@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { policyBasePath, policyDirectoryPath } from '~/constants/policyDocuments'
+import { policyDirectoryPath } from '~/constants/policyDocuments'
 
 const route = useRoute()
 const isPolicyPage = computed(() => (
-  route.path === policyBasePath || route.path.startsWith(`${policyBasePath}/`) || route.path === policyDirectoryPath
+  route.path === policyDirectoryPath || route.path.startsWith(`${policyDirectoryPath}/`)
 ))
 
 const headerVariant = computed(() => {

@@ -7,6 +7,7 @@ export default defineEventHandler(async (event) => {
   const { pagination } = await getArticleSitemapPage(event, 1)
   const paths = [
     '/sitemap-page.xml',
+    '/sitemap-legalities.xml',
     ...Array.from({ length: pagination.totalPages }, (_, index) => `/sitemap-artikel.xml?page=${index + 1}`),
   ]
   const sitemaps = paths.map(path => [

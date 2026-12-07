@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ChevronRight, ListChecks, Package, ShieldUser } from 'lucide-vue-next'
-import { policyNavigation, policyPath } from '~/constants/policyDocuments'
+import { generalTermsSlug, policyNavigation, policyPath } from '~/constants/policyDocuments'
 
 defineProps<{ title: string, description: string }>()
 
 function policyIcon(slug: string) {
-  if (!slug) return ListChecks
+  if (slug === generalTermsSlug) return ListChecks
   if (slug === 'privacy-policy') return ShieldUser
   return Package
 }
