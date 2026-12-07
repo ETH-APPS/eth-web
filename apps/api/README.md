@@ -41,6 +41,77 @@ Migration tersimpan di `apps/api/prisma/migrations`. Saat deployment, gunakan
 `pnpm --filter api db:migrate:deploy` untuk menerapkan migration yang sudah
 di-commit.
 
+## Glosarium keyword → artikel
+
+`GlossaryEntry` menyimpan keyword dan `articleId`; banyak keyword boleh menuju
+artikel yang sama. Terapkan migration additive `20261207120000_glossary_entries`
+sebelum menjalankan API baru. Tidak ada backfill istilah placeholder. Migration
+dan tes lokal tidak membuktikan migration environment rilis sudah terpasang.
+
+| Method/path | Kontrak |
+| --- | --- |
+| `GET /glossary` | Publik, array lengkap tanpa pagination/query. Hanya target dengan `publishedAt <= waktu request`; kosong menghasilkan `data: []`. |
+| `GET /cms/glossary?page=1&limit=12&q=...` | `CMS_ACCESS`, bersama lintas penulis dan tanpa syarat AuthorProfile. `q` mencari substring keyword atau judul artikel tanpa membedakan kapital. |
+| `POST /cms/glossary` | `CMS_ACCESS`, body `{ "keyword": "CBM", "articleId": "<uuid>" }`, hasil 201. |
+| `PUT /cms/glossary/:id` | `CMS_ACCESS`, replacement dengan kedua field wajib, hasil 200. |
+| `DELETE /cms/glossary/:id` | `CMS_ACCESS`, hasil 204 tanpa body; artikel tujuan tetap ada. |
+
+Semua endpoint mengirim `Cache-Control: no-store` dan envelope existing.
+Item publik/CMS/mutasi hanya berisi `id`, `keyword`, `letter`, dan
+`article: { id, slug, title }`. Contoh respons publik (UUID ilustrasi):
+
+```json
+{
+  "request_id": "example-request-id",
+  "data": [
+    {
+      "id": "c525eafe-604b-4e36-9b76-4d09836e017d",
+      "keyword": "Sea Freight",
+      "letter": "S",
+      "article": {
+        "id": "f4155bb9-caf5-4dc6-bf17-78b78fb62640",
+        "slug": "panduan-sea-freight",
+        "title": "Panduan Sea Freight"
+      }
+    }
+  ]
+}
+```
+
+BE menyediakan seluruh entri dalam array datar, bukan kelompok huruf atau HTML.
+Web mengelompokkan berdasarkan `letter`, mencari keyword secara lokal, dan
+membentuk `/artikel/{slug}`. Huruf diturunkan server dari karakter pertama keyword
+setelah pelipatan aksen Latin sederhana; selain A–Z memakai `#`. Web menempatkan
+`#` setelah Z. Judul tujuan mengikuti artikel live; draft revisi belum mengubahnya.
+
+Keyword dinormalisasi Unicode NFKC, trim, dan whitespace berurutan menjadi satu
+spasi sebelum validasi panjang 1–180 karakter. Unik global setelah lowercase;
+duplikat, termasuk request bersamaan, mendapat 409 `GLOSSARY_KEYWORD_CONFLICT`.
+Teks HTML pada keyword tetap teks biasa, bukan HTML untuk dirender. Input/query
+tak dikenal ditolak 400 `VALIDATION_ERROR`. Target hilang/draft menghasilkan
+field `articleId: ["INVALID_REFERENCE"]`; target terjadwal
+`articleId: ["ARTICLE_NOT_PUBLISHED"]`. ID entri tidak ada menghasilkan 404;
+tanpa token 401, tanpa izin 403.
+
+Daftar CMS memakai `items` dan `pagination: { page, limit, total, totalPages }`:
+page 1–1.000.000, limit 1–100, default 1/12, `q` maksimal 200 karakter.
+`%`, `_`, dan backslash dicari sebagai teks literal. Item dan total dibaca pada
+satu snapshot `RepeatableRead`; halaman melampaui hasil tetap memakai page yang
+diminta dan `items: []`. Daftar publik dan CMS diurutkan
+`normalizedKeyword ASC, id ASC`. Tidak ada batas entri tersembunyi pada publik.
+Kegagalan database tetap error, bukan daftar kosong sukses.
+
+Foreign key memakai `ON DELETE RESTRICT`. `DELETE /cms/articles/:id` menghasilkan
+409 `ARTICLE_USED_BY_GLOSSARY` selama masih ada rujukan; pindahkan atau hapus
+entri glosarium dahulu. Penanganan ini juga berlaku ketika create entri beradu
+dengan delete artikel. Mutasi glosarium tidak mengubah konten, revision, atau
+`Article.updatedAt`, dan tidak mengakses Spaces/provider eksternal.
+
+Tes HTTP: `pnpm --filter api exec vitest run --config ./vitest.config.e2e.ts
+test/glossary.e2e-spec.ts`. Gunakan database disposable `*_test` dan migration
+terpasang, sesuai [plan/handoff API](../../docs/glossary/01-api-plan.md).
+CMS/web glosarium belum diimplementasikan pada tahap API ini.
+
 ## Kurs estimasi RMB
 
 `GET /rmb-rate` publik; `GET /cms/rmb-rate` dan `PATCH /cms/rmb-rate`

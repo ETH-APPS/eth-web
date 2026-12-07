@@ -50,6 +50,49 @@ Aktifkan kembali link glosarium pada menu desktop/mobile setelah root dan
 halaman huruf bekerja dengan data nyata. Jika API kosong, root menampilkan
 empty state; jika API gagal, tampilkan error/retry, bukan daftar kosong palsu.
 
+## Pengelompokan, pencarian, dan pilihan huruf
+
+Perilaku ini mengikuti tiga referensi pengguna dan klarifikasi 7 Desember 2026.
+Bagian ini menetapkan kebutuhan implementasi, bukan bukti UI sudah dibuat.
+
+1. `GET /glossary` menyediakan array datar lengkap. Browser tidak mengirim
+   `q`, `letter`, `page`, atau `limit` ke BE. Simpan satu sumber server state
+   dengan Vue Query, lalu turunkan hasil tampilan menggunakan `computed`.
+2. Tampilan awal `/glossary` mengelompokkan keyword menurut `letter` dari BE:
+   A–Z, lalu `#`. Jangan menentukan grup dari judul artikel tujuan atau
+   menghitung ulang huruf dengan aturan berbeda di FE. Kelompok kosong dihilangkan.
+3. Pencarian mencocokkan substring keyword tanpa membedakan kapital. Cari pada
+   seluruh entri, termasuk keyword yang belum tampak karena “View more”.
+   Tampilkan hanya kelompok dengan hasil, rapatkan grid, dan hitung total
+   hasil sebelum pembatasan jumlah yang terlihat. Contoh pencarian `sea freight`
+   dapat menghasilkan B (`Biaya Sea Freight`), C (`Cara Menghitung Sea Freight`),
+   dan S (`Sea Freight`) bila ketiga keyword itu memang tersedia.
+4. Navigasi alfabet tetap terlihat. Huruf tanpa entri/hasil pencarian menjadi
+   redup dan tidak interaktif, tanpa tautan ke halaman kosong. Klik huruf yang
+   tersedia membuka `/glossary/<huruf-kecil>`; `#` memakai `/glossary/other`.
+   Huruf halaman aktif ditandai, termasuk atribut aksesibilitas yang sesuai.
+5. Halaman huruf hanya menampilkan keyword huruf itu, semuanya dalam grid tiga
+   kolom desktop seperti referensi ketiga. Filter huruf dan pencarian digabung
+   dengan AND. Pencarian yang tidak cocok menghasilkan empty state 200, bukan
+   404; 404 ditentukan dari ada/tidaknya entri huruf sebelum pencarian.
+6. Gunakan query `q` pada route web untuk menyimpan pencarian saat pindah huruf,
+   kembali ke semua istilah, atau memakai back/forward. Query UI ini tidak
+   diteruskan ke API. Tentukan indexing/canonical state pencarian mengikuti
+   kebijakan hasil pencarian existing; URL `?q=...` tidak masuk sitemap.
+7. “View more” hanya membuka sisa keyword dalam kelompok halaman utama;
+   bukan pengambilan halaman API berikutnya atau pembukaan halaman detail istilah.
+   Tombol hanya hadir jika kelompok punya tambahan, jumlah tambahannya akurat,
+   dan state ekspansi direset ketika pencarian berubah. Jangan memotong array
+   sebelum pencarian atau menyimpan katalog hasil filter sebagai state kedua.
+8. SSR menjalankan pembacaan dan derivasi data yang sama, sehingga keyword,
+   grup yang sesuai, dan tautan artikel tersedia pada HTML awal. Navigasi
+   browser boleh memakai cache existing; direct request SSR baru membaca API.
+
+Uji kombinasi tanpa pencarian, pencarian lintas huruf, pencarian pada satu
+huruf, huruf tanpa entri, pencarian tanpa hasil, `#`, “View more”, serta
+back/forward dan reload. Label keyword tetap menuju artikel tujuan, bukan
+route detail glosarium. Implementasi CMS/web dan pengujian visual masih tahap berikutnya.
+
 ## SSR, SEO, dan rilis konten
 
 - Hilangkan `glossary-unavailable` dari root dan halaman huruf hanya setelah

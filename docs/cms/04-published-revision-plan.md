@@ -7,9 +7,9 @@ Kontrak backend sudah tersedia; lihat [handoff API](../article-cms/07-published-
 
 Saat editor memilih **Ubah** pada artikel `PUBLISHED`, perubahan disimpan dalam
 draft revisi yang terhubung ke artikel tersebut. Artikel publik tetap tayang
-dengan isi lama sampai editor memilih **Terbitkan revisi**. Draft dibuat saat
-revisi dimulai, bukan otomatis setiap kali artikel diterbitkan, dan bukan
-riwayat versi permanen.
+dengan isi lama sampai editor memilih **Terbitkan revisi**. Membuka editor tidak
+membuat revisi di server. Jika belum ada, draft dibuat pada aksi simpan atau
+terbitkan, bukan sebagai riwayat versi permanen.
 
 Sebelum implementasi ini, CMS sudah mempunyai handler proxy draft revisi, fungsi
 `createArticleRevisionDraft()`, route `?draft=1`, form `mode="draft"`, serta
@@ -23,32 +23,31 @@ termasuk pekerjaan scheduled edit yang belum di-commit.
 
 ### Mulai atau lanjutkan revisi
 
-- Pada kartu mobile dan tabel desktop, aksi **Ubah** untuk `PUBLISHED` menjadi
-  aksi yang memanggil `createArticleRevisionDraft(article.id)`. Tampilkan state
-  loading/disabled agar klik ganda tidak menghasilkan navigasi ganda. Setelah
-  respons sukses, buka `/articles/{draft.id}/edit?draft=1`. API mengembalikan
-  draft existing jika revisi sudah dimulai, jadi tidak perlu membuat duplikat.
-- Jika POST gagal (sesi, izin, jaringan, artikel dihapus), tetap di daftar dan
-  tampilkan pesan yang dapat dicoba ulang. Jangan membuka form edit live sebagai
-  fallback. Kartu draft revisi yang sudah ada tetap membuka route draft langsung
-  dan mempertahankan label **Revisi**.
+- **Ubah** pada kartu dan tabel `PUBLISHED` membuka
+  `/articles/{article.id}/edit?revision=1`. Route ini membaca detail CMS dan
+  daftar draft milik editor; jika ada draft terkait, buka payload tersimpannya.
+  Jika tidak, isi form dari artikel live tanpa POST. Kartu draft tetap membuka
+  `/articles/{draft.id}/edit?draft=1` dan mempertahankan label **Revisi**.
+- Jika pembacaan gagal, jangan membuka form edit live sebagai fallback. Form
+  yang belum berubah dapat ditinggalkan tanpa konfirmasi. Konfirmasi untuk
+  isian yang berubah hanya membuang perubahan lokal, tanpa menghapus draft.
 - URL lama `/articles/{slug}/edit` untuk artikel yang sudah `PUBLISHED` tetap
   dapat dibuka, tetapi jangan merender form `mode="edit"`. Tampilkan ringkasan
-  artikel dan tombol **Mulai/lanjutkan revisi** yang menjalankan POST yang sama,
-  lalu arahkan ke route draft. Jangan membuat draft hanya karena halaman lama
-  dibuka. Route `?cms=1` untuk artikel `SCHEDULED` dan route `?draft=1` tidak
-  dialihkan.
+  artikel dan tautan **Mulai/lanjutkan revisi** ke route `?revision=1` yang sama.
+  Route `?cms=1` untuk artikel `SCHEDULED` dan route `?draft=1` tidak dialihkan.
 
 ### Simpan dan terbitkan
 
 - Form revisi memakai lifecycle draft existing: buka payload, edit, **Simpan
   sebagai draft**, buka ulang, lalu **Terbitkan revisi**. Gunakan `version`
-  terbaru untuk setiap PUT/publish. Saat simpan berhasil, daftar CMS menampilkan
+  terbaru untuk setiap PUT/publish. Untuk revisi lokal, POST snapshot baru
+  dilakukan saat aksi tulis; respons POST jangan dipakai untuk menimpa draft
+  yang sudah disimpan oleh editor lain. Saat simpan berhasil, daftar CMS menampilkan
   kartu draft revisi, sedangkan kartu dan detail publik tetap memakai isi live.
 - Publish revisi memakai `POST /cms/article-drafts/:id/publish` tanpa
   `scheduledAt`. Setelah sukses, draft hilang dari daftar dan artikel live
-  menampilkan isi baru. Revisi berikutnya baru dibuat saat editor memilih
-  **Ubah** lagi.
+  menampilkan isi baru. **Ubah** berikutnya memulai dari isi live terbaru tanpa
+  langsung membuat draft.
 - Pada 409 `ARTICLE_DRAFT_VERSION_CONFLICT`, pertahankan form dan tawarkan muat
   ulang draft server dengan peringatan perubahan lokal yang belum disimpan.
   Pada 409 `ARTICLE_REVISION_CONFLICT`, pertahankan draft lama, jelaskan bahwa

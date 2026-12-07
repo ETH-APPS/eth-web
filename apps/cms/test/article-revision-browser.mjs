@@ -1,0 +1,336 @@
+// Run after building CMS: CHROME_BIN=/absolute/path/to/chrome node test/article-revision-browser.mjs
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fixtureEmail, fixturePassword, startRmbRateFixture } from './rmb-rate-fixture.mjs'
+
+const chromeBin = process.env.CHROME_BIN
+if (!chromeBin) throw new Error('Set CHROME_BIN to Chrome/Chromium')
+const articleId = '11111111-1111-4111-8111-111111111111'
+const draftId = '22222222-2222-4222-8222-222222222222'
+const slug = 'panduan-impor'
+const publishedAt = '2025-01-02T03:04:05.000Z'
+const draftPath = `/cms/article-drafts/${draftId}`
+const revisionPath = `/cms/articles/${articleId}/draft`
+const category = { id: 'category', name: 'Impor', slug: 'impor' }
+const otherCategory = { id: 'other-category', name: 'Ekspor', slug: 'ekspor' }
+const cover = { id: 'cover', url: '/favicon.ico', kind: 'ARTICLE_COVER', width: 640, height: 360, mimeType: 'image/png', sizeBytes: 1000 }
+const banner = { id: 'banner', title: 'Kontak', description: 'Hubungi kami', image: cover, isDefault: true }
+const faq = { subtitle: 'Tentang impor', items: [{ question: 'Apa itu impor?', answerHtml: '<p>Barang dari luar negeri.</p>' }] }
+const original = {
+  id: articleId, slug, title: 'Panduan impor', metaDescription: 'Panduan lengkap untuk impor.',
+  seoTitle: null, seoDescription: null, seoKeywords: [], cover, coverImageAlt: 'Sampul artikel',
+  category, tags: [], banner, faq, keyPoints: ['Siapkan dokumen.'],
+  bodyHtml: '<p>Isi publik awal.</p>', publishedAt, updatedAt: publishedAt,
+}
+let live = structuredClone(original)
+let draft
+const writes = []
+const snapshot = article => ({
+  title: article.title, slug: article.slug, metaDescription: article.metaDescription,
+  seoTitle: article.seoTitle, seoDescription: article.seoDescription, seoKeywords: article.seoKeywords,
+  coverMediaId: cover.id, coverImageAlt: article.coverImageAlt, bodyHtml: article.bodyHtml, faq: article.faq,
+  keyPoints: article.keyPoints, categoryId: category.id, tagIds: [], bannerId: banner.id,
+})
+const makeDraft = (payload, version = 1) => ({
+  id: draftId, articleId, title: payload.title, payload, version, createdAt: publishedAt, updatedAt: publishedAt,
+})
+
+const articleAuthor = user => ({ id: user.id, name: 'Editor Fixture', slug: 'editor', jobTitle: 'Editor', bio: '', linkedinUrl: '' })
+const fixture = await startRmbRateFixture({
+  handlePublicRequest({ req, send, user }) {
+    if (req.method !== 'GET' || req.url !== `/articles/${slug}`) return false
+    send(200, { data: { ...live, author: articleAuthor(user) } })
+    return true
+  },
+  handleCmsRequest,
+})
+
+function handleCmsRequest({ req, body, send, fail, user }) {
+  const path = req.url.split('?')[0]
+  const method = req.method
+  const author = articleAuthor(user)
+  const ok = data => { send(200, { data }); return true }
+  const reject = (status, code) => { fail(status, code); return true }
+  if (method === 'GET') {
+    if (path === `/cms/articles/${articleId}`) return ok({ ...live, author, status: 'PUBLISHED' })
+    if (path === '/cms/article-drafts') return ok(draft ? [{ ...draft, payload: undefined }] : [])
+    if (path === draftPath) return draft ? ok({ ...draft, payload: { ...draft.payload, cover, category, banner } }) : reject(404, 'NOT_FOUND')
+    if (path === '/cms/categories') return ok([category])
+    if (path === '/cms/tags') return ok([])
+    if (path === '/cms/banners') return ok([banner])
+    if (path === '/cms/articles') return ok({
+      items: [
+        ...(draft ? [{ ...draft, slug, status: 'DRAFT', publishedAt: null, cover, category, banner, tags: [], author }] : []),
+        { ...live, author, status: 'PUBLISHED' },
+      ],
+      pagination: { page: 1, limit: 12, total: draft ? 2 : 1, totalPages: 1 },
+      stats: { draft: draft ? 1 : 0, published: 1, scheduled: 0, categories: [category] },
+    })
+    return false
+  }
+  if (!path.startsWith('/cms/article')) return false
+  writes.push(`${method} ${path}`)
+  if (method === 'POST' && path === revisionPath) return ok(draft ??= makeDraft(snapshot(live)))
+  if (method === 'PUT' && path === draftPath) {
+    if (!draft || body.version !== draft.version) return reject(409, 'ARTICLE_DRAFT_VERSION_CONFLICT')
+    const { version, ...payload } = body
+    draft = makeDraft(payload, version + 1)
+    return ok(draft)
+  }
+  if (method === 'POST' && path === `${draftPath}/publish`) {
+    if (!draft || body.version !== draft.version) return reject(409, 'ARTICLE_DRAFT_VERSION_CONFLICT')
+    if (body.scheduledAt !== undefined) return reject(400, 'VALIDATION_ERROR')
+    const { title, bodyHtml, faq, coverImageAlt } = draft.payload
+    live = { ...live, title, bodyHtml, faq, coverImageAlt, updatedAt: '2025-01-03T03:04:05.000Z' }
+    draft = undefined
+    return ok({ ...live, author })
+  }
+  return reject(500, 'UNEXPECTED_WRITE')
+}
+
+const profile = await mkdtemp(join(tmpdir(), 'cms-revision-chrome-'))
+const artifacts = process.env.ARTICLE_REVISION_ARTIFACTS ?? join(tmpdir(), 'cms-article-revision-artifacts')
+const chrome = spawn(chromeBin, ['--headless', '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+let ws
+
+try {
+  const devTools = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Chrome did not start')), 10_000)
+    chrome.once('error', error => { clearTimeout(timeout); reject(error) })
+    chrome.stderr.on('data', chunk => {
+      const match = String(chunk).match(/DevTools listening on (ws:\/\/\S+)/)
+      if (match) { clearTimeout(timeout); resolve(`http://${new URL(match[1]).host}`) }
+    })
+  })
+  const [target] = (await (await fetch(`${devTools}/json/list`)).json()).filter(t => t.type === 'page')
+  ws = new WebSocket(target.webSocketDebuggerUrl)
+  await once(ws, 'open')
+  let seq = 0
+  const pending = new Map()
+  const confirms = []
+  let accept = true
+  ws.onmessage = ({ data }) => {
+    const message = JSON.parse(data)
+    if (message.id) {
+      pending.get(message.id)?.(message)
+      pending.delete(message.id)
+    } else if (message.method === 'Page.javascriptDialogOpening') {
+      confirms.push(message.params.message)
+      void c('Page.handleJavaScriptDialog', { accept })
+    }
+  }
+  function c(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = ++seq
+      pending.set(id, message => message.error ? reject(new Error(`${method}: ${message.error.message}`)) : resolve(message.result))
+      ws.send(JSON.stringify({ id, method, params }))
+    })
+  }
+  async function js(expression) {
+    const result = await c('Runtime.evaluate', { expression, returnByValue: true, userGesture: true })
+    if (result.exceptionDetails) throw new Error(`Browser expression failed: ${expression}: ${result.exceptionDetails.exception?.description}`)
+    return result.result.value
+  }
+  async function wait(expression) {
+    for (let i = 0; i < 150; i++) {
+      if (await js(expression).catch(() => false)) return
+      await delay(40)
+    }
+    const page = await js('({ path: location.pathname, alerts: [...document.querySelectorAll(\'[role="alert"], [data-sonner-toast]\')].map(e => e.innerText), errors: [...document.querySelectorAll(\'[aria-invalid="true"]\')].map(e => e.id) })')
+    throw new Error(`Browser condition timed out: ${expression}\n${JSON.stringify({ page, writes })}`)
+  }
+  const q = selector => `document.querySelector(${JSON.stringify(selector)})`
+  const visible = selector => `[...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.getClientRects().length)`
+  const click = selector => js(`${visible(selector)}.click()`)
+  const fill = (selector, text) => js(`{ const input = ${q(selector)}; input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); }`)
+  const title = '#article-title'
+  const editor = value => wait(`${q(title)}?.value === ${JSON.stringify(value)} && !!${q('[aria-label="Isi artikel"][contenteditable]')}`)
+  const byText = text => js(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === ${JSON.stringify(text)}).click()`)
+  const home = 'header a[href="/dashboard"], a[aria-label="ETH Cargo CMS, halaman ringkasan"]'
+  const edit = `a[href="/articles/${articleId}/edit?revision=1"]`
+  const existing = `a[href="/articles/${draftId}/edit?draft=1"]`
+  const list = count => wait(`location.pathname === '/articles' && !!${visible(edit)} && [...document.querySelectorAll('[aria-label="Ringkasan artikel"] > div')].some(d => d.firstElementChild.textContent === 'Draft' && d.lastElementChild.textContent.trim() === '${count}')`)
+  const publicArticle = async () => {
+    const response = await fetch(`${fixture.origin}/api/articles/${slug}`)
+    assert.equal(response.status, 200)
+    const { data } = await response.json()
+    const { author: _author, ...article } = data
+    return article
+  }
+  const setViewport = (width, height) => c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  await c('Page.enable')
+  await c('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await setViewport(1440, 900)
+  await c('Page.navigate', { url: `${fixture.origin}/login` })
+  await wait(`!!${q('#email')}`)
+  await fill('#email', fixtureEmail)
+  await fill('#password', fixturePassword)
+  await byText('Masuk')
+  await wait(`location.pathname === '/dashboard' && !!${visible('main a[href="/articles"]')}`)
+  await click('main a[href="/articles"]')
+  await list(0)
+  assert.equal(draft, undefined)
+  const initialPublic = await publicArticle()
+
+  // Regression: clean entry and clean exit must both leave the DB count at zero.
+  await click(edit)
+  await editor(original.title)
+  assert.equal(draft, undefined)
+  assert.deepEqual(writes, [])
+  await click(home)
+  await wait(`location.pathname === '/dashboard'`)
+  assert.deepEqual(confirms, [])
+  await click('main a[href="/articles"]')
+  await list(0)
+  assert.equal(draft, undefined)
+
+  await click(edit)
+  await editor(original.title)
+  await fill('#article-cover-alt', 'Alt lokal yang dibuang')
+  accept = false
+  await click(home)
+  await wait(`${q('#article-cover-alt')}?.value === 'Alt lokal yang dibuang'`)
+  assert.equal(confirms.length, 1)
+  assert.match(confirms[0], /belum disimpan/)
+  assert.equal(draft, undefined)
+  accept = true
+  await click(home)
+  await wait(`location.pathname === '/dashboard'`)
+  assert.equal(confirms.length, 2)
+  await click('main a[href="/articles"]')
+  await list(0)
+  assert.deepEqual(writes, [])
+
+  await click(edit)
+  await editor(original.title)
+  assert.equal(await js(`${q('#article-cover-alt')}.value`), original.coverImageAlt)
+  await fill(title, 'Draft revisi tersimpan')
+  await fill('#faq-subtitle', 'FAQ revisi tersimpan')
+  await byText('Simpan sebagai draft')
+  await list(1)
+  assert.deepEqual(writes, [`POST ${revisionPath}`, `PUT ${draftPath}`])
+  const saved = structuredClone(draft)
+  assert.equal(saved.version, 2)
+  assert.equal(saved.payload.faq.subtitle, 'FAQ revisi tersimpan')
+  assert.deepEqual(await publicArticle(), initialPublic)
+
+  await click(existing)
+  await editor(saved.title)
+  await click(home)
+  await wait(`location.pathname === '/dashboard'`)
+  assert.equal(confirms.length, 2, 'a clean saved draft must not prompt')
+  await click('main a[href="/articles"]')
+  await list(1)
+  await click(edit)
+  await editor(saved.title)
+  await fill(title, 'Edit lokal draft lama')
+  await click(home)
+  await wait(`location.pathname === '/dashboard'`)
+  assert.equal(confirms.length, 3)
+  assert.deepEqual(draft, saved)
+  assert.equal(writes.length, 2)
+  await click('main a[href="/articles"]')
+  await list(1)
+  await click(edit)
+  await editor(saved.title)
+  await byText('Terbitkan revisi')
+  await list(0)
+  assert.equal(draft, undefined)
+  assert.deepEqual(writes.slice(2), [`PUT ${draftPath}`, `POST ${draftPath}/publish`])
+  const revised = await publicArticle()
+  assert.equal(revised.title, saved.title)
+  assert.equal(revised.faq.subtitle, saved.payload.faq.subtitle)
+  assert.equal(revised.publishedAt, initialPublic.publishedAt)
+  console.log('Verified draft count 0 → 0 → 0 on open/leave; saved draft 1 survives discard; publish 1 → 0 and updates public only then')
+
+  // A draft saved by another editor after initial entry must not be overwritten.
+  await click(edit)
+  await editor(revised.title)
+  draft = makeDraft({ ...snapshot(live), title: 'Draft dari tab lain' }, 2)
+  const concurrent = structuredClone(draft)
+  const before = writes.length
+  await fill(title, 'Perubahan tab lokal')
+  await byText('Simpan sebagai draft')
+  await wait(`document.body.innerText.includes('Draft revisi sudah disimpan di tempat lain')`)
+  assert.deepEqual(writes.slice(before), [`POST ${revisionPath}`])
+  assert.deepEqual(draft, concurrent)
+  assert.equal(await js(`${q(title)}.value`), 'Perubahan tab lokal')
+  await click(home)
+  await wait(`location.pathname === '/dashboard'`)
+  await click('main a[href="/articles"]')
+  await list(1)
+
+  await mkdir(artifacts, { recursive: true })
+  for (const [width, height] of [[320, 800], [390, 844], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 540]]) {
+    await setViewport(width, height)
+    const noOverflow = () => js('document.documentElement.scrollWidth <= innerWidth + 1')
+    assert.equal(await noOverflow(), true, `list overflows at ${width}×${height}`)
+    // The edit action remains keyboard accessible in the card and table variants.
+    await js(`${visible(edit)}.focus()`)
+    assert.equal(await js(`document.activeElement === ${visible(edit)}`), true)
+    await c('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+    await c('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await editor(concurrent.title)
+    assert.equal(await noOverflow(), true, `editor overflows at ${width}×${height}`)
+    assert.equal(await js(`!!${visible('[aria-label="Buka navigasi"]')}`), width < 1024)
+    assert.equal(await js(`(() => { const b = ${q('button[aria-label="Terbitkan revisi"]')}; const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44 && r.right <= innerWidth && r.bottom <= innerHeight })()`), true)
+    if (width === 390 || width === 1440) {
+      await js('window.scrollTo(0, 0)')
+      const { data } = await c('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(artifacts, `editor-${width}.png`), Buffer.from(data, 'base64'))
+    }
+    await js('history.back()')
+    await list(1)
+    console.log(`${width}×${height}: list/editor overflow, keyboard, navigation and publish touch target OK`)
+  }
+  // Publishing from a local-only editor may create a draft, but only as part of
+  // the explicit publish action. Use a separate run through the list to avoid
+  // depending on query cache state from the responsive checks.
+  draft = undefined
+  await c('Page.navigate', { url: `${fixture.origin}/articles` })
+  await list(0)
+  const beforePublish = writes.length
+  await click(edit)
+  await editor(revised.title)
+  assert.equal(draft, undefined)
+  assert.equal(writes.length, beforePublish)
+  await fill(title, 'Revisi langsung diterbitkan')
+  assert.deepEqual(await publicArticle(), revised)
+  await byText('Terbitkan revisi')
+  await list(0)
+  assert.deepEqual(writes.slice(beforePublish), [`POST ${revisionPath}`, `PUT ${draftPath}`, `POST ${draftPath}/publish`])
+  assert.equal((await publicArticle()).title, 'Revisi langsung diterbitkan')
+  assert.equal(draft, undefined)
+  console.log('Verified direct publish from the local editor without a separate save')
+
+  // Category changes advance the API revision without changing updatedAt.
+  // A stale local editor must not silently restore the old category on save.
+  await click(edit)
+  await editor(live.title)
+  await fill(title, 'Revisi dari halaman lama')
+  const writesBeforeCategoryChange = writes.length
+  const unchangedTimestamp = live.updatedAt
+  live = { ...live, category: otherCategory }
+  assert.equal(live.updatedAt, unchangedTimestamp)
+  await byText('Simpan sebagai draft')
+  await wait(`document.body.innerText.includes('Artikel publik sudah berubah')`)
+  assert.equal(writes.length, writesBeforeCategoryChange)
+  assert.equal(draft, undefined)
+  assert.equal(await js(`${q(title)}.value`), 'Revisi dari halaman lama')
+  console.log('Verified a category-only live change blocks a stale editor before draft creation')
+  console.log(`Screenshots: ${artifacts}`)
+} finally {
+  ws?.close()
+  if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) {
+    const exited = once(chrome, 'exit')
+    chrome.kill()
+    await exited
+  }
+  await fixture.stop()
+  await rm(profile, { recursive: true, force: true })
+}

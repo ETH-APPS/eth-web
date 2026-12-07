@@ -1,7 +1,8 @@
 # Rencana fitur glosarium
 
-**Status 7 Desember 2026: rencana saja.** Belum ada perubahan aplikasi, schema,
-database, atau deployment dari dokumen ini.
+**Status 7 Desember 2026: API/database diimplementasikan lokal di `dev`.**
+Kontrak dan bukti pengujian ada di [handoff API](01-api-plan.md#hasil-implementasi-dan-handoff-api).
+CMS/web masih rencana; belum ada migration/deployment staging atau production.
 
 ## Tujuan dan keputusan produk
 
@@ -16,8 +17,8 @@ Referensi UI pengguna adalah daftar istilah A–Z dengan pencarian, kelompok hur
 dan kontrol “View more”. Source [halaman glosarium](<../../apps/web/app/pages/(marketing)/glossary/index.vue>)
 sudah mempunyai bentuk itu, tetapi [datanya](../../apps/web/app/composables/useGlossaryData.ts)
 masih placeholder dan [middleware](../../apps/web/app/middleware/glossary-unavailable.ts)
-memaksa seluruh route glosarium menjadi 404. Glosarium belum memiliki model/API
-atau menu CMS. [Dokumen SEO](../seo/progress.md) meminta konten final sebelum
+memaksa seluruh route glosarium menjadi 404. Model/API kini tersedia pada source
+lokal; menu CMS belum ada. [Dokumen SEO](../seo/progress.md) meminta konten final sebelum
 route diaktifkan dan diiklankan dalam sitemap.
 
 Karena keyword adalah entitas yang dikelola terpisah dan relasinya banyak-ke-satu
@@ -49,6 +50,12 @@ SHA image runtime sama.
 
 ## Kontrak dan kasus lintas project
 
+- BE menyediakan seluruh entri publik sebagai array datar `GET /glossary`,
+  bukan respons per huruf. FE mengelompokkan A–Z lalu `#`, mencari keyword
+  pada seluruh data, serta menggabungkan pencarian dengan halaman huruf.
+  Pencarian hanya menampilkan kelompok yang punya hasil; huruf tanpa hasil
+  menjadi redup/nonaktif. Klik huruf membuka halaman huruf, sedangkan “View more”
+  membuka tambahan keyword pada kelompok existing. Lihat [interaksi web](03-web-plan.md#pengelompokan-pencarian-dan-pilihan-huruf).
 - Keyword disimpan sebagai teks biasa, unik setelah normalisasi. Huruf A–Z atau
   `#` diturunkan dari keyword; tidak ada kolom atau input huruf terpisah.
 - Hanya artikel dengan `publishedAt <= sekarang` yang boleh dipilih dan tampil

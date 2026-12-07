@@ -232,6 +232,7 @@ model Article {
   tags             ArticleTagAssignment[]
   revision         Int                    @default(1)
   draft            ArticleDraft?
+  glossaryEntries  GlossaryEntry[]
   publishedAt      DateTime               @default(now()) @db.Timestamptz(6)
   createdAt        DateTime               @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime               @updatedAt @db.Timestamptz(6)
@@ -239,6 +240,18 @@ model Article {
   @@index([publishedAt])
   @@index([categoryId, publishedAt])
   @@index([authorId, publishedAt])
+}
+
+model GlossaryEntry {
+  id                String   @id @default(uuid()) @db.Uuid
+  keyword           String   @db.VarChar(180)
+  normalizedKeyword String   @unique
+  articleId         String   @db.Uuid
+  article           Article  @relation(fields: [articleId], references: [id], onDelete: Restrict)
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  @@index([articleId])
 }
 
 model ArticleTagAssignment {

@@ -8,6 +8,7 @@
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
     "test:auth": "node --test test/auth-session.test.mjs",
+    "test:glossary": "node --test test/glossary.test.mjs",
     "test:rmb-rate": "node --test test/rmb-rate-settings.test.mjs"
   },
   "dependencies": {

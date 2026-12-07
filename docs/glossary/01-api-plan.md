@@ -1,6 +1,9 @@
 # Plan API dan database glosarium
 
-**Status: rencana, belum diimplementasikan.** Kerjakan sesudah membaca
+**Status 7 Desember 2026: diimplementasikan dan diverifikasi lokal di `dev`; belum dirilis.**
+Kontrak aktif ada di [README API](../../apps/api/README.md#glosarium-keyword--artikel)
+dan OpenAPI `/docs-json`. Hasil aktual ada pada bagian handoff terakhir.
+Instruksi pelaksanaan berikut dipertahankan sebagai konteks. Kerjakan sesudah membaca
 [overview](00-overview.md), [AGENTS.md](../../AGENTS.md),
 [backend guidelines](../backend-guidelines.md), [README API](../../apps/api/README.md),
 dan implementasi artikel/Prisma terbaru sampai selesai. Baca
@@ -68,6 +71,10 @@ halaman di luar hasil mengembalikan `items: []` dengan halaman yang diminta.
 `GET /glossary` tidak dipaginasi karena UI referensi menampilkan seluruh grup
 huruf dan pencarian lokal; nilai ukuran respons perlu diukur saat isi nyata
 bertambah. Jangan membatasi diam-diam sehingga entri hilang dari UI.
+Respons berupa array datar, bukan object berisi grup huruf. Endpoint publik
+tidak menerima query (termasuk `q`, `letter`, `page`, dan `limit`); query tak
+dikenal ditolak 400. FE menangani pencarian, pilihan huruf, hitungan hasil, dan
+“View more” dari array lengkap. Seluruh endpoint glosarium memakai `no-store`.
 
 ## Validasi dan kegagalan
 
@@ -112,3 +119,118 @@ bertambah. Jangan membatasi diam-diam sehingga entri hilang dari UI.
 Agent pemeriksa mengecek migration, FK/delete behavior, OpenAPI, respons HTTP,
 tes serta diff aktual sebelum menyatakan API siap untuk CMS dan web. Source lokal
 atau tes lulus belum membuktikan migration sudah terpasang di environment rilis.
+
+## Hasil implementasi dan handoff API
+
+**7 Desember 2026, source lokal `dev`; belum di-commit/push atau dirilis.**
+HEAD awal/terakhir tetap `b851d338218c958de0f68f1fddbf9aa85a96432a`;
+perubahan fitur berada pada worktree, tanpa staging perubahan lain.
+Tahap ini hanya mengimplementasikan API/database. CMS dan web tetap belum
+diubah. Worktree bersih saat mulai; perubahan dokumentasi sebelumnya sudah
+tersimpan dalam riwayat repository dan tidak ditimpa/reset.
+
+### Perubahan dan kontrak aktual
+
+- `prisma/schema.prisma` dan migration `20261207120000_glossary_entries`:
+  tabel baru, unique `normalizedKeyword`, index `articleId`, serta FK Restrict.
+  Tidak ada backfill atau perubahan isi/tanggal artikel.
+- `src/glossary/`: module, satu controller publik/CMS, service, helper keyword,
+  DTO input/query/response, serta OpenAPI. Module didaftarkan pada `AppModule`.
+- `src/articles/article.service.ts` dan controller: penghapusan artikel
+  menerjemahkan pelanggaran FK menjadi 409 `ARTICLE_USED_BY_GLOSSARY`;
+  pemeriksaan kepemilikan artikel tetap berlaku. FK menjadi proteksi atomik
+  sehingga tidak bergantung pada pre-check yang dapat dilewati request bersamaan.
+- `test/glossary.e2e-spec.ts`: 45 tes HTTP dengan NestJS/Prisma/PostgreSQL nyata.
+  Object storage diganti boundary fake yang menolak akses tak terduga.
+- README API, indeks, overview, serta plan consumer diperbarui dengan kontrak
+  array datar dan kebutuhan filter FE yang disepakati; belum ada implementasi UI.
+
+Contoh lengkap respons publik tersedia di
+[README API](../../apps/api/README.md#glosarium-keyword--artikel).
+Semua endpoint dan batas mengikuti bagian kontrak di atas. Kontrak ringkas:
+
+```json
+{"request_id":"example","data":[]}
+```
+
+```json
+{"request_id":"example","data":{"items":[],"pagination":{"page":1,"limit":12,"total":0,"totalPages":0}}}
+```
+
+```json
+{"request_id":"example","error":{"code":"GLOSSARY_KEYWORD_CONFLICT","message":"Glossary keyword is already in use"}}
+```
+
+```json
+{"request_id":"example","error":{"code":"VALIDATION_ERROR","message":"Payload Validation Failed","fields":{"articleId":["ARTICLE_NOT_PUBLISHED"]}}}
+```
+
+DELETE entri sukses adalah 204 tanpa body. Data entri yang sama dipakai respons
+create, update, CMS list, dan public list. Tidak ada field author pemilik entri
+atau endpoint detail entri terpisah. Form edit dapat memakai item daftar CMS.
+
+### Bukti verifikasi lokal
+
+Database disposable lokal `eth_glossary_20261207_test` memakai PostgreSQL 18.4.
+Seluruh 11 migration diterapkan di sana, termasuk migration glosarium. Env tes
+sementara disimpan di luar repository; scheduler disabled dan tanpa key provider.
+Tidak ada perubahan database development, staging, atau production.
+
+| Pemeriksaan dari root | Hasil |
+| --- | --- |
+| `pnpm --filter api db:generate` | Lulus. |
+| `pnpm --filter api db:migrate:deploy` dengan `DOTENV_CONFIG_PATH` env tes terisolasi | Seluruh 11 migration berhasil diterapkan. |
+| `pnpm --filter api exec prisma migrate status` dengan env tes yang sama | Schema up to date. |
+| `pnpm --filter api exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code` | Tidak ada drift. |
+| `pnpm --filter api exec vitest run --config ./vitest.config.e2e.ts test/glossary.e2e-spec.ts` dengan `API_TEST_ENV_FILE` env tes | 45/45 lulus. |
+| `pnpm --filter api test:e2e` dengan env tes yang sama | 211/211 tes, 10 file lulus. |
+| `pnpm --filter api build` | Lulus. |
+| `pnpm --filter api exec tsc --noEmit -p tsconfig.json` | Lulus, termasuk file tes. |
+| `pnpm --filter api lint` | Lulus tanpa warning/error pada hasil akhir. |
+| Prettier `--check` pada seluruh source/test TS yang berubah | Lulus. |
+| Pemeriksaan target tautan Markdown lokal pada README API, indeks, dan empat plan glosarium | Tidak ada file tujuan hilang. |
+| `git diff --check` dan `git diff --cached --check` | Lulus. |
+
+Tes membuktikan normalisasi NFKC/spasi/kapital, batas panjang setelah
+normalisasi, huruf aksen/non-Latin/angka, teks HTML tetap teks, banyak keyword
+ke satu artikel, update atomik, serta unique conflict create/update bersamaan.
+CMS list diuji search keyword/judul, wildcard literal, sort, default/batas
+pagination, empty/beyond page, dan pengelolaan lintas penulis tanpa AuthorProfile.
+401/403/404, ID/payload/query invalid, draft/scheduled reference, filter publik
+server, dan kegagalan DB 500 juga diuji. Body/kartu artikel tetap sama setelah
+mutasi glosarium; draft revisi belum mengubah tujuan live dan judul baru artikel
+langsung terbaca pada respons relasi tanpa mengganti keyword/slug.
+
+Delete artikel yang masih dirujuk diuji melalui Prisma dan HTTP; menghapus satu
+dari dua entri masih menolak delete artikel. Setelah relasi terakhir dipindah,
+artikel dapat dihapus dan entri yang dipindah tetap ada. Tiga percobaan create
+entri bersamaan dengan delete artikel hanya menghasilkan pasangan yang valid:
+201/409 atau 400/204, tanpa orphan atau error database 500.
+
+Tinjauan akhir mencocokkan schema/migration, pemetaan field OpenAPI, guard per
+method, select respons ringan, query snapshot, serta penanganan FK dengan
+kontrak dan hasil HTTP. Database disposable dan file env privat sementara
+dibersihkan setelah verifikasi; laporan tes lokal berada di
+`/tmp/eth-glossary-focused.log` dan `/tmp/eth-glossary-full-api.log` pada mesin ini.
+Ini bukan review independen atau bukti penerimaan environment rilis.
+
+### Cara melanjutkan dan batas verifikasi
+
+Untuk mengulang tes, siapkan database lokal disposable baru berakhiran `_test`,
+salin env test ke file privat di luar Git, arahkan `DATABASE_URL` ke database itu,
+dan pastikan scheduler disabled/tanpa key. Terapkan migration dengan
+`DOTENV_CONFIG_PATH=<path-env-test> pnpm --filter api db:migrate:deploy`, lalu
+jalankan tes dengan `API_TEST_ENV_FILE=<path-env-test>`. Suite membuat dan
+membersihkan fixture miliknya; tidak memanggil Spaces atau provider nyata.
+
+CMS berikutnya memakai public `GET /articles` sebagai pemilih global artikel
+terbit dan `/cms/glossary` untuk mutasi/list bersesi. Jangan memakai daftar
+artikel privat milik satu penulis sebagai sumber pilihan. Tampilkan error 409
+hapus artikel agar editor memindahkan/menghapus keyword lebih dahulu.
+
+Belum ada BFF/form/menu CMS, pengelompokan/search/render SSR web, browser,
+screenshot, atau matriks viewport pada tahap ini. Referensi pengguna adalah
+tiga screenshot desktop, belum frame Figma mobile 390 dan desktop 1440.
+Belum diuji di staging, belum mengisi konten final, dan belum menerapkan migration
+atau merilis aplikasi di environment rilis. Migration harus tersedia sebelum
+API baru; rollback image mempertahankan tabel/entri, bukan drop schema.
