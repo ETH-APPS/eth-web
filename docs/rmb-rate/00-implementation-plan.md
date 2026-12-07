@@ -1,9 +1,13 @@
 # Implementasi kurs RMB — urutan kerja lintas project
 
-Status: **API dan CMS sudah direview; web telah diverifikasi lokal dan menunggu review**.
+Status: **API, CMS dan web sudah direview; bootstrap kurs kedua environment
+tersedia dan scheduler production sudah diaktifkan operator**.
 Smoke browser CMS → NestJS/PostgreSQL → web dengan scheduler disabled tercatat
-di [handoff web](03-web-plan.md#10-hasil-verifikasi-lokal). Provider live belum aktif.
-Tanggal 4 Desember 2026.
+di [handoff web](03-web-plan.md#10-hasil-verifikasi-lokal). Aktivasi runtime
+7 Desember 10.08 WIB, budget operasional Desember dan batas verifikasinya berada
+di [runbook production](../../deploy/cms-production.md#aktivasi-kurs-estimasi-rmb).
+Pengambilan otomatis pertama masih menunggu bukti pada slot 11.00 WIB;
+staging tetap fixture tanpa provider. Diperbarui 7 Desember 2026.
 Keputusan bisnis mengikuti [rencana yang disepakati](../rmb-exchange-rate-plan.md).
 Dokumen ini dan plan per project menjabarkan cara mengerjakannya; checkbox hanya
 boleh dicentang setelah ada implementasi dan bukti verifikasi.
