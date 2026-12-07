@@ -9,6 +9,27 @@ function whatsappUrl(message: string): string {
 
 export const whatsappConsultationUrl = whatsappUrl(consultationMessage)
 
+interface RmbTransferInquiry {
+  account: string
+  nominal: string
+  rate: string
+  adminFee: string
+  total: string
+}
+
+export function rmbTransferWhatsappUrl({ account, nominal, rate, adminFee, total }: RmbTransferInquiry): string {
+  return whatsappUrl([
+    'Halo tim ETH Cargo, saya ingin konfirmasi estimasi transfer RMB:',
+    `Akun tujuan: ${account}`,
+    `Nominal diterima: ${nominal}`,
+    `Kurs estimasi per ¥ 1: ${rate}`,
+    `Biaya admin: ${adminFee}`,
+    `Total estimasi pembayaran: ${total}`,
+    'Mohon konfirmasi kurs final dan langkah transfernya. Terima kasih.',
+    'ETH-WB',
+  ].join('\n'))
+}
+
 export function shippingPriceWhatsappUrl(service?: string): string {
   const message = [
     'Halo Customer Service ETH Cargo, saya ingin bertanya tentang harga pengiriman kargo dari China ke Indonesia.',

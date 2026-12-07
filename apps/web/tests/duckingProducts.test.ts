@@ -4,6 +4,7 @@ import { productMarketplaceSources } from '../app/constants/productMarketplaces.
 import { productWhatsappUrl, whatsappConsultationUrl } from '../app/constants/whatsapp.ts'
 import {
   createSigningHeaders,
+  DUCKING_GATEWAY_ORIGIN,
   normalizeProducts,
   normalizeToplistProducts,
   parseSearchParams,
@@ -31,14 +32,17 @@ test('signature uses the canonical path without query parameters', () => {
 })
 
 test('toplist uses the same signing scheme with its own canonical path', () => {
+  assert.equal(DUCKING_GATEWAY_ORIGIN, 'https://gateway.ducking.id')
   assert.equal(
     signDuckingRequest('test-secret', '1700000000', '00000000-0000-4000-8000-000000000000', TOPLIST_PATH),
     'd11888e61f00e3bc90d16b62cb74b610ee0a7d52bf146872df8d19172be3486c',
   )
 
   const searchHeaders = createSigningHeaders('test-secret')
+  assert.equal(searchHeaders['X-Client-App'], 'ethcargoindo')
   assert.equal(searchHeaders['X-Signature'], signSearchRequest('test-secret', searchHeaders['X-Timestamp']!, searchHeaders['X-Nonce']!))
   const toplistHeaders = createSigningHeaders('test-secret', TOPLIST_PATH)
+  assert.equal(toplistHeaders['X-Client-App'], 'ethcargoindo')
   assert.equal(toplistHeaders['X-Signature'], signDuckingRequest('test-secret', toplistHeaders['X-Timestamp']!, toplistHeaders['X-Nonce']!, TOPLIST_PATH))
 })
 

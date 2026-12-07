@@ -9,7 +9,7 @@ Action dan respons API di VM tetap perlu diperiksa setelah push.
 flowchart LR
     A[Home ETH Cargo] -->|Tanpa keyword: GET /api/products/toplist| B[Server Nuxt / Nitro]
     A -->|Dengan keyword: GET /api/products/search| B
-    B -->|Timestamp, nonce, HMAC sesuai path| C[dev.ducking.id]
+    B -->|Client app, timestamp, nonce, HMAC sesuai path| C[gateway.ducking.id]
     C -->|Top List hot atau hasil pencarian| B
     B -->|Data kartu tanpa secret| A
     A -->|Klik kartu dengan detail produk| D[WhatsApp tim ETH Cargo]
@@ -49,7 +49,7 @@ server. Implementasi berada di
 ## Kontrak endpoint internal
 
 `GET /api/products/toplist` tidak menerima parameter dari Home. Server selalu
-meminta `https://dev.ducking.id/api/v2/products/toplist/all?limit=6&language=en`,
+meminta `https://gateway.ducking.id/api/v2/products/toplist/all?limit=6&language=en`,
 kemudian hanya membaca `data.hot.products`; daftar `complex` dan `good_price`
 tidak ditampilkan. Endpoint pencarian lama **tidak berubah** dan tetap menerima:
 
@@ -61,7 +61,7 @@ tidak ditampilkan. Endpoint pencarian lama **tidak berubah** dan tetap menerima:
 | `page_size` | Default `20`, bilangan bulat 1–50. Home meminta `6`. |
 
 Server meneruskan parameter pencarian yang sudah divalidasi ke
-`https://dev.ducking.id/api/v2/products/search`. Host kedua tujuan tetap di
+`https://gateway.ducking.id/api/v2/products/search`. Host kedua tujuan tetap di
 kode; caller tidak dapat menentukan URL gateway. Kedua route memakai timeout
 12 detik, cache hasil sukses 60 detik, penggabungan request bersamaan, batas
 10 panggilan baru per 60 detik, dan cooldown 60 detik setelah respons `429`.
@@ -74,8 +74,9 @@ pembatas bersama bila batas upstream berlaku secara global.
 ### Signature
 
 Setiap request yang tidak dipenuhi cache membuat timestamp Unix dalam detik dan
-nonce UUID baru. Header yang dikirim ke Ducking adalah `X-Timestamp`, `X-Nonce`,
-dan `X-Signature`. Nilai signature berupa HMAC SHA-256 hex lowercase dengan
+nonce UUID baru. Header yang dikirim ke Ducking adalah
+`X-Client-App: ethcargoindo`, `X-Timestamp`, `X-Nonce`, dan `X-Signature`.
+Nilai signature berupa HMAC SHA-256 hex lowercase dengan
 secret sebagai kunci dan payload:
 
 ```text
@@ -143,6 +144,15 @@ satu baris, milik `root:root`, mode `0600`. Helper root-owned di
 Docker image, GitHub push, atau GitHub Action. Pembaruan helper dan Compose di
 repository tidak otomatis mengganti salinan root-owned di VM. Lihat
 [`deploy/README.md`](../deploy/README.md) untuk prosedur deployment.
+
+Konfigurasi gateway baru memerlukan secret khusus Ethcargoindo dan header
+`X-Client-App: ethcargoindo` secara bersamaan. Nama variabel runtime web tetap
+`NUXT_DUCKING_SIGNING_SECRET`; secret dipakai persis sebagai string, tanpa
+decode hex. Sebelum merilis kode yang memakai gateway baru, koordinasikan
+pembaruan file secret di VM dengan aktivasi sisi Ducking. Secret lama dengan
+header baru, atau secret baru tanpa header tersebut, akan ditolak. Satu request
+pencarian 1688 ke gateway baru dengan konfigurasi baru sudah menghasilkan HTTP
+200 pada 7 Desember 2026; Top List dan Taobao belum diuji langsung.
 
 Jangan menyalin nilai secret ke dokumen, issue, log, screenshot, atau chat.
 Administrator dengan akses Docker di VM dapat membaca environment container,

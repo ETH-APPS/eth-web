@@ -1,4 +1,4 @@
-import { createSigningHeaders, normalizeToplistProducts, TOPLIST_PATH } from '../../utils/duckingProducts'
+import { createSigningHeaders, DUCKING_GATEWAY_ORIGIN, normalizeToplistProducts, TOPLIST_PATH } from '../../utils/duckingProducts'
 import type { ProductSearchResult } from '../../../shared/types/products'
 
 const CACHE_TTL_MS = 60_000
@@ -42,7 +42,7 @@ export default defineEventHandler(async (event) => {
 })
 
 async function fetchToplist(secret: string): Promise<ProductSearchResult> {
-  const url = new URL(TOPLIST_PATH, 'https://dev.ducking.id')
+  const url = new URL(TOPLIST_PATH, DUCKING_GATEWAY_ORIGIN)
   url.searchParams.set('limit', '6')
   url.searchParams.set('language', 'en')
 

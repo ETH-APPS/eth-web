@@ -113,7 +113,7 @@ const transferBanner = illustratedCtaBanners.transfer
       <MarketingIllustratedCtaBanner
         v-bind="transferBanner"
         variant="standard"
-        animated-cta
+        rmanimated-cta
       />
     </UiContainer>
     <MarketingSectionsQuoteBanner

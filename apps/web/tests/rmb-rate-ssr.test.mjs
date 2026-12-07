@@ -38,7 +38,7 @@ test('BFF preserves both 503 envelopes, 500 status, and maps disconnect to 502',
   } finally { fixture.state.mode = 'ok' }
 })
 
-test('each page SSRs rate without displaying source metadata, using one uncached read', async () => {
+test('each page SSRs rate using one uncached read; only the transfer hero shows the source timestamp', async () => {
   for (const { path, title } of pages) {
     const reads = fixture.state.reads.length
     const response = await fetch(`${web.origin}${path}`, { headers: { accept: 'text/html' } })
@@ -47,7 +47,12 @@ test('each page SSRs rate without displaying source metadata, using one uncached
     const html = (await response.text()).split('</body>')[0]
     assert.ok(html.includes(title))
     assert.match(html, /Rp 2\.931,15(?!,00)/)
-    assert.ok(!html.includes(`<time datetime="${fixture.state.sourceFetchedAt}"`))
+    assert.equal(html.includes(`<time datetime="${fixture.state.sourceFetchedAt}"`), path === '/transfer-rmb')
+    if (path === '/transfer-rmb') {
+      assert.match(html, /Kurs acuan BCA per ¥ 1/)
+      assert.match(html, /id="rmb-idr-amount"/)
+      assert.match(html, /value="10,000,000"/)
+    }
     assert.doesNotMatch(html, /Sumber:|Sumber perhitungan:|Sumber simulasi:/)
     if (path === '/calculator-transfer-rmb') assert.match(html, /data-snapshot-version="fixture:1"[^>]*>Rp 3\.077\.708</)
     assert.ok(!html.includes(fixture.backendOrigin))
