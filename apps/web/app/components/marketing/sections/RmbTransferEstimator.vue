@@ -33,32 +33,31 @@ const brandLogos = [
 
 const defaultIdrAmount = '10000000'
 const idrAmount = ref<string | null>(defaultIdrAmount)
-const { amount, account, result, resultLabel, pending, inputError, pageRate, displayedRate, reset, submit } = useRmbEstimateCalculator('Alipay', idrAmount)
+const { pageRate } = useRmbRatePage()
+const amount = ref('')
+const account = ref('Alipay')
 const fields = [
   { currency: 'IDR', id: 'rmb-idr-amount', label: 'Nilai Konversi' },
   { currency: 'RMB', id: 'rmb-amount', label: 'Nominal Diterima' },
 ] as const
 type Currency = (typeof fields)[number]['currency']
 const rmbDraft = ref('')
-const rate = computed(() => displayedRate.value?.estimatedRate ?? '')
+const rate = computed(() => pageRate.value?.estimatedRate ?? '')
 const rmbAmount = computed(() => {
   if (idrAmount.value === null) return rmbDraft.value
   if (/^0+$/.test(idrAmount.value)) return '0'
-  return result.value?.amountRmb ?? convertIdrToRmb(idrAmount.value, rate.value)
+  return convertIdrToRmb(idrAmount.value, rate.value)
 })
 const conversionIdr = computed(() => idrAmount.value ?? convertRmbToIdr(amount.value, rate.value))
 const nominalRmb = computed(() => idrAmount.value === null ? amount.value : rmbAmount.value)
-const hasPositiveAmount = computed(() => idrAmount.value === null
-  ? (parseRmbDecimal(amount.value) ?? 0n) > 0n
-  : /[1-9]/.test(idrAmount.value))
-const previewTotal = computed(() => displayedRate.value && (parseRmbDecimal(nominalRmb.value) ?? 0n) > 0n
-  ? calculateRmbTransferTotal(nominalRmb.value, rate.value, displayedRate.value.adminFeeRmb)
+const previewTotal = computed(() => pageRate.value && (parseRmbDecimal(nominalRmb.value) ?? 0n) > 0n
+  ? calculateRmbTransferTotal(nominalRmb.value, rate.value, pageRate.value.adminFeeRmb)
   : null)
-const adminIdr = computed(() => displayedRate.value ? convertRmbToIdr(displayedRate.value.adminFeeRmb, rate.value) : '')
+const adminIdr = computed(() => pageRate.value ? convertRmbToIdr(pageRate.value.adminFeeRmb, rate.value) : '')
 const rateDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })
 const rateTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jakarta' })
 const sourceUpdate = computed(() => {
-  const date = displayedRate.value?.sourceFetchedAt
+  const date = pageRate.value?.sourceFetchedAt
   return date ? `${rateDate.format(new Date(date))}, ${rateTime.format(new Date(date))} WIB` : ''
 })
 
@@ -89,21 +88,20 @@ function updateAmount(currency: Currency, event: Event) {
 function resetAmounts() {
   idrAmount.value = null
   rmbDraft.value = ''
-  reset()
+  amount.value = ''
+  account.value = 'Alipay'
 }
 
-async function submitToWhatsapp() {
-  if (pending.value || !hasPositiveAmount.value) return
-  const estimate = await submit()
-  if (!estimate) return
-
-  window.location.assign(rmbTransferWhatsappUrl({
-    account: estimate.account,
-    nominal: formatRmb(estimate.amountRmb),
-    rate: formatRmbRate(estimate.estimatedRate, true),
-    adminFee: formatRmbTotal(convertRmbToIdr(estimate.adminFeeRmb, estimate.estimatedRate), true),
-    total: formatRmbTotal(estimate.totalRupiah, true),
-  }))
+function openWhatsapp() {
+  const total = previewTotal.value
+  if (total === null) return
+  window.open(rmbTransferWhatsappUrl({
+    account: account.value,
+    nominal: formatRmb(nominalRmb.value),
+    rate: formatRmbRate(rate.value, true),
+    adminFee: formatRmbTotal(adminIdr.value, true),
+    total: formatRmbTotal(total, true),
+  }), '_blank', 'noopener,noreferrer')
 }
 </script>
 
@@ -187,7 +185,7 @@ async function submitToWhatsapp() {
           aria-labelledby="rmb-calculator-title"
           class="overflow-hidden rounded-[20px] border border-border-200 bg-bg-0 shadow-md"
           novalidate
-          @submit.prevent="submitToWhatsapp"
+          @submit.prevent="openWhatsapp"
         >
           <h2 id="rmb-calculator-title" class="bg-primary-500 px-4 py-4 text-[17px] font-semibold text-bg-0 sm:px-6 lg:text-[20px]">
             Hitung Estimasi Transfer RMB
@@ -212,8 +210,7 @@ async function submitToWhatsapp() {
                     :inputmode="field.currency === 'IDR' ? 'numeric' : 'decimal'"
                     autocomplete="off"
                     spellcheck="false"
-                    :aria-invalid="!!inputError"
-                    :aria-describedby="inputError ? 'rmb-conversion-hint rmb-amount-error' : 'rmb-conversion-hint'"
+                    aria-describedby="rmb-conversion-hint"
                     placeholder="0"
                     class="h-12 min-w-0 flex-1 bg-transparent text-right text-[20px] font-semibold tabular-nums text-text-secondary outline-none transition-[font-size] duration-200 ease-in-out placeholder:text-text-tertiary focus:text-[24px] motion-reduce:transition-none"
                     @input="updateAmount(field.currency, $event)"
@@ -222,7 +219,6 @@ async function submitToWhatsapp() {
               </div>
             </div>
             <p id="rmb-conversion-hint" class="mt-2 text-[10px] italic text-blue-700">Ketik nominal di IDR atau RMB untuk menghitung estimasi otomatis</p>
-            <p v-if="inputError" id="rmb-amount-error" role="alert" class="mt-2 text-sm text-error-700">{{ inputError }}</p>
 
             <label for="rmb-account" class="mt-5 block text-[16px] font-normal text-text-secondary">
               Akun Tujuan
@@ -255,14 +251,13 @@ async function submitToWhatsapp() {
                   <span class="block">Kurs Referensi</span>
                   <span class="mt-0.5 block text-[11px] italic text-text-tertiary">Kurs acuan BCA per ¥ 1</span>
                 </dt>
-                <dd class="min-w-0 wrap-anywhere">{{ displayedRate ? formatRmbRate(displayedRate.estimatedRate, true) : '—' }}</dd>
-                <dd v-if="sourceUpdate" class="w-full text-[11px] italic text-text-tertiary">Update terakhir: <time :datetime="displayedRate?.sourceFetchedAt">{{ sourceUpdate }}</time></dd>
+                <dd class="min-w-0 wrap-anywhere">{{ pageRate ? formatRmbRate(pageRate.estimatedRate, true) : '—' }}</dd>
+                <dd v-if="sourceUpdate" class="w-full text-[11px] italic text-text-tertiary">Update terakhir: <time :datetime="pageRate?.sourceFetchedAt">{{ sourceUpdate }}</time></dd>
               </div>
               <div class="mt-3 flex items-center justify-between">
                 <dt>Biaya Admin</dt>
                 <dd>{{ adminIdr ? formatRmbTotal(adminIdr, true) : '—' }}</dd>
               </div>
-              <div v-if="result" class="mt-3 flex flex-wrap justify-between gap-x-3"><dt>Akun Tujuan</dt><dd>{{ result.account }}</dd></div>
             </dl>
             <MarketingSectionsRmbRateStatus />
 
@@ -271,16 +266,14 @@ async function submitToWhatsapp() {
                 Total Pembayaran
               </p>
               <output
-                for="rmb-idr-amount rmb-amount rmb-account"
+                for="rmb-idr-amount rmb-amount"
                 aria-live="off"
                 aria-labelledby="rmb-total-label"
-                :data-snapshot-version="result?.snapshotVersion"
                 class="min-w-0 max-w-full wrap-anywhere text-[24px] font-semibold text-primary-500 lg:text-[22px]"
               >
-                {{ result ? formatRmbTotal(result.totalRupiah, true) : previewTotal !== null ? formatRmbTotal(previewTotal, true) : '—' }}
+                {{ previewTotal !== null ? formatRmbTotal(previewTotal, true) : '—' }}
               </output>
             </div>
-            <p v-if="result" class="text-[12px] text-text-tertiary">{{ resultLabel }}</p>
 
             <div class="mt-7 flex flex-wrap items-center justify-between gap-4 lg:justify-end lg:gap-7">
               <UiAnimatedArrowButton
@@ -295,13 +288,12 @@ async function submitToWhatsapp() {
               </UiAnimatedArrowButton>
               <UiAnimatedArrowButton
                 type="submit"
-                :disabled="pending || !hasPositiveAmount"
+                :disabled="previewTotal === null"
                 variant="plain"
                 :show-arrow="false"
                 class="inline-flex h-11 min-w-[136px] items-center justify-center rounded-lg bg-primary-500 px-5 text-[16px] font-medium text-bg-0 transition-[background-color,color,box-shadow] enabled:hover:bg-primary-100 enabled:hover:text-primary-500 enabled:hover:ring-2 enabled:hover:ring-inset enabled:hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50 lg:min-w-0"
               >
-                <span v-if="pending" role="status">Menghitung…</span>
-                <span v-else>Transfer Sekarang</span>
+                Transfer Sekarang
               </UiAnimatedArrowButton>
             </div>
           </div>
