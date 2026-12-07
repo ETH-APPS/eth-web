@@ -24,9 +24,11 @@ export const policyNavigation = [
       { slug: 'transfer-rmb-policy', title: 'Ketentuan Transfer RMB' },
     ],
   },
-]
+] as const
 
-export const policies = policyNavigation.flatMap(group => group.items)
+type Policy = (typeof policyNavigation)[number]['items'][number]
+
+export const policies = policyNavigation.flatMap<Policy>(group => group.items)
 
 export function policyPath(slug: string) {
   return `${policyDirectoryPath}/${slug}`
