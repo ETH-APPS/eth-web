@@ -48,6 +48,11 @@ export async function getCmsDraft(api: AxiosInstance, id: string) {
   return response.data.data
 }
 
+export async function listCmsDrafts(api: AxiosInstance) {
+  const response = await api.get<ApiEnvelope<Array<Omit<ArticleDraft, 'payload'>>>>('/cms/article-drafts')
+  return response.data.data
+}
+
 export async function getCmsArticle(api: AxiosInstance, id: string) {
   const response = await api.get<ApiEnvelope<CmsArticleDetail>>(`/cms/articles/${encodeURIComponent(id)}`)
   return response.data.data
