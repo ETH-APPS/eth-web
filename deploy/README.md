@@ -96,7 +96,7 @@ dan penerimaan rilis dilakukan pengguna di GitHub.
 | --- | --- |
 | Checkout VM | `/opt/eth-web`; pertahankan perubahan lokal. Pengarsipan konfigurasi Caddy tercatat pada cutover. |
 | Launcher | `/usr/local/sbin/deploy-eth-*`; payload dan Compose disinkronkan dari SHA rilis. Env, tunnel, sudoers, dan launcher sendiri memerlukan pemeliharaan terpisah. |
-| Konfigurasi web | `/etc/eth-web/` dan `/etc/eth-web/staging/`; secret Ducking hanya pada web production. |
+| Konfigurasi web | `/etc/eth-web/` dan `/etc/eth-web/staging/`; secret Ducking production dan staging disimpan terpisah di VM, bukan di Git. |
 | Konfigurasi CMS/API | `/etc/eth-cms/staging/` dan `/etc/eth-cms/production/`; env dan database terpisah. |
 | Konfigurasi CRM | `/etc/eth-crm/<environment>/`; marker `ready` mengaktifkan langkah rilis CRM. |
 | Backup dan manifest CMS production | `/var/backups/eth-cms/production/` dan `/var/lib/eth-cms-deploy/production/manifests/`. |

@@ -145,6 +145,16 @@ Docker image, GitHub push, atau GitHub Action. Pembaruan helper dan Compose di
 repository tidak otomatis mengganti salinan root-owned di VM. Lihat
 [`deploy/README.md`](../deploy/README.md) untuk prosedur deployment.
 
+Staging memakai file terpisah `/etc/eth-web/staging/ducking.env` dengan tepat
+satu baris `NUXT_DUCKING_SIGNING_SECRET=<secret staging>`, milik `root:root`,
+mode `0600`. Compose staging membaca file tersebut melalui `env_file`; helper
+memeriksa keberadaan, owner, mode, dan isi nonkosong sebelum deploy. Pasang file
+di VM **sebelum** merge PR yang menambah `env_file`, karena launcher memvalidasi
+Compose kandidat sebelum menjalankan helper. Jangan taruh file ini di checkout,
+GitHub secret workflow, atau output `docker compose config` tanpa `--quiet`.
+Staging dapat diakses publik; setelah secret aktif, kunjungan ke Home dekat
+section Product Sourcing dapat memicu panggilan Ducking yang berbiaya.
+
 Konfigurasi gateway baru memerlukan secret khusus Ethcargoindo dan header
 `X-Client-App: ethcargoindo` secara bersamaan. Nama variabel runtime web tetap
 `NUXT_DUCKING_SIGNING_SECRET`; secret dipakai persis sebagai string, tanpa

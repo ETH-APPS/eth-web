@@ -13,6 +13,7 @@ readonly REPO_URL='git@github.com:ETH-APPS/eth-web.git'
 readonly RELEASE_ROOT='/var/lib/eth-web-staging-deploy/releases'
 readonly HELPER_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly COMPOSE_PATH='/etc/eth-web/staging/web.compose.yaml'
+readonly DUCKING_ENV_FILE='/etc/eth-web/staging/ducking.env'
 readonly PROJECT_NAME='eth-web-staging'
 readonly STAGING_SERVICE='staging-web'
 readonly IMAGE_NAME='eth-web-staging'
@@ -143,6 +144,12 @@ if IFS= read -r _; then fail 'expected one line on stdin'; fi
 [[ -d "$REPO_DIR/.git" && -f "$DEPLOY_KEY" && -f "$KNOWN_HOSTS" ]] || fail 'deploy prerequisites missing'
 [[ -f "$COMPOSE_PATH" && ! -L "$COMPOSE_PATH" ]] || fail 'Compose file missing or unsafe'
 [[ "$(stat -c '%U:%G %a' "$COMPOSE_PATH")" == 'root:root 644' ]] || fail 'Compose file must be root:root 644'
+[[ -f "$DUCKING_ENV_FILE" && ! -L "$DUCKING_ENV_FILE" ]] || fail 'staging Ducking env file missing or unsafe'
+[[ "$(stat -c '%U:%G %a' "$DUCKING_ENV_FILE")" == 'root:root 600' ]] || fail 'staging Ducking env file must be root:root 600'
+mapfile -t ducking_env_lines < "$DUCKING_ENV_FILE"
+[[ "${#ducking_env_lines[@]}" -eq 1 && "${ducking_env_lines[0]}" =~ ^NUXT_DUCKING_SIGNING_SECRET=[^[:space:]]+$ ]] \
+  || fail 'staging Ducking env file must contain one nonempty signing secret entry'
+unset ducking_env_lines
 [[ "$(stat -c '%U:%G %a' "$HELPER_PATH")" == 'root:root 755' ]] || fail 'helper must be root:root 755'
 docker network inspect eth-web_default >/dev/null
 docker network inspect eth-cms-staging_egress >/dev/null \
