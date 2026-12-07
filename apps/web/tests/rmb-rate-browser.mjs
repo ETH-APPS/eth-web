@@ -24,16 +24,15 @@ async function connect(target) {
   let seq = 0
   const pending = new Map()
   const requests = []
-  const whatsappRequests = []
+  const openedWindows = []
   const hydrationWarnings = []
   ws.onmessage = ({ data }) => {
     const message = JSON.parse(data)
     if (message.id) {
       pending.get(message.id)?.(message)
       pending.delete(message.id)
-    } else if (message.method === 'Fetch.requestPaused') {
-      whatsappRequests.push(new URL(message.params.request.url))
-      void c('Fetch.fulfillRequest', { requestId: message.params.requestId, responseCode: 204 })
+    } else if (message.method === 'Page.windowOpen') {
+      openedWindows.push(message.params)
     } else if (message.method === 'Network.requestWillBeSent') {
       requests.push(message.params.request.url)
     } else if (message.method === 'Runtime.consoleAPICalled') {
@@ -61,10 +60,9 @@ async function connect(target) {
   }
   await c('Page.enable')
   await c('Network.enable')
-  await c('Fetch.enable', { patterns: [{ urlPattern: 'https://wa.me/*' }] })
   await c('Runtime.enable')
   await c('Emulation.setFocusEmulationEnabled', { enabled: true })
-  return { c, js, wait, requests, whatsappRequests, hydrationWarnings }
+  return { c, js, wait, requests, openedWindows, hydrationWarnings }
 }
 
 const q = selector => `document.querySelector(${JSON.stringify(selector)})`
@@ -73,7 +71,10 @@ const fill = (tab, selector, value, event = 'input') => tab.js(`(()=>{const el=$
 const submit = (tab, page) => tab.js(`${q(`${page.form} button[type=submit]`)}.click()`)
 const reset = (tab, page) => tab.js(`${q(`${page.form} button[type=button]`)}.click()`)
 const output = page => q(`${page.form} output[data-snapshot-version]`)
-const total = (tab, page, text, version) => tab.wait(`${output(page)}?.textContent.trim() === ${JSON.stringify(page.path === '/transfer-rmb' ? text.replaceAll('.', ',') : text)} && ${output(page)}.dataset.snapshotVersion === ${JSON.stringify(version)}`)
+const preview = page => q(`${page.form} output`)
+const total = (tab, page, text, version) => page.path === '/transfer-rmb'
+  ? tab.wait(`${preview(page)}?.textContent.trim() === ${JSON.stringify(text.replaceAll('.', ','))}`)
+  : tab.wait(`${output(page)}?.textContent.trim() === ${JSON.stringify(text)} && ${output(page)}.dataset.snapshotVersion === ${JSON.stringify(version)}`)
 const assertNoProvider = tab => assert.ok(tab.requests.every(url => !/^https?:/.test(url) || !/(^|\.)api\.co\.id$/i.test(new URL(url).hostname)))
 
 async function navigate(tab, origin, path, expression) {
@@ -84,7 +85,7 @@ async function navigate(tab, origin, path, expression) {
 
 async function calculate(tab, page, amount = '1000.00') {
   await fill(tab, page.amount, amount)
-  await submit(tab, page)
+  if (page.path !== '/transfer-rmb') await submit(tab, page)
 }
 
 async function testFake(tab) {
@@ -96,7 +97,7 @@ async function testFake(tab) {
     await calculate(tab, page)
     await total(tab, page, 'Rp 3.077.708', 'fixture:1')
     assert.equal(await tab.js(`!!document.querySelector('time[datetime=${JSON.stringify(state.sourceFetchedAt)}]')`), page.path === '/transfer-rmb')
-    assert.equal(state.reads.length, reads + 2)
+    assert.equal(state.reads.length, reads + (page.path === '/transfer-rmb' ? 1 : 2))
   }
   const page = pages[2]
   const breakdown = q('#rmb-calculation-breakdown [data-snapshot-version]')
@@ -180,45 +181,63 @@ async function testTransferInputs(tab) {
   await tab.wait(`${q(idr)}.value === '323,527'`)
   await fill(tab, idr, '1000000')
   await tab.wait(`${q(idr)}.value === '1,000,000' && ${q(page.amount)}.value === '340.00'`)
+  await total(tab, page, 'Rp 1.147.049')
   assert.equal(fixture.state.reads.length, reads, 'typing only uses the current rate snapshot')
-  fixture.state.estimatedRate = '2500.00'; fixture.state.version = 'fixture:3'
-  try {
-    const redirects = tab.whatsappRequests.length
-    await submit(tab, page)
-    await total(tab, page, 'Rp 1.125.000', 'fixture:3')
-    for (let attempt = 0; attempt < 100 && tab.whatsappRequests.length === redirects; attempt++) await delay(30)
-    assert.equal(tab.whatsappRequests.length, redirects + 1)
-    const inquiry = tab.whatsappRequests.at(-1)
-    assert.equal(inquiry.pathname, '/6281323459722')
-    assert.match(inquiry.searchParams.get('text'), /Akun tujuan: Alipay[\s\S]*Nominal diterima: ¥ 400\.00[\s\S]*Total estimasi pembayaran: Rp 1,125,000/)
-    await tab.wait(`${q(idr)}.value === '1,000,000' && ${q(page.amount)}.value === '400.00'`)
+  const opened = tab.openedWindows.length
+  await reset(tab, page)
+  await tab.wait(`${q(idr)}.matches(':placeholder-shown') && ${q(page.amount)}.matches(':placeholder-shown') && ${button}.disabled && ${preview(page)}.textContent.trim() === '—'`)
+  for (const selector of [idr, page.amount]) {
+    assert.equal(await tab.js(`${q(selector)}.placeholder`), '0')
+    assert.equal(await tab.js(`${q(selector)}.value`), '')
+    await tab.js(`${q(selector)}.focus()`)
+    await tab.c('Input.insertText', { text: '110' })
+    await tab.wait(`${q(selector)}.value === '110' && !${button}.disabled`)
     await reset(tab, page)
-    await tab.wait(`${q(idr)}.matches(':placeholder-shown') && ${q(page.amount)}.matches(':placeholder-shown') && ${button}.disabled && ${button}.textContent.trim() === 'Transfer Sekarang' && !${output(page)}`)
-    for (const selector of [idr, page.amount]) {
-      assert.equal(await tab.js(`${q(selector)}.placeholder`), '0')
-      assert.equal(await tab.js(`${q(selector)}.value`), '')
-      await tab.js(`${q(selector)}.focus()`)
-      await tab.c('Input.insertText', { text: '110' })
-      await tab.wait(`${q(selector)}.value === '110' && !${button}.disabled`)
-      await reset(tab, page)
-      await tab.wait(`${q(idr)}.value === '' && ${q(page.amount)}.value === '' && ${button}.disabled`)
-    }
-    const readsAfterReset = fixture.state.reads.length
+    await tab.wait(`${q(idr)}.value === '' && ${q(page.amount)}.value === '' && ${button}.disabled`)
+  }
+  await tab.js(`${q(page.form)}.requestSubmit()`)
+  await fill(tab, page.amount, '0.00')
+  await tab.wait(`${button}.disabled`)
+  await tab.js(`${q(page.form)}.requestSubmit()`)
+  assert.equal(tab.openedWindows.length, opened)
+
+  await fill(tab, idr, '1000000')
+  await fill(tab, '#rmb-account', 'WeChat Pay', 'change')
+  await tab.wait(`!${button}.disabled`)
+  await submit(tab, page)
+  for (let attempt = 0; attempt < 100 && tab.openedWindows.length === opened; attempt++) await delay(30)
+  assert.equal(tab.openedWindows.length, opened + 1)
+  const { url, windowName, userGesture } = tab.openedWindows.at(-1)
+  const draft = new URL(url)
+  assert.equal(`${draft.origin}${draft.pathname}`, 'https://wa.me/6281323459722')
+  assert.equal(draft.searchParams.get('text'), [
+    'Halo tim ETH Cargo, saya ingin konfirmasi estimasi transfer RMB:',
+    'Akun tujuan: WeChat Pay',
+    'Nominal diterima: ¥ 340.00',
+    'Kurs estimasi per ¥ 1: Rp 2,941.15',
+    'Biaya admin: Rp 147,058',
+    'Total estimasi pembayaran: Rp 1,147,049',
+    'Mohon konfirmasi kurs final dan langkah transfernya. Terima kasih.',
+    'ETH-WB',
+  ].join('\n'))
+  assert.equal(windowName, '_blank')
+  assert.equal(userGesture, true)
+  assert.equal(await tab.js('location.pathname'), page.path, 'calculator stays open in its original tab')
+  assert.equal(await tab.js(`${q(idr)}.value`), '1,000,000')
+  await total(tab, page, 'Rp 1.147.049')
+  assert.equal(fixture.state.reads.length, reads, 'opening the draft must not request a new rate')
+  assert.equal(await tab.js(`!${output(page)} && !${bodyHas('Hasil estimasi;')} && !${bodyHas('Menghitung…')}`), true)
+
+  fixture.state.mode = 'disconnect'
+  try {
+    await navigate(tab, web.origin, page.path, bodyHas('Kurs estimasi gagal dimuat'))
+    assert.equal(await tab.js(`${button}.disabled`), true)
     await tab.js(`${q(page.form)}.requestSubmit()`)
-    assert.equal(fixture.state.reads.length, readsAfterReset)
-    await fill(tab, page.amount, '0.00')
-    await tab.wait(`${button}.disabled`)
-    await fill(tab, page.amount, '110')
-    await tab.wait(`!${button}.disabled`)
-    fixture.state.mode = 'disconnect'
-    await submit(tab, page)
-    await tab.wait(bodyHas('Kurs estimasi gagal dimuat'))
-    assert.equal(tab.whatsappRequests.length, redirects + 1, 'failed estimates must not open WhatsApp')
+    assert.equal(tab.openedWindows.length, opened + 1, 'missing rates must not produce a draft')
   } finally {
     fixture.state.mode = 'ok'
-    fixture.state.estimatedRate = '2941.15'; fixture.state.version = 'fixture:2'
   }
-  console.log('Transfer hero: default/reset, two-way preview, grouping, and fresh quote to WhatsApp OK')
+  console.log('Transfer hero: default/reset, two-way preview, grouping, and prefilled WhatsApp draft in a new tab OK')
 }
 
 async function matrix(tab) {
@@ -268,12 +287,18 @@ async function matrix(tab) {
       await total(tab, page, 'Rp 2.941.150.000.000.000.000.147.028', 'fixture:2')
       assert.deepEqual((await metrics()).overflow, [], `${page.path} ${width} long number overflow`)
       state.mode = 'disconnect'
-      await submit(tab, page)
-      await tab.wait(bodyHas('Kurs estimasi gagal dimuat'))
+      const error = bodyHas('Kurs estimasi gagal dimuat')
+      if (page.path === '/transfer-rmb') {
+        await navigate(tab, web.origin, page.path, error)
+      } else {
+        await submit(tab, page)
+        await tab.wait(error)
+      }
       const errorMetrics = await metrics()
       assert.equal(errorMetrics.doc, false)
       assert.deepEqual(errorMetrics.overflow, [], `${page.path} ${width} error overflow`)
       state.mode = 'ok'
+      if (page.path === '/transfer-rmb') await navigate(tab, web.origin, page.path, bodyHas('Rp 2.941,15'))
       console.log(`${page.path} ${width}×${height}: overflow=0, wrapping/focus/touch/nav OK`)
     }
   }
@@ -321,7 +346,7 @@ async function testIntegration(tab, cmsTab) {
 try {
   if (!integration) fixture = await startRateFixture()
   web = await startWeb(integration ?? fixture.backendOrigin)
-  chrome = spawn(chromePath, ['--headless', '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  chrome = spawn(chromePath, ['--headless', '--no-first-run', '--disable-background-networking', '--host-resolver-rules=MAP wa.me ~NOTFOUND', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
   const origin = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Chrome did not start')), 10_000)
     chrome.once('error', error => { clearTimeout(timer); reject(error) })

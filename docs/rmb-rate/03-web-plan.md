@@ -247,11 +247,13 @@ Khusus hero `/transfer-rmb`, input dan ringkasan kalkulator memakai pemisah
 ribuan koma, serta menampilkan `sourceFetchedAt` dalam WIB. Halaman lain
 tetap memakai format sebelumnya dan tidak menampilkan waktu sumber.
 Kedua input di hero mengonversi nominal sebelum admin dengan kurs yang tersedia;
-submit tetap mengambil kurs baru, lalu menerapkan rumus total yang sama.
+pratinjau total tetap memakai rumus yang sama.
 Nilai awal adalah IDR 10 juta sebelum admin. Reset mengosongkan kedua input,
-menampilkan placeholder `0`, dan menonaktifkan **Transfer Sekarang**. Jika estimasi berhasil,
-tombol membuka WhatsApp CS dengan rincian hasil untuk konfirmasi, tanpa
-mengirim pesan otomatis.
+menampilkan placeholder `0`, dan menonaktifkan **Transfer Sekarang**. Saat pratinjau
+tersedia, tombol membuka WhatsApp CS di tab baru dengan draft berisi akun tujuan dan
+rincian pratinjau, tanpa meminta kurs baru atau mengirim pesannya. Kalkulator tetap
+terbuka di tab asal tanpa hasil tambahan. Alur submit dengan kurs baru tetap berlaku
+untuk kalkulator di halaman lain.
 
 ## 6. State hasil kalkulator dan perubahan komponen
 
