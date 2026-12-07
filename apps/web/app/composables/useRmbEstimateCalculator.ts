@@ -1,5 +1,6 @@
+import type { Ref } from 'vue'
 import type { PublicRmbRate } from '#shared/types/rmb-rate'
-import { calculateRmbTransferTotal, parseRmbDecimal } from '~/utils/rmbTransfer'
+import { calculateRmbTransferTotal, convertIdrToRmb, parseRmbDecimal } from '~/utils/rmbTransfer'
 
 type RmbEstimate = Readonly<PublicRmbRate & {
   amountRmb: string
@@ -8,7 +9,7 @@ type RmbEstimate = Readonly<PublicRmbRate & {
   calculatedAt: string
 }>
 
-export function useRmbEstimateCalculator(defaultAccount = 'Alipay') {
+export function useRmbEstimateCalculator(defaultAccount = 'Alipay', idrAmount?: Readonly<Ref<string | null>>) {
   const { pageRate, refreshForCalculation } = useRmbRatePage()
   const amount = ref('')
   const account = ref(defaultAccount)
@@ -32,7 +33,7 @@ export function useRmbEstimateCalculator(defaultAccount = 'Alipay') {
     inputError.value = ''
   }
 
-  watch([amount, account], clear, { flush: 'sync' })
+  watch([amount, account, () => idrAmount?.value], clear, { flush: 'sync' })
   onScopeDispose(cancel)
   onBeforeRouteLeave(cancel)
 
@@ -44,10 +45,12 @@ export function useRmbEstimateCalculator(defaultAccount = 'Alipay') {
 
   async function submit() {
     if (active) return
-    const amountRmb = amount.value.trim()
+    let amountRmb = amount.value.trim()
+    const amountIdr = idrAmount?.value
     const accountName = account.value
-    if ((parseRmbDecimal(amountRmb) ?? 0n) <= 0n || !accountName) {
-      inputError.value = 'Masukkan nominal positif hingga dua desimal (contoh: 1000.50) dan pilih akun tujuan.'
+    const invalidMessage = 'Masukkan nominal positif hingga dua desimal (contoh: 1000.50) dan pilih akun tujuan.'
+    if ((amountIdr == null ? (parseRmbDecimal(amountRmb) ?? 0n) <= 0n : !/[1-9]/.test(amountIdr)) || !accountName) {
+      inputError.value = invalidMessage
       return
     }
     inputError.value = ''
@@ -57,6 +60,13 @@ export function useRmbEstimateCalculator(defaultAccount = 'Alipay') {
     try {
       const rate = await refreshForCalculation(request.signal)
       if (!rate || active !== request) return
+      if (amountIdr != null) {
+        amountRmb = convertIdrToRmb(amountIdr, rate.estimatedRate)
+        if ((parseRmbDecimal(amountRmb) ?? 0n) <= 0n) {
+          inputError.value = 'Nominal IDR tidak dapat dikonversi ke nominal RMB yang valid.'
+          return
+        }
+      }
       result.value = Object.freeze({
         ...rate,
         amountRmb,
@@ -64,6 +74,7 @@ export function useRmbEstimateCalculator(defaultAccount = 'Alipay') {
         totalRupiah: calculateRmbTransferTotal(amountRmb, rate.estimatedRate, rate.adminFeeRmb),
         calculatedAt: new Date().toISOString(),
       })
+      return result.value
     } finally {
       if (active === request) cancel()
     }

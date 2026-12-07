@@ -24,12 +24,16 @@ async function connect(target) {
   let seq = 0
   const pending = new Map()
   const requests = []
+  const whatsappRequests = []
   const hydrationWarnings = []
   ws.onmessage = ({ data }) => {
     const message = JSON.parse(data)
     if (message.id) {
       pending.get(message.id)?.(message)
       pending.delete(message.id)
+    } else if (message.method === 'Fetch.requestPaused') {
+      whatsappRequests.push(new URL(message.params.request.url))
+      void c('Fetch.fulfillRequest', { requestId: message.params.requestId, responseCode: 204 })
     } else if (message.method === 'Network.requestWillBeSent') {
       requests.push(message.params.request.url)
     } else if (message.method === 'Runtime.consoleAPICalled') {
@@ -57,9 +61,10 @@ async function connect(target) {
   }
   await c('Page.enable')
   await c('Network.enable')
+  await c('Fetch.enable', { patterns: [{ urlPattern: 'https://wa.me/*' }] })
   await c('Runtime.enable')
   await c('Emulation.setFocusEmulationEnabled', { enabled: true })
-  return { c, js, wait, requests, hydrationWarnings }
+  return { c, js, wait, requests, whatsappRequests, hydrationWarnings }
 }
 
 const q = selector => `document.querySelector(${JSON.stringify(selector)})`
@@ -68,7 +73,7 @@ const fill = (tab, selector, value, event = 'input') => tab.js(`(()=>{const el=$
 const submit = (tab, page) => tab.js(`${q(`${page.form} button[type=submit]`)}.click()`)
 const reset = (tab, page) => tab.js(`${q(`${page.form} button[type=button]`)}.click()`)
 const output = page => q(`${page.form} output[data-snapshot-version]`)
-const total = (tab, page, text, version) => tab.wait(`${output(page)}?.textContent.trim() === ${JSON.stringify(text)} && ${output(page)}.dataset.snapshotVersion === ${JSON.stringify(version)}`)
+const total = (tab, page, text, version) => tab.wait(`${output(page)}?.textContent.trim() === ${JSON.stringify(page.path === '/transfer-rmb' ? text.replaceAll('.', ',') : text)} && ${output(page)}.dataset.snapshotVersion === ${JSON.stringify(version)}`)
 const assertNoProvider = tab => assert.ok(tab.requests.every(url => !/^https?:/.test(url) || !/(^|\.)api\.co\.id$/i.test(new URL(url).hostname)))
 
 async function navigate(tab, origin, path, expression) {
@@ -90,7 +95,7 @@ async function testFake(tab) {
     assert.equal(state.reads.length, reads + 1, `${page.path}: SSR only, no hydration refetch`)
     await calculate(tab, page)
     await total(tab, page, 'Rp 3.077.708', 'fixture:1')
-    assert.equal(await tab.js(`!document.querySelector('time[datetime=${JSON.stringify(state.sourceFetchedAt)}]')`), true)
+    assert.equal(await tab.js(`!!document.querySelector('time[datetime=${JSON.stringify(state.sourceFetchedAt)}]')`), page.path === '/transfer-rmb')
     assert.equal(state.reads.length, reads + 2)
   }
   const page = pages[2]
@@ -163,6 +168,59 @@ async function testFake(tab) {
   console.log('Fake API: all pages, hydration, no focus refresh, margin 90→100, double submit, reset/input/account/navigation races, exact expiry, stale-cache failures, cargo (Rp72.000), no browser provider')
 }
 
+async function testTransferInputs(tab) {
+  const page = pages[1]
+  const idr = '#rmb-idr-amount'
+  const button = q(`${page.form} button[type=submit]`)
+  await navigate(tab, web.origin, page.path, bodyHas('Rp 2.941,15'))
+  assert.equal(await tab.js(`${q(idr)}.value`), '10,000,000')
+  assert.equal(await tab.js(`${q(`${page.form} output`)}.textContent.trim() !== '—'`), true)
+  const reads = fixture.state.reads.length
+  await fill(tab, page.amount, '110')
+  await tab.wait(`${q(idr)}.value === '323,527'`)
+  await fill(tab, idr, '1000000')
+  await tab.wait(`${q(idr)}.value === '1,000,000' && ${q(page.amount)}.value === '340.00'`)
+  assert.equal(fixture.state.reads.length, reads, 'typing only uses the current rate snapshot')
+  fixture.state.estimatedRate = '2500.00'; fixture.state.version = 'fixture:3'
+  try {
+    const redirects = tab.whatsappRequests.length
+    await submit(tab, page)
+    await total(tab, page, 'Rp 1.125.000', 'fixture:3')
+    for (let attempt = 0; attempt < 100 && tab.whatsappRequests.length === redirects; attempt++) await delay(30)
+    assert.equal(tab.whatsappRequests.length, redirects + 1)
+    const inquiry = tab.whatsappRequests.at(-1)
+    assert.equal(inquiry.pathname, '/6281323459722')
+    assert.match(inquiry.searchParams.get('text'), /Akun tujuan: Alipay[\s\S]*Nominal diterima: ¥ 400\.00[\s\S]*Total estimasi pembayaran: Rp 1,125,000/)
+    await tab.wait(`${q(idr)}.value === '1,000,000' && ${q(page.amount)}.value === '400.00'`)
+    await reset(tab, page)
+    await tab.wait(`${q(idr)}.matches(':placeholder-shown') && ${q(page.amount)}.matches(':placeholder-shown') && ${button}.disabled && ${button}.textContent.trim() === 'Transfer Sekarang' && !${output(page)}`)
+    for (const selector of [idr, page.amount]) {
+      assert.equal(await tab.js(`${q(selector)}.placeholder`), '0')
+      assert.equal(await tab.js(`${q(selector)}.value`), '')
+      await tab.js(`${q(selector)}.focus()`)
+      await tab.c('Input.insertText', { text: '110' })
+      await tab.wait(`${q(selector)}.value === '110' && !${button}.disabled`)
+      await reset(tab, page)
+      await tab.wait(`${q(idr)}.value === '' && ${q(page.amount)}.value === '' && ${button}.disabled`)
+    }
+    const readsAfterReset = fixture.state.reads.length
+    await tab.js(`${q(page.form)}.requestSubmit()`)
+    assert.equal(fixture.state.reads.length, readsAfterReset)
+    await fill(tab, page.amount, '0.00')
+    await tab.wait(`${button}.disabled`)
+    await fill(tab, page.amount, '110')
+    await tab.wait(`!${button}.disabled`)
+    fixture.state.mode = 'disconnect'
+    await submit(tab, page)
+    await tab.wait(bodyHas('Kurs estimasi gagal dimuat'))
+    assert.equal(tab.whatsappRequests.length, redirects + 1, 'failed estimates must not open WhatsApp')
+  } finally {
+    fixture.state.mode = 'ok'
+    fixture.state.estimatedRate = '2941.15'; fixture.state.version = 'fixture:2'
+  }
+  console.log('Transfer hero: default/reset, two-way preview, grouping, and fresh quote to WhatsApp OK')
+}
+
 async function matrix(tab) {
   await mkdir(artifacts, { recursive: true })
   const { state } = fixture
@@ -184,7 +242,19 @@ async function matrix(tab) {
       assert.deepEqual(normalMetrics.overflow, [], `${page.path} ${width} normal overflow`)
       assert.equal(normalMetrics.hamburger, width < 1024)
       assert.ok(normalMetrics.controls.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, path: page.path, normalMetrics }))
-      await tab.js(`${q(page.amount)}.focus()`)
+      if (page.path === '/transfer-rmb') {
+        const idr = q('#rmb-idr-amount')
+        const rmb = q(page.amount)
+        await tab.js(`${idr}.focus()`)
+        await tab.wait(`getComputedStyle(${idr}).fontSize === '24px' && getComputedStyle(${rmb}).fontSize === '20px'`)
+        assert.equal(await tab.js(`getComputedStyle(${idr}.parentElement).boxShadow`), 'none')
+        await tab.c('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await tab.c('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await tab.wait(`document.activeElement === ${rmb} && getComputedStyle(${rmb}).fontSize === '24px' && getComputedStyle(${idr}).fontSize === '20px'`)
+        assert.equal(await tab.js(`getComputedStyle(${rmb}.parentElement).boxShadow`), 'none')
+      } else {
+        await tab.js(`${q(page.amount)}.focus()`)
+      }
       await tab.c('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
       await tab.c('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
       assert.equal(await tab.js(`document.activeElement === ${q(`${page.form} select`)} && getComputedStyle(document.activeElement).boxShadow !== 'none'`), true, `${page.path} ${width} tab focus`)
@@ -269,6 +339,7 @@ try {
     await testIntegration(tab, await connect(other))
   } else {
     await testFake(tab)
+    await testTransferInputs(tab)
     await matrix(tab)
     console.log(`Screenshots: ${artifacts}`)
   }

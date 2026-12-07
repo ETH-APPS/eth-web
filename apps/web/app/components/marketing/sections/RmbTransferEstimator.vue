@@ -9,7 +9,9 @@ import logoAlipay from '~/assets/images/brand/alipay.png'
 import logoBankOfChina from '~/assets/images/brand/bank-of-china.png'
 import logoTaobao from '~/assets/images/brand/taobao.png'
 import logoWechatPay from '~/assets/images/brand/wechat-pay.png'
-import { formatRmb, formatRmbRate, formatRmbTotal, RMB_DECIMAL_INPUT_LENGTH } from '~/utils/rmbTransfer'
+import chinaFlag from '~/assets/images/flag/china.png'
+import { rmbTransferWhatsappUrl } from '~/constants/whatsapp'
+import { calculateRmbTransferTotal, convertIdrToRmb, convertRmbToIdr, formatGroupedRmbInput, formatRmb, formatRmbRate, formatRmbTotal, parseRmbDecimal, RMB_DECIMAL_INPUT_LENGTH } from '~/utils/rmbTransfer'
 
 const accountOptions = [
   { label: 'Alipay' },
@@ -29,7 +31,80 @@ const brandLogos = [
   { name: 'Alibaba.com', src: logoAlibaba, widthClass: 'w-[160px]' },
 ]
 
-const { amount, account, result, resultLabel, pending, inputError, pageRate, displayedRate, reset, submit } = useRmbEstimateCalculator()
+const defaultIdrAmount = '10000000'
+const idrAmount = ref<string | null>(defaultIdrAmount)
+const { amount, account, result, resultLabel, pending, inputError, pageRate, displayedRate, reset, submit } = useRmbEstimateCalculator('Alipay', idrAmount)
+const fields = [
+  { currency: 'IDR', id: 'rmb-idr-amount', label: 'Nilai Konversi' },
+  { currency: 'RMB', id: 'rmb-amount', label: 'Nominal Diterima' },
+] as const
+type Currency = (typeof fields)[number]['currency']
+const rmbDraft = ref('')
+const rate = computed(() => displayedRate.value?.estimatedRate ?? '')
+const rmbAmount = computed(() => {
+  if (idrAmount.value === null) return rmbDraft.value
+  if (/^0+$/.test(idrAmount.value)) return '0'
+  return result.value?.amountRmb ?? convertIdrToRmb(idrAmount.value, rate.value)
+})
+const conversionIdr = computed(() => idrAmount.value ?? convertRmbToIdr(amount.value, rate.value))
+const nominalRmb = computed(() => idrAmount.value === null ? amount.value : rmbAmount.value)
+const hasPositiveAmount = computed(() => idrAmount.value === null
+  ? (parseRmbDecimal(amount.value) ?? 0n) > 0n
+  : /[1-9]/.test(idrAmount.value))
+const previewTotal = computed(() => displayedRate.value && (parseRmbDecimal(nominalRmb.value) ?? 0n) > 0n
+  ? calculateRmbTransferTotal(nominalRmb.value, rate.value, displayedRate.value.adminFeeRmb)
+  : null)
+const adminIdr = computed(() => displayedRate.value ? convertRmbToIdr(displayedRate.value.adminFeeRmb, rate.value) : '')
+const rateDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })
+const rateTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jakarta' })
+const sourceUpdate = computed(() => {
+  const date = displayedRate.value?.sourceFetchedAt
+  return date ? `${rateDate.format(new Date(date))}, ${rateTime.format(new Date(date))} WIB` : ''
+})
+
+function updateAmount(currency: Currency, event: Event) {
+  const input = event.target as HTMLInputElement
+  const raw = input.value.replace(/,/g, '')
+  const valid = (currency === 'IDR' ? /^\d*$/ : /^\d*(?:\.\d{0,2})?$/).test(raw) && raw.length <= RMB_DECIMAL_INPUT_LENGTH
+  const next = formatGroupedRmbInput(valid ? raw : currency === 'IDR' ? conversionIdr.value : rmbAmount.value)
+  if (input.value !== next) {
+    const offset = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/,/g, '').length
+    let caret = 0
+    for (let count = 0; caret < next.length && count < offset; caret++) if (next[caret] !== ',') count++
+    input.value = next
+    input.setSelectionRange(caret, caret)
+  }
+  if (!valid) return
+  if (currency === 'IDR') {
+    idrAmount.value = raw
+    rmbDraft.value = ''
+    amount.value = ''
+  } else {
+    idrAmount.value = null
+    rmbDraft.value = raw
+    amount.value = raw.replace(/\.$/, '').replace(/^\./, '0.')
+  }
+}
+
+function resetAmounts() {
+  idrAmount.value = null
+  rmbDraft.value = ''
+  reset()
+}
+
+async function submitToWhatsapp() {
+  if (pending.value || !hasPositiveAmount.value) return
+  const estimate = await submit()
+  if (!estimate) return
+
+  window.location.assign(rmbTransferWhatsappUrl({
+    account: estimate.account,
+    nominal: formatRmb(estimate.amountRmb),
+    rate: formatRmbRate(estimate.estimatedRate, true),
+    adminFee: formatRmbTotal(convertRmbToIdr(estimate.adminFeeRmb, estimate.estimatedRate), true),
+    total: formatRmbTotal(estimate.totalRupiah, true),
+  }))
+}
 </script>
 
 <template>
@@ -112,28 +187,41 @@ const { amount, account, result, resultLabel, pending, inputError, pageRate, dis
           aria-labelledby="rmb-calculator-title"
           class="overflow-hidden rounded-[20px] border border-border-200 bg-bg-0 shadow-md"
           novalidate
-          @submit.prevent="submit"
+          @submit.prevent="submitToWhatsapp"
         >
-          <h2 id="rmb-calculator-title" class="bg-primary-500 px-4 py-4 text-center text-[16px] font-semibold text-bg-0 lg:px-6 lg:text-start lg:text-[20px]">
+          <h2 id="rmb-calculator-title" class="bg-primary-500 px-4 py-4 text-[17px] font-semibold text-bg-0 sm:px-6 lg:text-[20px]">
             Hitung Estimasi Transfer RMB
           </h2>
 
-          <div class="p-4 lg:p-6">
-            <label for="rmb-amount" class="block text-[16px] font-normal text-text-secondary">
-              Nominal RMB (¥)
-            </label>
-            <input
-              id="rmb-amount"
-              v-model="amount"
-              type="text"
-              :maxlength="RMB_DECIMAL_INPUT_LENGTH"
-              required
-              :aria-invalid="!!inputError"
-              :aria-describedby="inputError ? 'rmb-amount-error' : undefined"
-              inputmode="decimal"
-              placeholder="Masukkan jumlah nominal"
-              class="mt-2 h-11 w-full rounded-lg border border-border-200 bg-bg-0 px-4 text-[16px] font-normal text-text-secondary outline-none transition-[border-color,box-shadow] placeholder:italic placeholder:text-text-tertiary focus:border-primary-500 focus:ring-2 focus:ring-primary-100 lg:h-12"
-            >
+          <div class="p-4 sm:p-6">
+            <div class="space-y-5">
+              <div v-for="field in fields" :key="field.currency">
+                <label :for="field.id" class="block text-[13px] text-text-tertiary">
+                  {{ field.label }} <span class="sr-only">{{ field.currency }}</span>
+                </label>
+                <div class="mt-1 flex items-center gap-2 sm:gap-3">
+                  <span aria-hidden="true" class="inline-flex shrink-0 items-center gap-2 rounded-full bg-bg-100 py-2 pl-2 pr-3 text-[13px] text-text-secondary sm:text-[14px]">
+                    <img v-if="field.currency === 'RMB'" :src="chinaFlag" alt="" width="32" height="32" class="size-7 rounded-full border border-white object-cover shadow-sm sm:size-8">
+                    <span v-else class="size-7 rounded-full border border-white bg-[linear-gradient(to_bottom,#ec0016_50%,#fff_50%)] shadow-sm sm:size-8" />
+                    {{ field.currency }}
+                  </span>
+                  <input
+                    :id="field.id"
+                    :value="formatGroupedRmbInput(field.currency === 'IDR' ? conversionIdr : rmbAmount)"
+                    type="text"
+                    :inputmode="field.currency === 'IDR' ? 'numeric' : 'decimal'"
+                    autocomplete="off"
+                    spellcheck="false"
+                    :aria-invalid="!!inputError"
+                    :aria-describedby="inputError ? 'rmb-conversion-hint rmb-amount-error' : 'rmb-conversion-hint'"
+                    placeholder="0"
+                    class="h-12 min-w-0 flex-1 bg-transparent text-right text-[20px] font-semibold tabular-nums text-text-secondary outline-none transition-[font-size] duration-200 ease-in-out placeholder:text-text-tertiary focus:text-[24px] motion-reduce:transition-none"
+                    @input="updateAmount(field.currency, $event)"
+                  >
+                </div>
+              </div>
+            </div>
+            <p id="rmb-conversion-hint" class="mt-2 text-[10px] italic text-blue-700">Ketik nominal di IDR atau RMB untuk menghitung estimasi otomatis</p>
             <p v-if="inputError" id="rmb-amount-error" role="alert" class="mt-2 text-sm text-error-700">{{ inputError }}</p>
 
             <label for="rmb-account" class="mt-5 block text-[16px] font-normal text-text-secondary">
@@ -159,35 +247,37 @@ const { amount, account, result, resultLabel, pending, inputError, pageRate, dis
 
             <dl class="mt-4 border-y border-border-200 py-4 text-[16px] font-normal text-text-secondary">
               <div class="flex flex-wrap items-center justify-between gap-x-3">
-                <dt>Jumlah RMB</dt>
-                <dd class="min-w-0 wrap-anywhere">{{ result ? formatRmb(result.amountRmb) : '—' }}</dd>
+                <dt>Nominal RMB</dt>
+                <dd class="min-w-0 wrap-anywhere">{{ nominalRmb && parseRmbDecimal(nominalRmb) !== null ? formatRmb(nominalRmb) : '—' }}</dd>
               </div>
               <div class="mt-3 flex flex-wrap items-start justify-between gap-x-3">
                 <dt>
-                  <span class="block">Nilai Kurs</span>
-                  <span class="mt-0.5 block text-[10px] font-normal text-text-tertiary">Kurs estimasi per ¥ 1</span>
+                  <span class="block">Kurs Referensi</span>
+                  <span class="mt-0.5 block text-[11px] italic text-text-tertiary">Kurs acuan BCA per ¥ 1</span>
                 </dt>
-                <dd class="min-w-0 wrap-anywhere">{{ displayedRate ? formatRmbRate(displayedRate.estimatedRate) : '—' }}</dd>
+                <dd class="min-w-0 wrap-anywhere">{{ displayedRate ? formatRmbRate(displayedRate.estimatedRate, true) : '—' }}</dd>
+                <dd v-if="sourceUpdate" class="w-full text-[11px] italic text-text-tertiary">Update terakhir: <time :datetime="displayedRate?.sourceFetchedAt">{{ sourceUpdate }}</time></dd>
               </div>
               <div class="mt-3 flex items-center justify-between">
                 <dt>Biaya Admin</dt>
-                <dd>{{ displayedRate ? formatRmb(displayedRate.adminFeeRmb) : '—' }}</dd>
+                <dd>{{ adminIdr ? formatRmbTotal(adminIdr, true) : '—' }}</dd>
               </div>
               <div v-if="result" class="mt-3 flex flex-wrap justify-between gap-x-3"><dt>Akun Tujuan</dt><dd>{{ result.account }}</dd></div>
             </dl>
             <MarketingSectionsRmbRateStatus />
 
-            <div class="flex flex-col items-center gap-1 py-5 text-center lg:flex-row lg:flex-wrap lg:justify-between lg:gap-x-3 lg:text-start">
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-5">
               <p id="rmb-total-label" class="text-[16px] font-normal text-text-secondary">
                 Total Pembayaran
               </p>
               <output
-                for="rmb-amount rmb-account"
+                for="rmb-idr-amount rmb-amount rmb-account"
+                aria-live="off"
                 aria-labelledby="rmb-total-label"
                 :data-snapshot-version="result?.snapshotVersion"
                 class="min-w-0 max-w-full wrap-anywhere text-[24px] font-semibold text-primary-500 lg:text-[22px]"
               >
-                {{ result ? formatRmbTotal(result.totalRupiah) : '—' }}
+                {{ result ? formatRmbTotal(result.totalRupiah, true) : previewTotal !== null ? formatRmbTotal(previewTotal, true) : '—' }}
               </output>
             </div>
             <p v-if="result" class="text-[12px] text-text-tertiary">{{ resultLabel }}</p>
@@ -198,20 +288,20 @@ const { amount, account, result, resultLabel, pending, inputError, pageRate, dis
                 variant="plain"
                 :show-arrow="false"
                 class="inline-flex min-h-11 min-w-11 items-center text-[16px] font-medium text-primary-500 transition-colors hover:text-primary-700 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
-                @click="reset"
+                @click="resetAmounts"
               >
                 <span class="lg:hidden">Reset</span>
-                <span class="hidden lg:inline">Atur Ulang</span>
+                <span class="hidden lg:inline">Reset</span>
               </UiAnimatedArrowButton>
               <UiAnimatedArrowButton
                 type="submit"
-                :disabled="pending"
+                :disabled="pending || !hasPositiveAmount"
                 variant="plain"
                 :show-arrow="false"
-                class="inline-flex h-11 min-w-[136px] items-center justify-center rounded-lg bg-primary-500 px-5 text-[16px] font-medium text-bg-0 transition-[background-color,color,box-shadow] hover:bg-primary-100 hover:text-primary-500 hover:ring-2 hover:ring-inset hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 lg:min-w-0"
+                class="inline-flex h-11 min-w-[136px] items-center justify-center rounded-lg bg-primary-500 px-5 text-[16px] font-medium text-bg-0 transition-[background-color,color,box-shadow] enabled:hover:bg-primary-100 enabled:hover:text-primary-500 enabled:hover:ring-2 enabled:hover:ring-inset enabled:hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50 lg:min-w-0"
               >
                 <span v-if="pending" role="status">Menghitung…</span>
-                <template v-else><span class="lg:hidden">{{ result ? 'Hitung Ulang' : 'Hitung' }}</span><span class="hidden lg:inline">{{ result ? 'Hitung Ulang' : 'Hitung Estimasi' }}</span></template>
+                <span v-else>Transfer Sekarang</span>
               </UiAnimatedArrowButton>
             </div>
           </div>
