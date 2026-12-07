@@ -38,6 +38,11 @@ export interface CreateBannerInput {
 }
 
 
+export async function listPublishedArticles(api: AxiosInstance, params: ArticleListParams, signal?: AbortSignal) {
+  const response = await api.get<ApiEnvelope<ArticleList>>('/articles', { params, signal })
+  return response.data.data
+}
+
 export async function getArticle(api: AxiosInstance, slug: string) {
   const response = await api.get<ApiEnvelope<PublishedArticle>>(`/articles/${encodeURIComponent(slug)}`)
   return response.data.data

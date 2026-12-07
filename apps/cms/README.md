@@ -130,6 +130,34 @@ menyimpan perubahan artikel terjadwal.
 - `app/assets/css/main.css`: style khusus CMS dan import fondasi `@eth/ui`.
 - `../../packages/ui`: token warna dan font bersama web/CMS.
 
+## Glosarium
+
+Buka **Konten → Glosarium** (`/glossary`) dengan izin `CMS_ACCESS`. Cari keyword
+atau judul artikel, lalu tambah, ubah, atau hapus entri. Form menyimpan keyword
+dan satu `articleId`; banyak keyword boleh menuju artikel yang sama. Pilihan
+artikel terbit berasal dari public `GET /articles` lintas penulis, dengan
+pencarian judul/tag dan pagination. Saat mengubah entri, pilihan lama tetap
+terlihat sekalipun tidak muncul pada halaman hasil saat ini.
+
+CMS memakai `GET/POST /api/cms/glossary` dan `PUT/DELETE /api/cms/glossary/:id`
+melalui BFF bersesi. Konflik keyword dan referensi artikel tampil pada field;
+kegagalan simpan mempertahankan isian. Jika entri sudah dihapus, daftar dimuat
+ulang dan editor tidak membuat entri pengganti. Jika penghapusan artikel ditolak
+karena masih dipakai Glosarium, pindahkan atau hapus semua keyword terkait dahulu.
+
+```sh
+pnpm --filter cms build
+pnpm --filter cms test:glossary
+CHROME_BIN=/path/to/chrome node apps/cms/test/glossary-browser.mjs
+```
+
+Tes ini memakai upstream simulasi pada loopback, bukan database atau production.
+Browser smoke menulis screenshot daftar dan form 390/1440 ke direktori temp
+`cms-glossary-artifacts` (override: `GLOSSARY_BROWSER_ARTIFACTS`). Untuk integrasi
+nyata, arahkan `NUXT_API_BASE_URL` ke API lokal/test yang sudah menerapkan
+migration `20261207120000_glossary_entries`. Lihat
+[handoff CMS](../../docs/glossary/02-cms-plan.md#hasil-implementasi-dan-handoff-cms).
+
 ## Pengaturan margin kurs RMB
 
 Buka menu **Kurs** (`/kurs`) dengan akun berizin `CMS_ACCESS`. Form

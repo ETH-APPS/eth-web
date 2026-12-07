@@ -478,7 +478,23 @@ export class ArticleService {
 
   async deleteArticle(authorId: string, articleId: string) {
     await this.findOwnedArticleOrThrow(authorId, articleId);
-    await this.prisma.article.delete({ where: { id: articleId } });
+    try {
+      await this.prisma.article.delete({ where: { id: articleId } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        // The restrictive glossary FK also protects against concurrent inserts.
+        if (error.code === 'P2003') {
+          throw new ConflictException({
+            code: 'ARTICLE_USED_BY_GLOSSARY',
+            message:
+              'Move or delete glossary entries referencing this article before deleting it',
+          });
+        }
+        if (error.code === 'P2025')
+          throw new NotFoundException('Article not found');
+      }
+      throw error;
+    }
   }
 
   private async findOwnedArticleOrThrow(authorId: string, articleId: string) {

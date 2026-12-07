@@ -5,6 +5,7 @@ import { toast } from 'vue-sonner'
 import { Pencil, Trash2 } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { deleteArticleDraft } from '~/services/api/articles'
+import { articleDeleteMessage } from '~/utils/api-error'
 
 definePageMeta({ layout: 'dashboard' })
 useHead({ title: 'Artikel | ETH Cargo CMS' })
@@ -101,7 +102,7 @@ async function confirmDelete() {
   catch (err) {
     const status = axios.isAxiosError(err) ? err.response?.status : undefined
     if (status !== 404) {
-      deleteError.value = 'Artikel gagal dihapus. Coba lagi.'
+      deleteError.value = articleDeleteMessage(err)
       toast.error(deleteError.value)
       return
     }

@@ -3,6 +3,7 @@ import type { ArticleBodyImageDraft } from '~/types/article'
 import type { ArticleDraft as ArticleDraftRecord, CreatedArticle, PublishedArticle, SaveArticleDraftPayload } from '#shared/types/article'
 import { createArticleDraft, createArticleRevisionDraft, getCmsArticle, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
 import type { ApiErrorDetail, ApiErrorResponse } from '#shared/types/api'
+import { articleDeleteMessage } from '~/utils/api-error'
 import { Send } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { formatArticleSchedule, resolveScheduleChange, toWibScheduleInput } from '~/utils/article-schedule'
@@ -113,7 +114,6 @@ const {
   publishDraft,
   remove,
   isDeleting,
-  deleteError,
   isPublishing: isPublishingArticle,
   publishResult,
   publishErrorMessage,
@@ -545,8 +545,6 @@ async function reloadServerDraft() {
   window.location.assign(`/articles/${draftId.value}/edit?draft=1`)
 }
 
-const deleteErrorMessage = computed(() => deleteError.value ? 'Artikel gagal dihapus. Coba lagi.' : '')
-
 async function handleDelete() {
   if (isPublishing.value || saveState.value === 'saving') return
   if (props.mode === 'draft' && draftId.value) {
@@ -569,8 +567,8 @@ async function handleDelete() {
     toast.success('Artikel berhasil dihapus.')
     allowLeave = true
     await navigateTo('/articles')
-  } catch {
-    notice.value = deleteErrorMessage.value
+  } catch (error) {
+    notice.value = articleDeleteMessage(error)
     toast.error(notice.value)
   }
 }

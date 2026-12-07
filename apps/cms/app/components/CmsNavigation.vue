@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { ArrowLeftRight, Folder, Image, Images, LayoutDashboard, LogOut, Newspaper, Settings } from 'lucide-vue-next'
+import { ArrowLeftRight, BookOpen, Folder, Image, Images, LayoutDashboard, LogOut, Newspaper, Settings } from 'lucide-vue-next'
 import type { CmsNavigationItem } from '~/constants/navigation'
 import { cmsNavigation } from '~/constants/navigation'
 
@@ -14,6 +14,7 @@ const navigationIcons: Record<CmsNavigationItem['icon'], Component> = {
   article: Newspaper,
   banner: Image,
   category: Folder,
+  glossary: BookOpen,
   media: Images,
   exchange: ArrowLeftRight,
   settings: Settings,
@@ -34,8 +35,8 @@ function isCurrent(to: string) {
         <li v-for="item in group.items" :key="item.to">
           <NuxtLink
             :to="item.to"
-            class="min-h-9 active:translate-y-px"
-            :class="[itemClasses, isCurrent(item.to) ? 'bg-primary-500 text-white shadow-sm hover:text-primary-50' : 'text-black hover:text-primary-600']"
+            class="active:translate-y-px"
+            :class="[itemClasses, item.icon === 'glossary' ? 'min-h-11 lg:min-h-9' : 'min-h-9', isCurrent(item.to) ? 'bg-primary-500 text-white shadow-sm hover:text-primary-50' : 'text-black hover:text-primary-600']"
             :aria-current="route.path === item.to ? 'page' : undefined"
           >
             <component :is="navigationIcons[item.icon]" :size="16" :stroke-width="1.75" aria-hidden="true" />

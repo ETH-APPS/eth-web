@@ -1,7 +1,7 @@
 export interface CmsNavigationItem {
   label: string
   to: string
-  icon: 'dashboard' | 'article' | 'banner' | 'category' | 'media' | 'exchange' | 'settings'
+  icon: 'dashboard' | 'article' | 'banner' | 'category' | 'glossary' | 'media' | 'exchange' | 'settings'
 }
 
 export interface CmsNavigationGroup {
@@ -23,6 +23,7 @@ export const cmsNavigation: CmsNavigationGroup[] = [
       { label: 'Artikel', to: '/articles', icon: 'article' },
       { label: 'Banner', to: '/articles/banners', icon: 'banner' },
       { label: 'Kategori & Tag', to: '/articles/categories', icon: 'category' },
+      { label: 'Glosarium', to: '/glossary', icon: 'glossary' },
       { label: 'Media', to: '/media', icon: 'media' },
     ],
   },
