@@ -1,4 +1,11 @@
 import tailwindcss from '@tailwindcss/vite'
+import { generalTermsSlug, policies, policyPath } from './app/constants/policyDocuments'
+
+const legacyPolicyPath = `/${generalTermsSlug}`
+const policyRedirects = Object.fromEntries(policies.map(({ slug }) => [
+  slug === generalTermsSlug ? legacyPolicyPath : `${legacyPolicyPath}/${slug}`,
+  { redirect: { to: policyPath(slug), statusCode: 301 } },
+]))
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -11,7 +18,8 @@ export default defineNuxtConfig({
     ...(process.env.NUXT_NOINDEX === 'true'
       ? { '/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } } }
       : {}),
-    '/syarat-ketentuan': { redirect: { to: '/terms-and-conditions', statusCode: 301 } },
+    ...policyRedirects,
+    '/syarat-ketentuan': { redirect: { to: policyPath(generalTermsSlug), statusCode: 301 } },
     '/tentang': { redirect: { to: '/about-us', statusCode: 301 } },
     '/cara-order': { redirect: { to: '/cara-import-barang-dari-china', statusCode: 301 } },
     '/layanan/jasa-beli-barang': { redirect: { to: '/sourcing', statusCode: 301 } },

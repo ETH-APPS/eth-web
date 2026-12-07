@@ -19,7 +19,28 @@ bootstrap launcher.
 
 ## Aktivasi kurs estimasi RMB
 
-**Status VM, 5 Desember 2026:** operator memasang env API staging dan production,
+**Status terbaru, 7 Desember 2026 pukul 10.08.11 WIB:** operator mengaktifkan
+`RMB_RATE_SCHEDULER_ENABLED=true` pada env API production, membuat backup
+`/etc/eth-cms/production/api.env.before-enable-rmb-20261207T030808960477270`,
+dan recreate hanya API production memakai image aktif. Output runtime
+mengonfirmasi deployment `production`, scheduler `true`, key configured dan
+health OK. Staging tetap scheduler `false` dengan key kosong.
+
+Budget production `89422d1d-933f-4ae6-a293-74c2ad637a61` dibuat untuk periode
+operasional aplikasi 1 Desember 2026 00.00 WIB sampai 1 Januari 2027 00.00 WIB
+(`2026-11-30T17:00:00Z` sampai `2026-12-31T17:00:00Z`). Pengguna melaporkan
+pemakaian bulan ini 4 hit, dicatat sebagai externalUsed 4; saat provisi,
+attemptsUsed 0, limit 100, exhausted false, sisa 96. Periode kalender aplikasi
+ini bukan bukti tanggal reset provider yang telah diverifikasi.
+
+Slot berikutnya setelah aktivasi adalah 7 Desember 11.00 WIB; keberhasilan
+pengambilan otomatis pertama **belum diverifikasi**. Jadwal 09.00 yang terlewat
+tidak dikejar. Periksa log `rmb_rate.attempt_finished`, ledger dan waktu sumber
+setelah slot tersebut. Waktu perubahan margin hanya berubah saat staf menyimpan
+margin, bukan saat job memperbarui sumber. Budget periode berikutnya perlu
+dipersiapkan sebelum 1 Januari; aplikasi belum memprovisi periode otomatis.
+
+**Riwayat VM, 5 Desember 2026:** operator memasang env API staging dan production,
 kemudian recreate masing-masing API memakai image aktif `6fc01df182ce`.
 Staging: deployment `staging`, scheduler `false`, key kosong, health OK.
 Production: deployment `production`, scheduler `false`, header `x-api-co-id`,
@@ -37,8 +58,9 @@ estimasi `2926.18` dan masa berlaku yang sama. Data staging adalah fixture,
 bukan sinkronisasi otomatis dengan production.
 Request bootstrap ini merupakan pemakaian di luar ledger, untuk direkonsiliasi
 dengan dashboard sebelum mengaktifkan scheduler. Periode reset belum diketahui.
-Scheduler kedua environment masih nonaktif: ketersediaan sumber awal ini tidak
-membuktikan pembaruan otomatis sudah aktif. Tanpa pembaruan, sumber mencapai
+Pada tahap bootstrap 5 Desember, scheduler kedua environment masih nonaktif:
+ketersediaan sumber awal tidak membuktikan pembaruan otomatis sudah aktif.
+Tanpa pembaruan sumber awal tersebut mencapai
 batas 72 jam pada 8 Desember 2026 pukul 07.00.58 WIB.
 
 Tahap API dapat dirilis dengan scheduler disabled, melalui migration additive

@@ -20,6 +20,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | Mengubah CMS | [CMS README](../apps/cms/README.md), [fase CMS](cms/00-phases.md) |
 | Mengembangkan fondasi CRM / CI/CD | [CRM README](../apps/crm/README.md), [deployment CRM](../deploy/crm.md) |
 | Mengintegrasikan artikel web dengan API | [fase artikel](article-cms/00-phases.md), [rencana frontend artikel](article-cms/02-frontend-plan.md) |
+| Membuat glosarium keyword → artikel | [overview glosarium](glossary/00-overview.md), lalu plan [API](glossary/01-api-plan.md), [CMS](glossary/02-cms-plan.md), dan [web](glossary/03-web-plan.md) |
 | Mengimplementasikan kurs estimasi RMB di API, CMS, dan web | [Keputusan kurs RMB](rmb-exchange-rate-plan.md), lalu [plan teknis per project](rmb-rate/00-implementation-plan.md) |
 
 ## Aturan dan aplikasi
@@ -53,6 +54,19 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [cms/00-phases.md](cms/00-phases.md) | Fase UI, sesi, create, dan rilis dashboard CMS; beberapa catatan branch lama bersifat riwayat. |
 | [cms/01-frontend-plan.md](cms/01-frontend-plan.md) | Struktur halaman CMS, integrasi form, HTTP, dan sesi. |
 | [cms/02-deployment-plan.md](cms/02-deployment-plan.md) | Checklist serta catatan rinci bootstrap CMS/API/database. Baca status terbaru di bagian atas. |
+
+## Glosarium
+
+Rencana saja: keyword yang dikelola CMS akan menunjuk langsung ke artikel
+terbit. API, CMS, dan web belum diubah oleh dokumen ini. Setiap agent pelaksana
+wajib memberi laporan handoff untuk diperiksa sebelum tahap berikutnya.
+
+| File | Fungsi |
+| --- | --- |
+| [glossary/00-overview.md](glossary/00-overview.md) | Keputusan produk, urutan lintas project, dan format laporan handoff agent. |
+| [glossary/01-api-plan.md](glossary/01-api-plan.md) | Model/migration, kontrak API, validasi, penghapusan artikel, dan tes HTTP. |
+| [glossary/02-cms-plan.md](glossary/02-cms-plan.md) | Form keyword + pemilih artikel, sesi/BFF, daftar, dan verifikasi CMS. |
+| [glossary/03-web-plan.md](glossary/03-web-plan.md) | Data glosarium publik, tautan artikel, SSR/SEO, responsive, dan sitemap. |
 
 ## Kurs estimasi RMB
 
