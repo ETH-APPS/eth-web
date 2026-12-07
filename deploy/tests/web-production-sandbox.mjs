@@ -9,15 +9,17 @@ const sha = 'a'.repeat(40)
 const tag = sha.slice(0, 12)
 const oldTag = 'b'.repeat(12)
 const sameImage = scenario.startsWith('same_') || scenario === 'already_deployed'
-const secret = 'sandbox-signing-secret-never-log'
+const secret = 'sandbox-gateway-signing-secret-never-log'
+const oldSecret = 'sandbox-legacy-signing-secret-never-log'
 const configHash = 'c'.repeat(64)
 const helperPath = '/usr/local/sbin/deploy-eth-web'
 const initial = {
-  scenario, sha, tag, oldTag, secret, configHash, mutations: [], probes: [],
+  scenario, sha, tag, oldTag, secret, oldSecret, configHash, mutations: [], probes: [],
   images: { [`eth-web-web:${tag}`]: sha, [`eth-web-web:${oldTag}`]: 'b'.repeat(40) },
   containers: {
     web: { id: 'old-web', project: 'eth-web', service: 'web', healthy: true,
       image: `eth-web-web:${sameImage ? tag : oldTag}`,
+      signingSecret: sameImage ? secret : oldSecret,
       api: scenario !== 'same_missing_api_url', network: scenario !== 'same_wrong_network', cross: false,
       configHash: scenario === 'same_config_changed' ? 'd'.repeat(64) : configHash },
     tunnel: { id: 'tunnel', project: 'eth-web-named-tunnel', service: 'cloudflared' },
@@ -33,7 +35,11 @@ fs.writeFileSync(helperPath, helper, { mode: 0o755 })
 fs.mkdirSync('/etc/eth-web', { recursive: true })
 fs.copyFileSync('/work/deploy/web.compose.yaml', '/etc/eth-web/web.compose.yaml')
 fs.writeFileSync('/etc/eth-web/site-url', 'https://ethcargoindo.com\n', { mode: 0o600 })
-fs.writeFileSync('/etc/eth-web/ducking-signing-secret', secret + '\n', { mode: 0o600 })
+fs.writeFileSync('/etc/eth-web/ducking-signing-secret', oldSecret + '\n', { mode: 0o600 })
+const gatewaySecretPath = '/etc/eth-web/ducking-signing-secret-gateway'
+fs.writeFileSync(gatewaySecretPath, secret + '\n', { mode: 0o600 })
+if (scenario === 'missing_gateway_secret') fs.unlinkSync(gatewaySecretPath)
+if (scenario === 'wrong_gateway_secret_mode') fs.chmodSync(gatewaySecretPath, 0o644)
 fs.mkdirSync('/opt/eth-web/.git', { recursive: true })
 assert.equal(spawnSync('/usr/sbin/useradd', ['--create-home', '--user-group', 'ethapps']).status, 0)
 fs.mkdirSync('/home/ethapps/.ssh', { recursive: true })
@@ -84,7 +90,7 @@ if (args[0] === 'inspect') {
   if (format.includes('.State.Status')) console.log('running ' + (item.healthy ? 'healthy' : 'unhealthy'));
   else if (format.includes('.State.Health')) console.log(item.healthy ? 'healthy' : 'unhealthy');
   else if (format.includes('.Config.Image')) console.log(item.image);
-  else if (format.includes('.Config.Env')) console.log('NUXT_PUBLIC_SITE_URL=https://ethcargoindo.com\\nNUXT_DUCKING_SIGNING_SECRET=' + state.secret + (item.api ? '\\nNUXT_API_BASE_URL=http://api:3001' : ''));
+  else if (format.includes('.Config.Env')) console.log('NUXT_PUBLIC_SITE_URL=https://ethcargoindo.com\\nNUXT_DUCKING_SIGNING_SECRET=' + item.signingSecret + (item.api ? '\\nNUXT_API_BASE_URL=http://api:3001' : ''));
   else if (format.includes('config-hash')) console.log(item.configHash);
   else if (format.includes('eth-cms-production_egress')) { if (item.network) console.log('connected'); }
   else if (format.includes('eth-cms-staging_egress')) { if (state.scenario === 'network_inspect_failure' && item.image.endsWith(state.tag)) process.exit(1); if (item.cross) console.log('connected'); }
@@ -110,13 +116,16 @@ if (args[0] === 'image' && args[1] === 'inspect') {
 }
 if (args[0] === 'compose') {
   if (value('--project-name') !== 'eth-web') throw new Error('Wrong project');
+  const target = process.env.IMAGE_TAG;
+  const signingSecret = process.env.NUXT_DUCKING_SIGNING_SECRET;
+  if (signingSecret !== (target === state.tag ? state.secret : state.oldSecret)) throw new Error('Wrong signing secret for image');
   const command = args[args.indexOf('--file') + 2];
   if (command === 'config') { if (args.includes('--hash')) console.log('web ' + state.configHash); process.exit(0); }
   if (command === 'up' && args.at(-1) === 'web') {
-    const target = process.env.IMAGE_TAG;
     const candidate = target === state.tag;
     state.containers.web = { id: 'web-' + state.mutations.length, project: 'eth-web', service: 'web',
       image: 'eth-web-web:' + target, healthy: true, configHash: state.configHash,
+      signingSecret,
       api: !(candidate && state.scenario === 'invalid_api_url'),
       network: !(candidate && state.scenario === 'wrong_api_network'),
       cross: candidate && state.scenario === 'cross_environment_network' };
@@ -128,24 +137,26 @@ throw new Error('Unexpected Docker boundary: ' + args);
 const result = spawnSync('/bin/bash', [helperPath], { input: sha + '\n', encoding: 'utf8', timeout: 30_000 })
 const output = result.stdout + result.stderr
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
-assert(!output.includes(secret), 'secret leaked to output')
+assert(!output.includes(secret) && !output.includes(oldSecret), 'secret leaked to output')
 assert.deepEqual(final.containers.tunnel, initial.containers.tunnel)
 const success = ['upgrade', 'build_upgrade', 'already_deployed', 'same_missing_api_url', 'same_wrong_network', 'same_config_changed'].includes(scenario)
 if (success) {
   assert.equal(result.status, 0, output)
   assert.deepEqual(final.probes, ['/api/article-homepage', '/artikel'])
   assert.equal(final.containers.web.image, `eth-web-web:${tag}`)
+  assert.equal(final.containers.web.signingSecret, secret)
   assert.equal(final.containers.web.api, true)
   assert.equal(final.containers.web.network, true)
   assert.equal(final.containers.web.cross, false)
   assert.deepEqual(final.mutations, scenario === 'already_deployed' ? [] : scenario === 'build_upgrade' ? ['build', 'up-' + tag] : ['up-' + tag])
 } else {
   assert.notEqual(result.status, 0, output)
-  if (['same_articles_fail', 'missing_article_network', 'moved_revision', 'build_no_space'].includes(scenario)) {
+  if (['same_articles_fail', 'missing_article_network', 'moved_revision', 'build_no_space', 'missing_gateway_secret', 'wrong_gateway_secret_mode'].includes(scenario)) {
     assert.deepEqual(final.mutations, [])
     assert.deepEqual(final.containers.web, initial.containers.web)
   } else {
     assert.equal(final.containers.web.image, `eth-web-web:${oldTag}`)
+    assert.equal(final.containers.web.signingSecret, oldSecret)
     assert.deepEqual(final.mutations, ['up-' + tag, 'up-' + oldTag])
     assert(output.includes('rollback succeeded'), output)
   }

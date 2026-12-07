@@ -137,13 +137,37 @@ diabaikan Git; [`apps/web/.env.example`](../apps/web/.env.example) hanya berisi
 nama variabel. `nuxt.config.ts` menyimpan `duckingSigningSecret` sebagai runtime
 config privat, bukan `public`.
 
-VM: file `/etc/eth-web/ducking-signing-secret` berisi secret yang benar dalam
-satu baris, milik `root:root`, mode `0600`. Helper root-owned di
-`/usr/local/sbin/deploy-eth-web` membacanya lalu meneruskan
-`NUXT_DUCKING_SIGNING_SECRET` melalui Compose web-only. `.env` lokal tidak ikut
-Docker image, GitHub push, atau GitHub Action. Pembaruan helper dan Compose di
-repository tidak otomatis mengganti salinan root-owned di VM. Lihat
-[`deploy/README.md`](../deploy/README.md) untuk prosedur deployment.
+Production saat ini masih memakai secret lama di
+`/etc/eth-web/ducking-signing-secret`. Untuk rilis gateway baru, siapkan
+`/etc/eth-web/ducking-signing-secret-gateway` dengan secret yang sudah lulus
+uji staging, satu baris tanpa nama variabel, milik `root:root`, mode `0600`.
+Helper web dari rilis baru membacanya dan meneruskan
+`NUXT_DUCKING_SIGNING_SECRET` melalui Compose web-only. Launcher root-owned
+masih memvalidasi file lama untuk preflight; jangan hapus atau ganti file lama
+sebelum launcher diperbarui tersendiri. Jika deploy gagal setelah pergantian
+container, helper mengembalikan image lama dengan secret yang dicatat dari
+container lama. `.env` lokal tidak ikut Docker image, GitHub push, atau GitHub
+Action. Lihat [`deploy/README.md`](../deploy/README.md) untuk alur rilis.
+
+Sebelum merge ke `main`, operator dapat menyalin nilai dari secret staging yang
+sudah bekerja ke file kandidat production tanpa menampilkannya atau mengubah
+secret production aktif:
+
+```bash
+sudo bash -c '
+  set -euo pipefail
+  mapfile -t lines < /etc/eth-web/staging/ducking.env
+  [[ ${#lines[@]} -eq 1 && ${lines[0]} == NUXT_DUCKING_SIGNING_SECRET=* ]] || exit 1
+  secret=${lines[0]#NUXT_DUCKING_SIGNING_SECRET=}
+  [[ -n $secret ]] || exit 1
+  printf "%s\n" "$secret" | install -o root -g root -m 0600 /dev/stdin /etc/eth-web/ducking-signing-secret-gateway
+  unset secret lines
+  stat -c "%U:%G %a" /etc/eth-web/ducking-signing-secret-gateway
+'
+```
+
+Output terakhir harus `root:root 600`. File kandidat belum dipakai oleh
+container production saat ini. Secret asli tidak boleh dicetak untuk verifikasi.
 
 Staging memakai file terpisah `/etc/eth-web/staging/ducking.env` dengan tepat
 satu baris `NUXT_DUCKING_SIGNING_SECRET=<secret staging>`, milik `root:root`,
@@ -158,8 +182,8 @@ section Product Sourcing dapat memicu panggilan Ducking yang berbiaya.
 Konfigurasi gateway baru memerlukan secret khusus Ethcargoindo dan header
 `X-Client-App: ethcargoindo` secara bersamaan. Nama variabel runtime web tetap
 `NUXT_DUCKING_SIGNING_SECRET`; secret dipakai persis sebagai string, tanpa
-decode hex. Sebelum merilis kode yang memakai gateway baru, koordinasikan
-pembaruan file secret di VM dengan aktivasi sisi Ducking. Secret lama dengan
+decode hex. Sebelum merilis kode yang memakai gateway baru, siapkan file kandidat
+di VM dan pastikan aktivasi sisi Ducking. Secret lama dengan
 header baru, atau secret baru tanpa header tersebut, akan ditolak. Satu request
 pencarian 1688 ke gateway baru dengan konfigurasi baru sudah menghasilkan HTTP
 200 pada 7 Desember 2026; Top List dan Taobao belum diuji langsung.
