@@ -62,6 +62,22 @@ const boxCount = ref('')
 const estimate = ref<CargoEstimate | null>(null)
 const detailsOpen = ref(true)
 
+function isPositiveTenth(value: string) {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 && Math.round(number * 10) / 10 === number
+}
+
+const cardSubmitDisabled = computed(() => {
+  if (props.variant !== 'card') return false
+  const quantity = Number(boxCount.value)
+  return !props.calculatorEnabled
+    || !props.cargoServices.includes(cargoService.value)
+    || (props.showShippingPriceField && !/^[1-9]\d*$/.test(shippingPrice.value))
+    || !Number.isInteger(quantity) || quantity < 1
+    || !isPositiveTenth(weightPerBoxKg.value)
+    || (cargoService.value !== 'Air Cargo' && ![lengthCm.value, widthCm.value, heightCm.value].every(isPositiveTenth))
+})
+
 const currencyFormatter = new Intl.NumberFormat('id-ID', {
   style: 'currency',
   currency: 'IDR',
@@ -99,7 +115,7 @@ function handleShippingPriceInput(event: Event) {
 }
 
 function handleSubmit() {
-  if (!props.calculatorEnabled)
+  if (!props.calculatorEnabled || cardSubmitDisabled.value)
     return
 
   if (props.variant === 'card')
@@ -140,8 +156,7 @@ watch(cargoService, () => {
   <section
     :id="sectionId"
     :aria-labelledby="titleId"
-    class="bg-bg-100"
-    :class="variant === 'card' ? 'flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-border-200 bg-bg-0' : variant === 'split' ? 'py-10' : 'py-16 sm:py-20'"
+    :class="variant === 'card' ? 'flex min-w-0 flex-col overflow-hidden rounded-[20px] border border-border-200 bg-white focus-within:shadow-md' : variant === 'split' ? 'bg-bg-100 py-10' : 'bg-bg-100 py-16 sm:py-20'"
   >
     <UiContainer :class="variant === 'card' ? '!mx-0 !flex !w-full !max-w-none !flex-1 !flex-col' : ''">
       <div :class="variant === 'card' ? 'bg-primary-500 px-5 py-3 text-left' : 'text-center'">
@@ -182,7 +197,7 @@ watch(cargoService, () => {
         v-if="!showShippingPriceField || !estimate"
         :aria-labelledby="titleId"
         class="mx-auto w-full rounded-[20px] border border-border-200 bg-bg-0 p-5 shadow-md sm:p-7"
-        :class="variant === 'card' ? 'card-form !mx-0 !flex !flex-1 !max-w-none !flex-col !rounded-none !border-0 !p-5 !shadow-none' : variant === 'split' ? 'split-form max-w-[435px]' : 'mt-8 max-w-[600px]'"
+        :class="variant === 'card' ? 'card-form !mx-0 !flex !flex-1 !max-w-none !flex-col !rounded-none !border-0 !p-4 !shadow-none sm:!p-6' : variant === 'split' ? 'split-form max-w-[435px]' : 'mt-8 max-w-[600px]'"
         @submit.prevent="handleSubmit"
       >
         <div v-if="!showShippingPriceField">
@@ -360,14 +375,24 @@ watch(cargoService, () => {
           </label>
         </div>
 
-        <div class="mt-8 flex justify-end" :class="variant === 'card' ? '!mt-auto pt-8' : ''">
+        <div class="mt-8 flex justify-end" :class="variant === 'card' ? '!mt-auto pt-7' : ''">
           <UiAnimatedArrowButton
-            v-if="animatedSubmit"
+            v-if="variant === 'card'"
+            type="submit"
+            variant="plain"
+            :show-arrow="false"
+            :disabled="cardSubmitDisabled"
+            class="inline-flex h-11 min-w-[136px] max-w-full items-center justify-center rounded-lg bg-primary-500 px-5 text-[16px] font-medium text-bg-0 transition-[background-color,color,box-shadow] enabled:hover:bg-primary-100 enabled:hover:text-primary-500 enabled:hover:ring-2 enabled:hover:ring-inset enabled:hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50 lg:min-w-0"
+          >
+            {{ submitLabel }}
+          </UiAnimatedArrowButton>
+
+          <UiAnimatedArrowButton
+            v-else-if="animatedSubmit"
             type="submit"
             variant="plain"
             :show-arrow="false"
             class="inline-flex h-14 w-full items-center justify-center rounded-xl bg-primary-500 px-6 text-[16px] font-semibold text-bg-0 transition-[background-color,color,box-shadow] duration-200 hover:bg-primary-100 hover:text-primary-500 hover:ring-2 hover:ring-inset hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 sm:w-auto lg:text-[15px]"
-            :class="variant === 'card' ? '!h-12 !w-auto !px-5 !text-[14px]' : ''"
           >
             {{ submitLabel }}
           </UiAnimatedArrowButton>
@@ -546,20 +571,16 @@ watch(cargoService, () => {
 </template>
 
 <style scoped>
-.card-form label {
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-
 .card-form input,
 .card-form select {
   height: 2.75rem;
-  font-size: 0.875rem;
 }
 
-.card-form button[type='submit'] {
-  height: 3rem;
-  font-size: 0.875rem;
+@media (width >= 64rem) {
+  .card-form input,
+  .card-form select {
+    height: 3rem;
+  }
 }
 
 .split-form {
