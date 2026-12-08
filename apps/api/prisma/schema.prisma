@@ -246,8 +246,8 @@ model GlossaryEntry {
   id                String   @id @default(uuid()) @db.Uuid
   keyword           String   @db.VarChar(180)
   normalizedKeyword String   @unique
-  articleId         String   @db.Uuid
-  article           Article  @relation(fields: [articleId], references: [id], onDelete: Restrict)
+  articleId         String?  @db.Uuid
+  article           Article? @relation(fields: [articleId], references: [id], onDelete: Restrict)
   createdAt         DateTime @default(now()) @db.Timestamptz(6)
   updatedAt         DateTime @updatedAt @db.Timestamptz(6)
 

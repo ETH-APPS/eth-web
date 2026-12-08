@@ -133,30 +133,51 @@ menyimpan perubahan artikel terjadwal.
 ## Glosarium
 
 Buka **Konten → Glosarium** (`/glossary`) dengan izin `CMS_ACCESS`. Cari keyword
-atau judul artikel, lalu tambah, ubah, atau hapus entri. Form menyimpan keyword
-dan satu `articleId`; banyak keyword boleh menuju artikel yang sama. Pilihan
-artikel terbit berasal dari public `GET /articles` lintas penulis, dengan
-pencarian judul/tag dan pagination. Saat mengubah entri, pilihan lama tetap
-terlihat sekalipun tidak muncul pada halaman hasil saat ini.
+atau judul artikel, lalu tambah, ubah, atau hapus entri. **Artikel tujuan
+(opsional)** boleh dikosongkan, termasuk saat pemilih sedang memuat, kosong,
+atau gagal. Daftar, form, dan konfirmasi hapus menampilkan **Belum ada artikel**
+tanpa tautan palsu. Banyak keyword boleh menuju artikel yang sama. Pemilih
+memakai public `GET /articles` lintas penulis, dengan pencarian judul/tag dan
+pagination. Pilihan lama tetap terlihat meski hasil pencarian berubah atau
+gagal. **Lepas artikel** hanya mengubah isian lokal sampai disimpan; **Batal**
+tidak memutus relasi di server.
 
 CMS memakai `GET/POST /api/cms/glossary` dan `PUT/DELETE /api/cms/glossary/:id`
-melalui BFF bersesi. Konflik keyword dan referensi artikel tampil pada field;
-kegagalan simpan mempertahankan isian. Jika entri sudah dihapus, daftar dimuat
-ulang dan editor tidak membuat entri pengganti. Jika penghapusan artikel ditolak
-karena masih dipakai Glosarium, pindahkan atau hapus semua keyword terkait dahulu.
+melalui BFF bersesi. POST/PUT selalu mengirim `{ keyword, articleId }`, dengan
+UUID artikel terbit atau `null`. PUT tidak boleh menghilangkan `articleId` atau
+memakai string kosong. Respons selalu memuat `article: { id, slug, title } | null`.
+Konflik keyword dan referensi artikel tampil pada field; kegagalan simpan
+mempertahankan isian dan niat melepas. Jika entri sudah dihapus, daftar dimuat
+ulang tanpa membuat entri pengganti. Jika hapus artikel mendapat
+`ARTICLE_USED_BY_GLOSSARY`, lepas artikelnya dari keyword, pindahkan tujuan,
+atau hapus keyword terkait dahulu.
 
 ```sh
 pnpm --filter cms build
+pnpm --filter cms typecheck
 pnpm --filter cms test:glossary
 CHROME_BIN=/path/to/chrome node apps/cms/test/glossary-browser.mjs
 ```
 
-Tes ini memakai upstream simulasi pada loopback, bukan database atau production.
-Browser smoke menulis screenshot daftar dan form 390/1440 ke direktori temp
-`cms-glossary-artifacts` (override: `GLOSSARY_BROWSER_ARTIFACTS`). Untuk integrasi
-nyata, arahkan `NUXT_API_BASE_URL` ke API lokal/test yang sudah menerapkan
-migration `20261207120000_glossary_entries`. Lihat
-[handoff CMS](../../docs/glossary/02-cms-plan.md#hasil-implementasi-dan-handoff-cms).
+Tes di atas memakai upstream simulasi di loopback. Screenshot browser daftar
+dan form 390/1440 disimpan di direktori temp `cms-glossary-artifacts` (override:
+`GLOSSARY_BROWSER_ARTIFACTS`). Untuk smoke HTTP CMS → NestJS/PostgreSQL nyata,
+siapkan database lokal **baru** berakhiran `_test` dan env privat yang menunjuk
+database itu; jangan pakai development, staging, atau production:
+
+```sh
+unset DATABASE_URL JWT_ACCESS_SECRET
+DOTENV_CONFIG_PATH=/path/absolut/test.env pnpm --filter api db:migrate:deploy
+DOTENV_CONFIG_PATH=/path/absolut/test.env pnpm --filter api build
+pnpm --filter cms build
+node --env-file=/path/absolut/test.env apps/cms/test/glossary-integration.mjs
+```
+
+Gunakan migration `20261208120000_glossary_optional_article`. Smoke mematikan
+scheduler, mengganti storage dengan fake, dan menutup proses lokal; hapus DB
+disposable dan env setelah tes. API/CMS lama belum tentu aman setelah ada row
+null. Lihat [handoff nullable](../../docs/glossary/02-cms-plan.md#handoff-cms-nullable-8-desember-2026)
+untuk hasil dan batas verifikasi.
 
 ## Pengaturan margin kurs RMB
 

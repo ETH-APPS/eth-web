@@ -7,7 +7,6 @@ import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { fieldValidationException } from '../http/validation-exception.js';
 import type { GlossaryQueryDto } from './dto/glossary-query.dto.js';
-import type { SaveGlossaryEntryDto } from './dto/save-glossary-entry.dto.js';
 import { glossaryLetter } from './glossary-keyword.js';
 
 const entrySelect = {
@@ -33,7 +32,12 @@ export class GlossaryService {
 
   async listPublished() {
     const entries = await this.prisma.glossaryEntry.findMany({
-      where: { article: { publishedAt: { lte: new Date() } } },
+      where: {
+        OR: [
+          { articleId: null },
+          { article: { publishedAt: { lte: new Date() } } },
+        ],
+      },
       select: entrySelect,
       orderBy: entryOrder,
     });
@@ -74,7 +78,10 @@ export class GlossaryService {
     );
   }
 
-  async save(input: SaveGlossaryEntryDto, id?: string) {
+  async save(
+    input: { keyword: string; articleId: string | null },
+    id?: string,
+  ) {
     const now = new Date();
     try {
       return await this.prisma.$transaction(async (db) => {
@@ -87,16 +94,20 @@ export class GlossaryService {
         ) {
           throw new NotFoundException('Glossary entry not found');
         }
-        const article = await db.article.findUnique({
-          where: { id: input.articleId },
-          select: { publishedAt: true },
-        });
-        if (!article)
-          throw fieldValidationException({ articleId: ['INVALID_REFERENCE'] });
-        if (article.publishedAt > now)
-          throw fieldValidationException({
-            articleId: ['ARTICLE_NOT_PUBLISHED'],
+        if (input.articleId !== null) {
+          const article = await db.article.findUnique({
+            where: { id: input.articleId },
+            select: { publishedAt: true },
           });
+          if (!article)
+            throw fieldValidationException({
+              articleId: ['INVALID_REFERENCE'],
+            });
+          if (article.publishedAt > now)
+            throw fieldValidationException({
+              articleId: ['ARTICLE_NOT_PUBLISHED'],
+            });
+        }
         const data = {
           keyword: input.keyword,
           normalizedKeyword: input.keyword.toLowerCase(),

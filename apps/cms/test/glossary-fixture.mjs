@@ -24,7 +24,7 @@ export async function startGlossaryFixture() {
   }
 
   function add(keyword, article = articles[0], id = randomUUID()) {
-    const entry = { id, keyword, letter: keyword[0].toUpperCase(), article: { id: article.id, title: article.title, slug: article.slug } }
+    const entry = { id, keyword, letter: keyword[0].toUpperCase(), article: article && { id: article.id, title: article.title, slug: article.slug } }
     entries.set(id, entry)
     return entry
   }
@@ -66,8 +66,8 @@ export async function startGlossaryFixture() {
           if (control.list) return fail(control.list, 'UPSTREAM_FAILURE')
           const q = (url.searchParams.get('q') ?? '').toLowerCase()
           const rows = [...entries.values()].map(entry => ({
-            ...entry, article: { ...entry.article, title: articles.find(article => article.id === entry.article.id).title },
-          })).filter(entry => `${entry.keyword} ${entry.article.title}`.toLowerCase().includes(q))
+            ...entry, article: entry.article && { ...entry.article, title: articles.find(article => article.id === entry.article.id).title },
+          })).filter(entry => entry.keyword.toLowerCase().includes(q) || entry.article?.title.toLowerCase().includes(q))
             .sort((a, b) => a.keyword.localeCompare(b.keyword))
           return ok(paginate(url, rows))
         }
@@ -79,8 +79,9 @@ export async function startGlossaryFixture() {
         }
         if (control.save === 'disconnect') return req.socket.destroy()
         if (control.save === 'scheduled') return fail(400, 'VALIDATION_ERROR', { articleId: ['ARTICLE_NOT_PUBLISHED'] })
-        const article = articles.find(article => article.id === body.articleId)
-        if (!article) return fail(400, 'VALIDATION_ERROR', { articleId: ['INVALID_REFERENCE'] })
+        if (method === 'PUT' && !Object.hasOwn(body, 'articleId')) return fail(400, 'VALIDATION_ERROR', { articleId: ['REQUIRED'] })
+        const article = body.articleId == null ? null : articles.find(article => article.id === body.articleId)
+        if (article === undefined) return fail(400, 'VALIDATION_ERROR', { articleId: ['INVALID_REFERENCE'] })
         const keyword = body.keyword.normalize('NFKC').trim().replace(/\s+/gu, ' ')
         if (!keyword || Array.from(keyword).length > 180) return fail(400, 'VALIDATION_ERROR', { keyword: ['INVALID_VALUE'] })
         if ([...entries.values()].some(entry => entry.id !== id && entry.keyword.toLowerCase() === keyword.toLowerCase()))
