@@ -76,6 +76,7 @@ Deployment web membangun image dari source branch tujuan.
 | Alias | Nama container, `staging-web`, `web-staging`; tanpa `web`. |
 | Published application route | `staging.ethcargoindo.com` → `http://web-staging:3000` |
 | Origin aplikasi | `NUXT_PUBLIC_SITE_URL=https://staging.ethcargoindo.com` |
+| Preview glosarium | Compose staging meneruskan `NUXT_PUBLIC_GLOSSARY_ENABLED=true` setelah rilis; production tetap default-off. |
 | API artikel | `NUXT_API_BASE_URL=http://api:3001` melalui `eth-cms-staging_egress`. |
 | Indeks mesin pencari | `X-Robots-Tag: noindex, nofollow` |
 | Sumber artikel | API staging; endpoint homepage artikel dan halaman `/artikel` HTTP 200. |
