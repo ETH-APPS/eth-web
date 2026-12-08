@@ -120,8 +120,13 @@ agar halaman yang sudah dibaca tidak ditampilkan dalam indeks. Search/tag
 tetap boleh dirayapi supaya crawler dapat membaca instruksi `noindex` di
 dalamnya. Catatan blog placeholder berasal dari audit November; detail artikel
 yang kini masuk sitemap bersumber dari API publik. Kebijakan indexing halaman
-lain tetap perlu diperiksa pada domain final. Glossary dinonaktifkan dengan
-404 dan tautan footer-nya dihapus sampai konten final siap.
+lain tetap perlu diperiksa pada domain final. Glosarium tetap default-off: route
+404 dan menu/sitemap tidak mengiklankannya. Saat toggle runtime diaktifkan,
+halaman 200 tanpa `q` memakai canonical origin environment; URL dengan `q`
+menggunakan `noindex, follow` tanpa canonical. Sitemap glosarium terpisah hanya
+memuat root dan huruf berisi entri (termasuk null-only), tanpa `lastmod` buatan;
+sitemap statis tetap independen. Belum ada verifikasi domain staging/production
+atau persetujuan editorial. Lihat [handoff](../glossary/03-web-plan.md#handoff-implementasi-lokal).
 
 **Masukan tim SEO (10 November):** `noindex` diprioritaskan untuk halaman yang
 muncul setelah login dan membutuhkan autentikasi. Web saat ini belum memiliki

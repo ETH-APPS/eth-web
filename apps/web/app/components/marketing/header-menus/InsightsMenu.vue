@@ -2,10 +2,12 @@
 import {
   ArrowUpRight,
   BadgePercent,
-  // Notebook,
   Route,
 } from 'lucide-vue-next'
 import NewsIcon from '../NewsIcon.vue'
+import { glossaryNavigation } from '~/constants/glossaryNavigation'
+
+const glossaryEnabled = useRuntimeConfig().public.glossaryEnabled === true
 </script>
 
 <template>
@@ -74,17 +76,17 @@ import NewsIcon from '../NewsIcon.vue'
       </p>
 
       <div class="space-y-5">
-        <!-- Kamus Istilah Impor dinonaktifkan sementara sampai halaman glossary siap.
         <NuxtLink
-          to="/glossary"
+          v-if="glossaryEnabled"
+          :to="glossaryNavigation.to"
           class="group/item flex items-start gap-4 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-500"
         >
           <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-50 text-primary-500 transition-colors duration-200 motion-reduce:transition-none group-hover/item:bg-primary-500 group-hover/item:text-white group-focus-visible/item:bg-primary-500 group-focus-visible/item:text-white">
-            <Notebook :size="20" aria-hidden="true" />
+            <component :is="glossaryNavigation.icon" :size="20" aria-hidden="true" />
           </span>
           <span>
             <span class="flex items-center gap-2 text-base font-medium text-text-secondary transition-colors group-hover/item:text-primary-500">
-              Kamus Istilah Impor
+              {{ glossaryNavigation.label }}
               <ArrowUpRight
                 :size="18"
                 aria-hidden="true"
@@ -92,11 +94,10 @@ import NewsIcon from '../NewsIcon.vue'
               />
             </span>
             <span class="mt-2 block max-w-80 text-xs leading-6 text-text-tertiary">
-              Pahami istilah-istilah kepabeanan dan logistik seperti CBM, FCL, LCL, HS Code, Bill of Lading (BL), dan Lartas.
+              {{ glossaryNavigation.description }}
             </span>
           </span>
         </NuxtLink>
-        -->
 
         <NuxtLink
           to="/cara-import-barang-dari-china"

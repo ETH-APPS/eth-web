@@ -4,7 +4,7 @@ const siteUrl = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useReque
 const routesWithoutCanonical = new Set(['/artikel', '/artikel/', '/artikel/search', '/artikel/tags'])
 
 const canonicalUrl = computed(() => {
-  if (!siteUrl || routesWithoutCanonical.has(route.path))
+  if (!siteUrl || routesWithoutCanonical.has(route.path) || /^\/glossary(?:\/|$)/.test(route.path))
     return ''
 
   const canonicalPath = route.path === '/' ? '/' : route.path.replace(/\/+$/, '')
