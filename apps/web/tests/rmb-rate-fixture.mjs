@@ -10,9 +10,9 @@ export const pages = [
   { path: '/calculator-transfer-rmb', form: '#rmb-rate-estimator form', amount: '#rmb-transfer-amount', title: 'Kalkulator Transfer RMB', section: '#rmb-rate-estimator' },
 ]
 
-export async function startWeb(backendOrigin) {
+export async function startWeb(backendOrigin, runtime = {}) {
   const web = spawn(process.execPath, [fileURLToPath(new URL('../.output/server/index.mjs', import.meta.url))], {
-    env: { ...process.env, NODE_ENV: 'production', NITRO_HOST: '127.0.0.1', NITRO_PORT: '0', NUXT_API_BASE_URL: backendOrigin, NUXT_DUCKING_SIGNING_SECRET: '', NUXT_PUBLIC_SITE_URL: '' },
+    env: { ...process.env, NODE_ENV: 'production', NITRO_HOST: '127.0.0.1', NITRO_PORT: '0', NUXT_API_BASE_URL: backendOrigin, NUXT_DUCKING_SIGNING_SECRET: '', NUXT_PUBLIC_SITE_URL: '', ...runtime },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   web.stderr.resume()

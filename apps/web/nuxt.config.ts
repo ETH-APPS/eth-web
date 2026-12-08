@@ -44,6 +44,7 @@ export default defineNuxtConfig({
     duckingSigningSecret: '',
     public: {
       siteUrl: '',
+      glossaryEnabled: false,
     },
   },
   app: {

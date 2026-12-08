@@ -4,7 +4,6 @@ import {
   BadgePercent,
   ChevronDown,
   Handbag,
-  // Notebook,
   PackageSearch,
   Plane,
   Route,
@@ -20,6 +19,7 @@ import ShippingContainerIcon from './ShippingContainerIcon.vue'
 import logoUrl from '~/assets/images/brand/logo-white.webp'
 import chinaFlagUrl from '~/assets/images/flag/china.png'
 import { quoteNavigation } from '~/constants/navigation'
+import { glossaryNavigation } from '~/constants/glossaryNavigation'
 import { policyDirectoryPath } from '~/constants/policyDocuments'
 import { multinationalCountries, multinationalCountryPath } from '~/constants/multinationalCountries'
 
@@ -32,6 +32,7 @@ type MobileSection = 'Layanan' | 'Fitur' | 'Informasi' | 'Insights'
 const activeSection = ref<MobileSection | null>(null)
 const trackingCode = ref('')
 const trackingPin = ref('')
+const glossaryEnabled = useRuntimeConfig().public.glossaryEnabled === true
 
 const insightSections = [
   {
@@ -56,12 +57,7 @@ const insightSections = [
     id: 'mobile-guides-title',
     title: 'Panduan',
     items: [
-      // {
-      //   to: '/glossary',
-      //   label: 'Kamus Istilah Impor',
-      //   description: 'Pahami istilah-istilah kepabeanan dan logistik seperti CBM, FCL, LCL, HS Code, Bill of Lading (BL), dan Lartas.',
-      //   icon: Notebook,
-      // },
+      ...(glossaryEnabled ? [glossaryNavigation] : []),
       {
         to: '/cara-import-barang-dari-china',
         label: 'Cara Import Barang dari China',

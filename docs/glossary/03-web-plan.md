@@ -1,10 +1,10 @@
 # Plan web publik glosarium
 
-**Revisi 8 Desember 2026: web masih rencana, dengan artikel tujuan opsional.**
+**8 Desember 2026: web diimplementasikan lokal, default-off; belum siap rilis.**
 Mulai setelah kontrak nullable API dan penyesuaian CMS diserahkan untuk diperiksa
 menurut [overview](00-overview.md). Versi API/CMS yang direview 7 Desember masih
 mewajibkan artikel; hasil tes versi itu belum membuktikan kontrak nullable.
-Revisi dokumen ini tidak mengimplementasikan atau mengaktifkan web.
+Lihat handoff di akhir dokumen untuk status implementasi dan verifikasi.
 Baca [AGENTS.md](../../AGENTS.md), [arsitektur frontend](../frontend-architecture.md),
 [responsive guidelines](../responsive-guidelines.md), [README web](../../apps/web/README.md),
 [frontend artikel](../article-cms/02-frontend-plan.md),
@@ -28,7 +28,7 @@ ipsum ketika API gagal. Cache browser boleh mengikuti stale time artikel
 existing, tetapi SSR request baru membaca API agar perubahan CMS tampil tanpa
 build ulang.
 
-Pada [halaman utama](<../../apps/web/app/pages/(marketing)/glossary/index.vue>):
+Pada [halaman utama dan huruf](<../../apps/web/app/pages/(marketing)/glossary/[[letter]].vue>):
 
 - Pertahankan layout referensi A–Z, tiga kolom desktop, pencarian, dan pola
   “View more”, tetapi hitungan dan isi berasal dari respons nyata. Kelompok
@@ -46,7 +46,7 @@ Pada [halaman utama](<../../apps/web/app/pages/(marketing)/glossary/index.vue>):
   untuk entri itu. Tidak ada halaman definisi/detail sementara atau artikel
   generik yang dibuat FE. Label keyword tetap teks dari CMS, tanpa lorem ipsum.
 
-Pada [halaman per huruf](<../../apps/web/app/pages/(marketing)/glossary/[letter]/index.vue>),
+Pada halaman per huruf,
 gunakan daftar API yang sama dan tampilkan semua keyword untuk huruf tersebut.
 Huruf yang tidak dikenal atau tidak punya entri menghasilkan HTTP 404 saat SSR.
 Entri tanpa artikel tetap dihitung sebagai isi huruf: misalnya satu keyword B
@@ -54,8 +54,7 @@ dengan article null membuat `/glossary/b` valid 200, bukan 404.
 Ubah validasi yang sekarang bergantung pada data statis agar tidak memberi 200
 untuk halaman kosong. Pencarian halaman huruf tetap menyaring data huruf itu.
 
-[Route detail placeholder](<../../apps/web/app/pages/(marketing)/glossary/[letter]/[slug].vue>)
-tidak lagi dipakai untuk tautan baru. Hapus route atau pertahankan 404 yang
+Route detail placeholder tidak lagi dipakai untuk tautan baru. Hapus route atau pertahankan 404 yang
 jelas; jangan menerbitkan definisi generik dari judul keyword. Tinjau semua
 tautan internal yang masih menunjuk route detail sebelum mengaktifkan menu.
 Aktifkan kembali link glosarium pada menu desktop/mobile setelah root dan
@@ -107,13 +106,12 @@ Bagian ini menetapkan kebutuhan implementasi, bukan bukti UI sudah dibuat.
 Uji kombinasi tanpa pencarian, pencarian lintas huruf, pencarian pada satu
 huruf, huruf tanpa entri, pencarian tanpa hasil, `#`, “View more”, serta
 back/forward dan reload. Keyword bertujuan tetap menuju artikel, bukan detail
-glosarium. Keyword null tetap teks biasa. Penyesuaian CMS nullable, implementasi
-web, dan pengujian revisi ini masih tahap berikutnya.
+glosarium. Keyword null tetap teks biasa.
 
 ## SSR, SEO, dan rilis konten
 
-- Hilangkan `glossary-unavailable` dari root dan halaman huruf hanya setelah
-  API tujuan siap dan konten nyata sudah disetujui. Rilis CMS/API lebih dahulu;
+- Aktifkan `NUXT_PUBLIC_GLOSSARY_ENABLED=true` hanya setelah API tujuan siap
+  dan konten nyata sudah disetujui. Rilis CMS/API lebih dahulu;
   isi keyword pada environment yang sesuai; lalu rilis web. Staging dan
   production memakai database terpisah, jadi entri staging tidak otomatis
   tersedia di production.
@@ -185,3 +183,55 @@ yang tidak terkait.
 Agent pemeriksa membandingkan diff dan HTML/browser dengan kontrak API serta
 gambar referensi, lalu menilai kesiapan smoke staging. Tes lokal web tidak
 berarti konten production sudah final atau feature sudah live.
+
+## Handoff implementasi lokal
+
+- **Scope:** route bersama `apps/web/app/pages/(marketing)/glossary/[[letter]].vue`,
+  `GlossaryTerm.vue`, composable/query dan service Axios mengganti katalog mock;
+  route detail lama dihapus dan audit internal tidak menemukan link ke sana.
+  Tipe dan validasi payload dipakai bersama dengan BFF dan sitemap dinamis.
+  Toggle runtime dipakai guard route, menu Insights, BFF dan sitemap; canonical
+  glosarium ditangani oleh halaman yang memberi konten valid. README, contoh
+  environment, test scripts/fixtures dan catatan SEO diperbarui. Tidak ada
+  perubahan API, CMS, DB, migration atau dependency selama tahap web.
+- **Kontrak:** browser `GET /api/glossary`, SSR `GET /glossary` ke API privat;
+  keduanya membaca seluruh array tanpa parameter upstream. Fixture kosong
+  `{ request_id, data: [] }` memberi root 200 dan halaman huruf 404. Contoh
+  `{ id: 'same', keyword: 'CBM', letter: 'C', article: null }` memberi `/glossary/c`
+  200 dengan teks biasa; ketika target `panduan-sea-freight` dipasang, keyword
+  yang sama menaut ke `/artikel/panduan-sea-freight`. Pencarian dengan hasil nol
+  pada huruf valid tetap 200. SSR gagal membaca katalog memberi 502 dengan
+  retry; BFF mempertahankan status HTTP upstream (mis. 404/503), atau 502 saat
+  transport/payload gagal. Fitur off mengembalikan 404 tanpa fetch upstream.
+- **Tes:** `pnpm --filter web typecheck` dan `build` lulus. Setelah build,
+  `test:glossary` (5), `test:glossary:browser` (1), `test:sitemaps` (3),
+  `test:articles` (2), `test:articles:ssr` (1), `test:articles:browser` (1),
+  `test:footer:ssr` (1), dan `test:rmb-rate` (9) lulus dengan `pnpm --filter web`.
+  Tes browser menggunakan `CHROME_BIN` lokal; API fixture loopback mencakup
+  mixed/all-null, null → linked → null, 32 entri, dan pencarian `SEA FREIGHT`
+  yang menemukan entri melewati preview. Fixture menguji retry setelah gagal
+  di SSR maupun saat client navigation, dan tautan tidak mismatch saat hydration.
+  Smoke read-only pada API lokal `127.0.0.1:3001` memberi API/BFF/SSR 200 dengan
+  0 entri; mixed/null-only dan perubahan target diverifikasi dengan fixture,
+  bukan dengan mengisi database lokal.
+- **Viewport:** 320×800, 390×844, 768×900, 1023×900, 1024×900, 1280×900,
+  1440×900, dan 1280×540 lulus pemeriksaan root/huruf, overflow teks panjang,
+  kontrol dan breakpoint navbar. Pemeriksaan awal menemukan target huruf terlalu
+  sempit pada 390; perubahan ke tujuh kolom memenuhi target 44 px. Screenshot
+  `/tmp/web-glossary-review/baseline-{390,1440}.png` berasal dari `git archive`
+  dengan guard dilewati **hanya** di salinan itu. Pembanding fixture disimpan
+  di `/tmp/web-glossary-review/after/glossary-{390,1440}.png` dan
+  `after/glossary-letter-{390,1440}.png` pada direktori yang sama. Tiga kolom
+  desktop tetap ada; tampilan mobile baseline yang terpotong tidak terulang.
+  Tidak ada frame Figma yang dapat diakses; ini bukan perbandingan pixel-identik.
+- **Aktivasi/review:** uji dengan fixture, atau jalankan build lokal dengan
+  `NUXT_PUBLIC_GLOSSARY_ENABLED=true`, `NUXT_API_BASE_URL` privat lokal, dan
+  `NUXT_PUBLIC_SITE_URL` origin web lokal. Default tetap `false`; jangan aktifkan
+  publik sebelum review editorial, validasi katalog+target artikel dan smoke
+  staging (termasuk origin, HTTP, robots/noindex dan sitemap). Tidak ada
+  verifikasi staging/production atau persetujuan editorial pada tahap ini.
+- **Git:** `dev` mulai dari `8bb52fe7e690f17c0a1a0af8073c0d3299325d55`, bukan
+  `49c133c` dari catatan lama. Worktree dan index awal bersih; diff kosong cocok
+  dengan kedua snapshot sebelum edit. `git diff --check` dan
+  `git diff --cached --check` lulus; index tidak diubah selama implementasi.
+  Tidak ada deploy atau aktivasi publik pada tahap ini.

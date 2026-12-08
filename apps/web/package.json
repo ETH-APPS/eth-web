@@ -14,6 +14,8 @@
     "test:articles:browser": "node --test tests/article-navigation-browser.test.mjs",
     "test:footer:ssr": "node --test tests/footer-about-ssr.test.mjs",
     "test:sitemaps": "node --test tests/sitemaps.test.mjs",
+    "test:glossary": "node --test tests/glossary.test.mjs",
+    "test:glossary:browser": "node --test tests/glossary-browser.test.mjs",
     "test:products": "node --experimental-strip-types --test tests/duckingProducts.test.ts",
     "test:calculator": "node --experimental-strip-types --test tests/calculator.test.ts",
     "test:rmb-rate": "node --experimental-strip-types --test tests/rmbTransfer.test.ts tests/rmb-rate-ssr.test.mjs"
