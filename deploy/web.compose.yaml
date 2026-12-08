@@ -7,6 +7,7 @@ services:
     environment:
       NUXT_API_BASE_URL: http://api:3001
       NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:?NUXT_PUBLIC_SITE_URL must be set}
+      NUXT_PUBLIC_GLOSSARY_ENABLED: "true"
       NUXT_DUCKING_SIGNING_SECRET: ${NUXT_DUCKING_SIGNING_SECRET:?NUXT_DUCKING_SIGNING_SECRET must be set}
     networks:
       - default
