@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
 
 export class GlossaryArticleResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -11,6 +11,7 @@ export class GlossaryArticleResponseDto {
   title!: string;
 }
 
+@ApiExtraModels(GlossaryArticleResponseDto)
 export class GlossaryEntryResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -25,8 +26,14 @@ export class GlossaryEntryResponseDto {
   })
   letter!: string;
 
-  @ApiProperty({ type: () => GlossaryArticleResponseDto })
-  article!: GlossaryArticleResponseDto;
+  @ApiProperty({
+    description: 'Article target, or null when the keyword has no target.',
+    oneOf: [
+      { $ref: getSchemaPath(GlossaryArticleResponseDto) },
+      { type: 'object', nullable: true, enum: [null] },
+    ],
+  })
+  article!: GlossaryArticleResponseDto | null;
 }
 
 export class GlossaryPaginationResponseDto {

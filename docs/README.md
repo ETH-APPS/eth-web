@@ -20,7 +20,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | Mengubah CMS | [CMS README](../apps/cms/README.md), [fase CMS](cms/00-phases.md) |
 | Mengembangkan fondasi CRM / CI/CD | [CRM README](../apps/crm/README.md), [deployment CRM](../deploy/crm.md) |
 | Mengintegrasikan artikel web dengan API | [fase artikel](article-cms/00-phases.md), [rencana frontend artikel](article-cms/02-frontend-plan.md) |
-| Membuat glosarium keyword → artikel | [overview glosarium](glossary/00-overview.md), lalu plan [API](glossary/01-api-plan.md), [CMS](glossary/02-cms-plan.md), dan [web](glossary/03-web-plan.md) |
+| Membuat glosarium keyword dengan artikel opsional | [overview glosarium](glossary/00-overview.md), lalu plan [API](glossary/01-api-plan.md), [CMS](glossary/02-cms-plan.md), dan [web](glossary/03-web-plan.md) |
 | Mengimplementasikan kurs estimasi RMB di API, CMS, dan web | [Keputusan kurs RMB](rmb-exchange-rate-plan.md), lalu [plan teknis per project](rmb-rate/00-implementation-plan.md) |
 
 ## Aturan dan aplikasi
@@ -57,17 +57,20 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
 ## Glosarium
 
-API/database glosarium sudah diimplementasikan dan diverifikasi lokal pada
-7 Desember 2026: array publik lengkap, CRUD CMS, dan proteksi hapus artikel.
-CMS/web masih rencana; filter pencarian serta huruf di FE mengikuti klarifikasi
-pengguna. Belum dirilis. Setiap tahap memberi laporan handoff sebelum dilanjutkan.
+**Revisi kebutuhan 8 Desember 2026: keyword boleh disimpan tanpa artikel.**
+API/CMS versi artikel wajib sudah diimplementasikan dan direview lokal.
+Penyesuaian articleId nullable, simpan/lepas artikel di CMS, serta render teks
+tanpa tautan di web masih rencana dan belum diuji. Revisi ini hanya dokumentasi;
+tidak mengubah aplikasi/database atau memverifikasi deployment. Riwayat handoff
+lama dipertahankan terpisah dari kontrak target baru. Setiap tahap memberi
+laporan perubahan dan hasil tes sebelum dilanjutkan.
 
 | File | Fungsi |
 | --- | --- |
 | [glossary/00-overview.md](glossary/00-overview.md) | Keputusan produk, urutan lintas project, dan format laporan handoff agent. |
-| [glossary/01-api-plan.md](glossary/01-api-plan.md) | Model/migration, kontrak API, validasi, penghapusan artikel, serta hasil tes dan handoff lokal. |
-| [glossary/02-cms-plan.md](glossary/02-cms-plan.md) | Form keyword + pemilih artikel, sesi/BFF, daftar, dan verifikasi CMS. |
-| [glossary/03-web-plan.md](glossary/03-web-plan.md) | Data glosarium publik, tautan artikel, SSR/SEO, responsive, dan sitemap. |
+| [glossary/01-api-plan.md](glossary/01-api-plan.md) | Rencana migration nullable, kontrak null/object, validasi, kompatibilitas rilis, serta riwayat tes API versi artikel wajib. |
+| [glossary/02-cms-plan.md](glossary/02-cms-plan.md) | Rencana simpan keyword tanpa artikel, pasang/lepas tujuan, sesi/BFF, serta riwayat verifikasi CMS sebelumnya. |
+| [glossary/03-web-plan.md](glossary/03-web-plan.md) | Render keyword sebagai teks atau link, filter huruf/pencarian, SSR/SEO, responsive, dan sitemap. |
 
 ## Kurs estimasi RMB
 

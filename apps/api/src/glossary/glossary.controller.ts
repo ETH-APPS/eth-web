@@ -31,7 +31,10 @@ import {
   GlossaryEntryResponseDto,
   GlossaryListResponseDto,
 } from './dto/glossary-response.dto.js';
-import { SaveGlossaryEntryDto } from './dto/save-glossary-entry.dto.js';
+import {
+  CreateGlossaryEntryDto,
+  UpdateGlossaryEntryDto,
+} from './dto/save-glossary-entry.dto.js';
 import { GlossaryService } from './glossary.service.js';
 
 @ApiTags('Glossary')
@@ -42,7 +45,7 @@ export class GlossaryController {
   @Get('glossary')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'List all glossary keywords pointing to published articles',
+    summary: 'List all glossary keywords with no target or a published target',
     description:
       'Complete flat array, ordered by normalizedKeyword ASC then id ASC. No pagination, query parameters, or authentication. Empty results are []. Consumers group and filter by letter; # follows Z in the UI.',
   })
@@ -70,7 +73,7 @@ export class GlossaryController {
   @CmsAccess()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Create a keyword linked to an already published article',
+    summary: 'Create a keyword with an optional published article target',
   })
   @ApiDataResponse(201, GlossaryEntryResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -78,8 +81,11 @@ export class GlossaryController {
     type: ApiErrorResponseDto,
     description: 'GLOSSARY_KEYWORD_CONFLICT',
   })
-  create(@Body() input: SaveGlossaryEntryDto) {
-    return this.glossary.save(input);
+  create(@Body() input: CreateGlossaryEntryDto) {
+    return this.glossary.save({
+      keyword: input.keyword,
+      articleId: input.articleId ?? null,
+    });
   }
 
   @Put('cms/glossary/:id')
@@ -88,7 +94,7 @@ export class GlossaryController {
   @ApiOperation({
     summary: 'Replace a glossary keyword and article target',
     description:
-      'Both keyword and articleId are required. Does not change the article or its content timestamp.',
+      'Both keyword and articleId are required. Send null to detach the target. Does not change the article or its content timestamp.',
   })
   @ApiDataResponse(200, GlossaryEntryResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -99,7 +105,7 @@ export class GlossaryController {
   })
   update(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() input: SaveGlossaryEntryDto,
+    @Body() input: UpdateGlossaryEntryDto,
   ) {
     return this.glossary.save(input, id);
   }

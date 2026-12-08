@@ -1,9 +1,17 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import {
+  IsDefined,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
 import { normalizeGlossaryKeyword } from '../glossary-keyword.js';
 
-export class SaveGlossaryEntryDto {
+class GlossaryKeywordDto {
   @ApiProperty({
     example: 'Sea Freight',
     minLength: 1,
@@ -18,11 +26,30 @@ export class SaveGlossaryEntryDto {
   @MinLength(1)
   @MaxLength(180)
   keyword!: string;
+}
 
-  @ApiProperty({
+export class CreateGlossaryEntryDto extends GlossaryKeywordDto {
+  @ApiPropertyOptional({
+    type: String,
     format: 'uuid',
-    description: 'An existing article with publishedAt <= request time.',
+    nullable: true,
+    description:
+      'An already published article. Omit or send null for no target.',
   })
+  @IsOptional()
   @IsUUID()
-  articleId!: string;
+  articleId?: string | null;
+}
+
+export class UpdateGlossaryEntryDto extends GlossaryKeywordDto {
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'An already published article, or null to detach the target.',
+  })
+  @ValidateIf((_entry, value: unknown) => value !== null)
+  @IsDefined()
+  @IsUUID()
+  articleId!: string | null;
 }

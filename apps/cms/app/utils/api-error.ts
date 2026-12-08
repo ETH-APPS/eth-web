@@ -15,6 +15,6 @@ export function cmsAccessError(status: number | undefined) {
 export function articleDeleteMessage(error: unknown) {
   const { status, detail } = cmsApiFailure(error)
   if (status === 409 && detail?.code === 'ARTICLE_USED_BY_GLOSSARY')
-    return 'Artikel masih digunakan di Glosarium. Pindahkan atau hapus keyword yang merujuk artikel ini sebelum menghapus artikel.'
+    return 'Artikel masih digunakan di Glosarium. Lepas artikel dari keyword, pindahkan tujuan, atau hapus keyword terkait sebelum menghapus artikel ini.'
   return 'Artikel gagal dihapus. Coba lagi.'
 }

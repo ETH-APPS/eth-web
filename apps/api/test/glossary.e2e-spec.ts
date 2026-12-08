@@ -23,6 +23,7 @@ describe('Glossary API', () => {
   let scheduledId: string;
   let input: Omit<CreateArticleDto, 'faq'>;
   const userIds: string[] = [];
+  const entryIds: string[] = [];
   const key = randomUUID();
   let categoryId: string;
 
@@ -171,18 +172,41 @@ describe('Glossary API', () => {
     });
   }
 
-  async function createEntry(keyword: string, articleId = liveId) {
-    return request(app.getHttpServer())
+  async function createEntry(
+    keyword: string,
+    articleId: string | null = liveId,
+  ) {
+    return postEntry({ keyword, articleId });
+  }
+
+  async function postEntry(payload: {
+    keyword: string;
+    articleId?: string | null;
+  }) {
+    const result = await request(app.getHttpServer())
       .post('/cms/glossary')
       .set(editorAuth)
-      .send({ keyword, articleId })
+      .send(payload)
       .expect(201);
+    const id: unknown = result.body.data.id;
+    if (typeof id === 'string') entryIds.push(id);
+    return result;
+  }
+
+  async function cleanEntries() {
+    await db.glossaryEntry.deleteMany({
+      where: {
+        OR: [
+          { id: { in: entryIds } },
+          { article: { authorId: { in: userIds } } },
+        ],
+      },
+    });
+    entryIds.length = 0;
   }
 
   beforeEach(async () => {
-    await db.glossaryEntry.deleteMany({
-      where: { article: { authorId: { in: userIds } } },
-    });
+    await cleanEntries();
     await db.article.update({
       where: { id: liveId },
       data: { title: input.title, publishedAt: new Date('2020-01-01') },
@@ -191,9 +215,7 @@ describe('Glossary API', () => {
 
   afterAll(async () => {
     if (db) {
-      await db.glossaryEntry.deleteMany({
-        where: { article: { authorId: { in: userIds } } },
-      });
+      await cleanEntries();
       await db.articleDraft.deleteMany({
         where: { authorId: { in: userIds } },
       });
@@ -257,9 +279,31 @@ describe('Glossary API', () => {
         document.components.schemas.GlossaryArticleResponseDto.properties,
       ).sort(),
     ).toEqual(['id', 'slug', 'title']);
-    expect(document.components.schemas.SaveGlossaryEntryDto.required).toEqual([
-      'keyword',
-      'articleId',
+    const schemas = document.components.schemas;
+    for (const [path, method, dto, required] of [
+      ['/cms/glossary', 'post', 'CreateGlossaryEntryDto', ['keyword']],
+      [
+        '/cms/glossary/{id}',
+        'put',
+        'UpdateGlossaryEntryDto',
+        ['keyword', 'articleId'],
+      ],
+    ] as const) {
+      expect(
+        document.paths[path][method].requestBody.content['application/json']
+          .schema,
+      ).toEqual({ $ref: `#/components/schemas/${dto}` });
+      expect(schemas[dto].required).toEqual(required);
+      expect(schemas[dto].properties.articleId).toMatchObject({
+        type: 'string',
+        format: 'uuid',
+        nullable: true,
+      });
+    }
+    expect(schemas.GlossaryEntryResponseDto.required).toContain('article');
+    expect(schemas.GlossaryEntryResponseDto.properties.article.oneOf).toEqual([
+      { $ref: '#/components/schemas/GlossaryArticleResponseDto' },
+      { type: 'object', nullable: true, enum: [null] },
     ]);
   });
 
@@ -279,6 +323,83 @@ describe('Glossary API', () => {
       pagination: { page: 1, limit: 12, total: 0, totalPages: 0 },
     });
     expect(cms.headers['cache-control']).toBe('no-store');
+  });
+
+  it('creates without an article using either omission or explicit null, and lists all-null rows', async () => {
+    const withoutId = await postEntry({ keyword: ' Sea Freight ' });
+    const withNull = await postEntry({ keyword: 'CBM', articleId: null });
+    expect(withoutId.headers['cache-control']).toBe('no-store');
+    expect(withoutId.body.data).toEqual({
+      id: expect.any(String),
+      keyword: 'Sea Freight',
+      letter: 'S',
+      article: null,
+    });
+    expect(withNull.body.data).toEqual({
+      id: expect.any(String),
+      keyword: 'CBM',
+      letter: 'C',
+      article: null,
+    });
+    expect(
+      await db.glossaryEntry.findMany({ select: { articleId: true } }),
+    ).toEqual([{ articleId: null }, { articleId: null }]);
+    const items = [withNull.body.data, withoutId.body.data];
+    const publicList = await request(app.getHttpServer())
+      .get('/glossary')
+      .expect(200);
+    expect(publicList.body.data).toEqual(items);
+    const cms = await request(app.getHttpServer())
+      .get('/cms/glossary')
+      .set(editorAuth)
+      .expect(200);
+    expect(cms.body.data).toEqual({
+      items,
+      pagination: { page: 1, limit: 12, total: 2, totalPages: 1 },
+    });
+  });
+
+  it('attaches and detaches the same keyword, preserves the article, and unblocks its deletion', async () => {
+    const article = await createArticle({
+      ...input,
+      slug: `glossary-lifecycle-${key}`,
+    });
+    const created = await createEntry('CBM', null);
+    const path = `/cms/glossary/${created.body.data.id}`;
+    const attach = await request(app.getHttpServer())
+      .put(path)
+      .set(editorAuth)
+      .send({ keyword: 'CBM', articleId: article.id })
+      .expect(200);
+    expect(attach.body.data).toEqual({
+      ...created.body.data,
+      article: { id: article.id, slug: article.slug, title: article.title },
+    });
+    const blocked = await request(app.getHttpServer())
+      .delete(`/cms/articles/${article.id}`)
+      .set(ownerAuth)
+      .expect(409);
+    expect(blocked.body.error.code).toBe('ARTICLE_USED_BY_GLOSSARY');
+    const detach = await request(app.getHttpServer())
+      .put(path)
+      .set(editorAuth)
+      .send({ keyword: 'CBM', articleId: null })
+      .expect(200);
+    expect(detach.headers['cache-control']).toBe('no-store');
+    expect(detach.body.data).toEqual(created.body.data);
+    expect(
+      await db.article.findUniqueOrThrow({ where: { id: article.id } }),
+    ).toEqual(article);
+    await request(app.getHttpServer())
+      .delete(`/cms/articles/${article.id}`)
+      .set(ownerAuth)
+      .expect(204);
+    const publicList = await request(app.getHttpServer())
+      .get('/glossary')
+      .expect(200);
+    expect(publicList.body.data).toEqual([created.body.data]);
+    await request(app.getHttpServer()).delete(path).set(editorAuth).expect(204);
+    expect(await db.glossaryEntry.count()).toBe(0);
   });
 
   it('normalizes before length validation and allows shared management without an author profile', async () => {
@@ -355,7 +476,7 @@ describe('Glossary API', () => {
       const conflict = await request(app.getHttpServer())
         .post('/cms/glossary')
         .set(editorAuth)
-        .send({ keyword, articleId: secondId })
+        .send({ keyword, articleId: null })
         .expect(409);
       expect(conflict.body.error.code).toBe('GLOSSARY_KEYWORD_CONFLICT');
       expect(await db.glossaryEntry.count()).toBe(1);
@@ -427,6 +548,16 @@ describe('Glossary API', () => {
         where: { id: entry.body.data.id },
       }),
     ).toEqual(storedBefore);
+    await request(app.getHttpServer())
+      .put(`/cms/glossary/${entry.body.data.id}`)
+      .set(editorAuth)
+      .send({ keyword: 'existing KEYWORD', articleId: null })
+      .expect(409);
+    expect(
+      await db.glossaryEntry.findUniqueOrThrow({
+        where: { id: entry.body.data.id },
+      }),
+    ).toEqual(storedBefore);
   });
 
   it('paginates the CMS list while returning the full sorted public list', async () => {
@@ -439,7 +570,8 @@ describe('Glossary API', () => {
         (_, index) => `Cargo ${String(index).padStart(2, '0')}`,
       ),
     ];
-    for (const keyword of keywords.toReversed()) await createEntry(keyword);
+    for (const [index, keyword] of keywords.toReversed().entries())
+      await createEntry(keyword, index % 2 === 0 ? null : liveId);
     const expected = [...keywords].sort((a, b) =>
       a.toLowerCase().localeCompare(b.toLowerCase()),
     );
@@ -515,6 +647,24 @@ describe('Glossary API', () => {
     }
   });
 
+  it('counts and paginates keyword and title matches together in a mixed list', async () => {
+    const byKeyword = await createEntry('Air cargo', null);
+    const byTitle = await createEntry('CBM', secondId);
+    await createEntry('Ocean Cargo', null);
+    for (const [index, entry] of [byKeyword, byTitle].entries()) {
+      const page = index + 1;
+      const result = await request(app.getHttpServer())
+        .get('/cms/glossary')
+        .query({ q: 'aIR', page, limit: 1 })
+        .set(editorAuth)
+        .expect(200);
+      expect(result.body.data).toEqual({
+        items: [entry.body.data],
+        pagination: { page, limit: 1, total: 2, totalPages: 2 },
+      });
+    }
+  });
+
   it.each([
     { keyword: '', field: 'keyword' },
     { keyword: '\t \n', field: 'keyword' },
@@ -523,6 +673,7 @@ describe('Glossary API', () => {
     { keyword: ['CBM'], field: 'keyword' },
     { keyword: 'x'.repeat(181), field: 'keyword' },
     { keyword: 'CBM', articleId: 'invalid', field: 'articleId' },
+    { articleId: null, field: 'keyword' },
     { keyword: 'CBM', letter: 'C', field: 'letter' },
   ])(
     'rejects invalid payload $field without partial writes',
@@ -547,6 +698,9 @@ describe('Glossary API', () => {
       data: { authorId: ownerId, payload: { title: 'Draft only' } },
     });
     for (const [articleId, code] of [
+      ['', 'REQUIRED'],
+      ['not-a-uuid', 'INVALID_VALUE'],
+      [123, 'INVALID_VALUE'],
       [randomUUID(), 'INVALID_REFERENCE'],
       [draft.id, 'INVALID_REFERENCE'],
       [scheduledId, 'ARTICLE_NOT_PUBLISHED'],
@@ -564,15 +718,17 @@ describe('Glossary API', () => {
         expect(result.body.error.fields.articleId).toEqual([code]);
       }
     }
-    for (const payload of [
-      { keyword: 'Replacement' },
-      { articleId: secondId },
-    ]) {
-      await request(app.getHttpServer())
+    for (const payload of [{ keyword: 'Replacement' }, { articleId: null }]) {
+      const result = await request(app.getHttpServer())
         .put(`/cms/glossary/${entry.body.data.id}`)
         .set(editorAuth)
         .send(payload)
         .expect(400);
+      expect(result.body.error.fields).toEqual(
+        'keyword' in payload
+          ? { articleId: ['REQUIRED'] }
+          : { keyword: ['REQUIRED'] },
+      );
     }
     expect(
       await db.glossaryEntry.findUniqueOrThrow({
@@ -584,6 +740,7 @@ describe('Glossary API', () => {
 
   it('filters nonpublic targets on the server while the CMS retains stored entries', async () => {
     const entry = await createEntry('Sea Freight');
+    const unlinked = await createEntry('CBM', null);
     await db.article.update({
       where: { id: liveId },
       data: { publishedAt: new Date('2099-01-01') },
@@ -591,12 +748,12 @@ describe('Glossary API', () => {
     const hidden = await request(app.getHttpServer())
       .get('/glossary')
       .expect(200);
-    expect(hidden.body.data).toEqual([]);
+    expect(hidden.body.data).toEqual([unlinked.body.data]);
     const cms = await request(app.getHttpServer())
       .get('/cms/glossary')
       .set(editorAuth)
       .expect(200);
-    expect(cms.body.data.items).toEqual([entry.body.data]);
+    expect(cms.body.data.items).toEqual([unlinked.body.data, entry.body.data]);
     await db.article.update({
       where: { id: liveId },
       data: { publishedAt: new Date(Date.now() - 1) },
@@ -604,7 +761,7 @@ describe('Glossary API', () => {
     const visible = await request(app.getHttpServer())
       .get('/glossary')
       .expect(200);
-    expect(visible.body.data).toEqual([entry.body.data]);
+    expect(visible.body.data).toEqual([unlinked.body.data, entry.body.data]);
   });
 
   it('keeps the keyword and URL stable through draft edits and published title changes', async () => {
@@ -731,6 +888,74 @@ describe('Glossary API', () => {
     }
   });
 
+  it.each(['attach', 'detach'] as const)(
+    'handles concurrent article deletion and %s without losing the keyword',
+    async (operation) => {
+      for (let index = 0; index < 3; index++) {
+        const article = await createArticle({
+          ...input,
+          slug: `race-${randomUUID()}`,
+        });
+        const keyword = `Race ${index}`;
+        const initial = operation === 'attach' ? null : article.id;
+        const entry = await createEntry(keyword, initial);
+        const id: unknown = entry.body.data.id;
+        if (typeof id !== 'string')
+          throw new Error('Missing glossary entry ID');
+        const [saved, deleted] = await Promise.all([
+          request(app.getHttpServer())
+            .put(`/cms/glossary/${id}`)
+            .set(editorAuth)
+            .send({
+              keyword,
+              articleId: operation === 'attach' ? article.id : null,
+            }),
+          request(app.getHttpServer())
+            .delete(`/cms/articles/${article.id}`)
+            .set(ownerAuth),
+        ]);
+        const stored = await db.glossaryEntry.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(stored.keyword).toBe(keyword);
+        if (operation === 'attach') {
+          if (saved.status === 200) {
+            expect(stored.articleId).toBe(article.id);
+            expect(deleted.status).toBe(409);
+          } else {
+            expect(saved.status).toBe(400);
+            expect(saved.body.error.fields.articleId).toEqual([
+              'INVALID_REFERENCE',
+            ]);
+            expect(stored.articleId).toBeNull();
+            expect(deleted.status).toBe(204);
+          }
+        } else {
+          expect(saved.status).toBe(200);
+          expect(saved.body.data.article).toBeNull();
+          expect(stored.articleId).toBeNull();
+          expect([204, 409]).toContain(deleted.status);
+        }
+        if (deleted.status === 409) {
+          expect(deleted.body.error.code).toBe('ARTICLE_USED_BY_GLOSSARY');
+          expect(
+            await db.article.findUnique({ where: { id: article.id } }),
+          ).not.toBeNull();
+          if (operation === 'detach') {
+            await request(app.getHttpServer())
+              .delete(`/cms/articles/${article.id}`)
+              .set(ownerAuth)
+              .expect(204);
+          }
+        } else {
+          expect(
+            await db.article.findUnique({ where: { id: article.id } }),
+          ).toBeNull();
+        }
+      }
+    },
+  );
+
   it.each(['get', 'post', 'put', 'delete'] as const)(
     'enforces CMS authentication and permission on %s',
     async (method) => {
@@ -741,7 +966,7 @@ describe('Glossary API', () => {
         const call = request(app.getHttpServer())[method](path);
         if (auth) call.set(auth);
         if (method === 'post' || method === 'put')
-          call.send({ keyword: 'CBM', articleId: liveId });
+          call.send({ keyword: 'CBM', articleId: null });
         await call.expect(auth ? 403 : 401);
       }
     },

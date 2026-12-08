@@ -477,7 +477,7 @@ export class ArticleController {
   @ApiOperation({
     summary: 'Delete an article you authored; uploaded media files are kept',
     description:
-      'An article referenced by glossary entries cannot be deleted (409 ARTICLE_USED_BY_GLOSSARY). Move or remove those entries first.',
+      'An article referenced by glossary entries cannot be deleted (409 ARTICLE_USED_BY_GLOSSARY). Detach or move their target, or delete those entries first.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })

@@ -119,11 +119,78 @@ try {
   await wait(has('Belum ada artikel terbit.', dialog))
   await save()
   await wait(has('Masukkan keyword 1–180 karakter.', dialog))
-  assert.ok(await js(has('Pilih satu artikel terbit.', dialog)))
   await key('Escape', 27)
   await wait(`!${q(dialog)} && document.activeElement === ${button('Tambah keyword')}`)
+  const selection = 'dialog[open] fieldset [aria-live=polite]'
+  const createWithoutArticle = async (keyword, pickerState, query) => {
+    await openEditor()
+    await fill('#glossary-article-search', query)
+    await click('Cari', dialog)
+    await wait(has(pickerState, dialog))
+    await fill('#glossary-keyword', keyword)
+    assert.ok(await js(has('Belum ada artikel', selection)))
+    await save()
+    await wait(`!${q(dialog)} && ${has(keyword, 'main')}`)
+    assert.deepEqual(requests.filter(r => r.method === 'POST').at(-1).body, { keyword, articleId: null })
+    return [...entries.values()].find(entry => entry.keyword === keyword).id
+  }
+  const unlinkedId = await createWithoutArticle('Tanpa tujuan', 'Tidak ada artikel terbit yang cocok.', 'Kosong')
   control.pickerEmpty = false
+  control.pickerDelay = 1200
+  const loadingId = await createWithoutArticle('Picker loading', 'Memuat artikel terbit', 'Loading')
+  control.pickerDelay = 0
   control.picker = 503
+  const failedId = await createWithoutArticle('Picker gagal', 'Pilihan artikel gagal dimuat.', 'Gagal')
+  assert.ok([...entries.values()].every(entry => entry.article === null))
+  await click('Hapus Picker gagal')
+  assert.ok(await js(has('Belum ada artikel yang ditautkan', dialog)))
+  await click('Hapus keyword', dialog)
+  await wait(`!${q(dialog)} && !${has('Picker gagal', 'main')}`)
+  assert.ok(!entries.has(failedId))
+  entries.delete(loadingId)
+  await reload()
+  await wait(has('Tanpa tujuan', 'main'))
+  control.picker = 0
+  await openEditor('Ubah Tanpa tujuan')
+  await wait(has('Panduan Impor 1', dialog))
+  await js(`${q('dialog[open] li:first-child button')}.click()`)
+  await save()
+  await wait(`!${q(dialog)}`)
+  assert.equal(entries.get(unlinkedId).article.id, articles[0].id)
+  await reload()
+  await wait(has('Tanpa tujuan', 'main'))
+  await openEditor('Ubah Tanpa tujuan')
+  control.picker = 503
+  await fill('#glossary-article-search', 'Error saat edit')
+  await click('Cari', dialog)
+  await wait(has('Pilihan artikel gagal dimuat.', dialog))
+  assert.ok(await js(has('panduan-impor-1', selection)))
+  const puts = requests.filter(r => r.method === 'PUT').length
+  await click('Lepas artikel', dialog)
+  await wait(`document.activeElement === ${q('#glossary-article-search')}`)
+  assert.ok(await js(has('Belum ada artikel', selection)))
+  await click('Batal', dialog)
+  await wait(`!${q(dialog)} && document.activeElement === ${button('Ubah Tanpa tujuan')}`)
+  assert.equal(requests.filter(r => r.method === 'PUT').length, puts)
+  assert.equal(entries.get(unlinkedId).article.id, articles[0].id)
+  await openEditor('Ubah Tanpa tujuan')
+  await click('Lepas artikel', dialog)
+  control.save = 'disconnect'
+  await save()
+  await wait(has('Keyword gagal disimpan.', dialog))
+  assert.ok(await js(`${valueIs('#glossary-keyword', 'Tanpa tujuan')} && ${has('Belum ada artikel', selection)}`))
+  assert.equal(entries.get(unlinkedId).article.id, articles[0].id)
+  control.save = 0
+  await save()
+  await wait(`!${q(dialog)}`)
+  assert.deepEqual(requests.filter(r => r.method === 'PUT').at(-1).body, { keyword: 'Tanpa tujuan', articleId: null })
+  await reload()
+  await wait(`${has('Tanpa tujuan', 'main')} && ${has('Belum ada artikel', 'main')}`)
+  assert.equal(entries.get(unlinkedId).article, null)
+  console.log('Null create with empty/loading/error picker, attach, cancel detach, failed detach retry, reload and null delete: OK')
+  entries.delete(unlinkedId)
+  await reload()
+  await wait(has('Belum ada keyword.'))
   await openEditor()
   await wait(has('Pilihan artikel gagal dimuat.', dialog))
   control.picker = 0
@@ -145,7 +212,7 @@ try {
   await click('Berikutnya', dialog)
   await wait(`${q(picker)}?.getAttribute('aria-busy') === 'true' && ${has('Memuat artikel terbit', dialog)}`)
   assert.ok(await js(`${q(dialog)} === window.originalEditor && ${q(dialog)}.offsetHeight === ${dialogHeight}`))
-  assert.ok(await js(`${valueIs('#glossary-keyword', 'CBM')} && ${has('panduan-impor-1', 'dialog[open] fieldset > [aria-live=polite]')}`))
+  assert.ok(await js(`${valueIs('#glossary-keyword', 'CBM')} && ${has('panduan-impor-1', selection)}`))
   assert.ok(await js(`${q(`${picker} button`)}.disabled && !${button('Simpan keyword', dialog)}.disabled`))
   await click('Berikutnya', dialog)
   await wait(has('Panduan Impor 8', dialog))
@@ -166,7 +233,7 @@ try {
   assert.equal(await successCount(), before)
   await wait(`!${q(dialog)} && ${has('CBM', 'main')}`)
   assert.equal(requests.filter(r => r.method === 'POST').length, writes + 1)
-  assert.deepEqual(requests.find(r => r.method === 'POST').body, { keyword: 'CBM', articleId: articles[7].id })
+  assert.deepEqual(requests.filter(r => r.method === 'POST').at(-1).body, { keyword: 'CBM', articleId: articles[7].id })
   control.delay = 0
 
   await openEditor()
@@ -217,7 +284,7 @@ try {
   await wait(has('Entri ini sudah dihapus.', dialog))
   await wait(`${valueIs('#glossary-keyword', 'Local edit')} && ${q('dialog[open] button[type=submit]')}.disabled && !${has('Ocean Freight', 'main')}`)
   await click('Tutup', dialog)
-  await wait(`!${q(dialog)}`)
+  await wait(`!${q(dialog)} && document.activeElement === ${button('Tambah keyword')}`)
   await click('Hapus CBM')
   assert.ok(await js(`${has('CBM', dialog)} && ${has('Panduan Impor 8', dialog)}`))
   control.delete = 503
@@ -231,7 +298,7 @@ try {
   assert.equal(entries.size, 0)
   console.log('Browser CRUD, page-2 cross-author picker, shared target, reload, validation, conflicts, missing edit, retries, keyboard and single submit: OK')
 
-  for (let i = 0; i < 12; i++) fixture.add(`Istilah ${String(i + 1).padStart(2, '0')}`)
+  for (let i = 0; i < 12; i++) fixture.add(`Istilah ${String(i + 1).padStart(2, '0')}`, i % 2 === 0 ? null : articles[0])
   articles[7].title = `Judul ${'panjang'.repeat(24)}`
   articles[7].slug = `artikel-${'panjang'.repeat(23)}`
   const longKeyword = `Z${'keyword'.repeat(25)}`
@@ -294,11 +361,20 @@ try {
   await wait(`!!${button('Hapus artikel Panduan Impor 1')}`)
   await click('Hapus artikel Panduan Impor 1')
   await click('Ya, hapus', dialog)
-  await wait(has('Pindahkan atau hapus keyword', dialog))
+  await wait(has('Lepas artikel dari keyword, pindahkan tujuan, atau hapus keyword', dialog))
   await c('Page.navigate', { url: `${origin}/articles/categories` })
   await wait(has('Impor', 'main'))
   await c('Page.navigate', { url: `${origin}/glossary` })
   await wait(has('Istilah 01', 'main'))
+  await openEditor('Ubah Istilah 02')
+  await click('Lepas artikel', dialog)
+  fixture.state.expiredSession = true
+  await save()
+  await wait(has('Sesi berakhir.', dialog))
+  assert.ok(await js(`${valueIs('#glossary-keyword', 'Istilah 02')} && ${has('Belum ada artikel', selection)} && ${q('dialog[open] button[type=submit]')}.disabled`))
+  fixture.state.expiredSession = false
+  await click('Batal', dialog)
+  await wait(`!${q(dialog)}`)
   await openEditor()
   await wait(has('Panduan Impor 1', dialog))
   await js(`${q('dialog[open] li:first-child button')}.click()`)
