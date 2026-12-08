@@ -9,7 +9,7 @@ const props = defineProps<{
 const emit = defineEmits<{ cancel: [], saved: [entry: GlossaryEntry], missing: [] }>()
 
 const keyword = ref(props.entry?.keyword ?? '')
-const selected = shallowRef<GlossaryArticle | undefined>(props.entry?.article)
+const selected = shallowRef<GlossaryArticle | null>(props.entry?.article ?? null)
 const searchInput = ref('')
 const search = ref('')
 const page = ref(1)
@@ -45,8 +45,15 @@ function selectArticle(article: GlossaryArticle) {
 }
 
 function changePage(offset: number) {
-if (offset < 0 ? !canGoBack.value : !canGoNext.value) returngl
+  if (offset < 0 ? !canGoBack.value : !canGoNext.value) return
   page.value += offset
+}
+
+async function detachArticle() {
+  selected.value = null
+  articleError.value = ''
+  await nextTick()
+  articleSearch.value?.focus()
 }
 
 async function save() {
@@ -56,18 +63,15 @@ async function save() {
   submitError.value = ''
   const length = Array.from(keyword.value.normalize('NFKC').trim().replace(/\s+/gu, ' ')).length
   if (length < 1 || length > 180) keywordError.value = 'Masukkan keyword 1–180 karakter.'
-  const articleId = selected.value?.id
-  if (!articleId) articleError.value = 'Pilih satu artikel terbit.'
-  if (keywordError.value || !articleId) {
+  if (keywordError.value) {
     await nextTick()
-    if (keywordError.value) keywordInput.value?.focus()
-    else articleSearch.value?.focus()
+    keywordInput.value?.focus()
     return
   }
 
   saving.value = true
   try {
-    const saved = await props.save({ id: props.entry?.id, input: { keyword: keyword.value, articleId } })
+    const saved = await props.save({ id: props.entry?.id, input: { keyword: keyword.value, articleId: selected.value?.id ?? null } })
     emit('saved', saved)
   } catch (error) {
     const { status, detail } = cmsApiFailure(error)
@@ -77,8 +81,8 @@ async function save() {
     } else if (status === 400 && (fields?.keyword || fields?.articleId)) {
       if (fields.keyword) keywordError.value = 'Keyword tidak valid. Gunakan 1–180 karakter.'
       if (fields.articleId) articleError.value = fields.articleId.includes('ARTICLE_NOT_PUBLISHED')
-        ? 'Artikel ini belum terbit. Pilih artikel lain.'
-        : 'Artikel tujuan tidak tersedia. Pilih artikel lain.'
+        ? 'Artikel ini belum terbit. Pilih artikel lain atau lepas tujuan.'
+        : 'Artikel tujuan tidak tersedia. Pilih artikel lain atau lepas tujuan.'
     } else if (status === 404 && props.entry) {
       missing.value = true
       submitError.value = 'Entri ini sudah dihapus. Daftar dimuat ulang; perubahan Anda tidak disimpan.'
@@ -111,11 +115,15 @@ async function save() {
     </div>
 
     <fieldset :disabled="saving || missing || accessLost" class="min-w-0 space-y-3">
-      <legend class="mb-1.5 font-semibold text-text-secondary">Artikel tujuan</legend>
-      <div class="rounded-lg border border-border-200 bg-bg-50 px-3 py-2 [overflow-wrap:anywhere]" aria-live="polite">
-        <p class="text-[11px] font-semibold text-text-tertiary">Artikel terpilih</p>
-        <p class="mt-1 text-text-secondary">{{ selected?.title ?? 'Belum ada artikel terpilih.' }}</p>
-        <p v-if="selected" class="text-[11px] text-text-tertiary">{{ selected.slug }}</p>
+      <legend class="mb-1.5 font-semibold text-text-secondary">Artikel tujuan (opsional)</legend>
+      <p class="text-text-tertiary">Keyword boleh disimpan sekarang dan ditautkan ke artikel terbit nanti.</p>
+      <div class="flex flex-wrap items-center gap-2 rounded-lg border border-border-200 bg-bg-50 px-3 py-2">
+        <div class="min-w-0 flex-1 basis-40 [overflow-wrap:anywhere]" aria-live="polite">
+          <p class="text-[11px] font-semibold text-text-tertiary">Artikel terpilih</p>
+          <p class="mt-1 text-text-secondary">{{ selected?.title ?? 'Belum ada artikel' }}</p>
+          <p v-if="selected" class="text-[11px] text-text-tertiary">{{ selected.slug }}</p>
+        </div>
+        <button v-if="selected" type="button" :class="button" @click="detachArticle">Lepas artikel</button>
       </div>
       <p v-if="articleError" id="glossary-article-error" role="alert" class="text-primary-700">{{ articleError }}</p>
       <div>
@@ -136,7 +144,7 @@ async function save() {
         <button type="button" :class="button" @click="refetch()">Coba lagi</button>
       </div>
       <p v-else-if="!data?.items.length" role="status" class="text-text-tertiary">
-        {{ search ? 'Tidak ada artikel terbit yang cocok.' : 'Belum ada artikel terbit. Terbitkan artikel terlebih dahulu.' }}
+        {{ search ? 'Tidak ada artikel terbit yang cocok.' : 'Belum ada artikel terbit.' }}
       </p>
       <div v-else class="relative">
         <p v-if="isPlaceholderData" role="status" class="pointer-events-none absolute inset-0 z-10 grid place-items-center text-center font-medium text-text-secondary">

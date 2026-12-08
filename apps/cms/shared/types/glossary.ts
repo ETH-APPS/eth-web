@@ -10,7 +10,7 @@ export interface GlossaryEntry {
   id: string
   keyword: string
   letter: string
-  article: GlossaryArticle
+  article: GlossaryArticle | null
 }
 
 export interface GlossaryList {
@@ -26,5 +26,5 @@ export interface GlossaryListParams {
 
 export interface SaveGlossaryEntry {
   keyword: string
-  articleId: string
+  articleId: string | null
 }

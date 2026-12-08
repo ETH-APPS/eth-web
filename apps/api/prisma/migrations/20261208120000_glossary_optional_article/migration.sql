@@ -1,0 +1,1 @@
+ALTER TABLE "GlossaryEntry" ALTER COLUMN "articleId" DROP NOT NULL;

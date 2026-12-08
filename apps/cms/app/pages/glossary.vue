@@ -65,12 +65,20 @@ function resetDialog() {
 }
 
 function closeEditor() {
-  if (!editor.value?.saving) editorDialog.value?.close()
+  if (editor.value?.saving) return
+  editorDialog.value?.close()
+  resetDialog()
 }
 
 function saved() {
   toast.success(editorMode.value === 'edit' ? 'Keyword berhasil diperbarui.' : 'Keyword berhasil ditambahkan.')
   editorDialog.value?.close()
+  resetDialog()
+}
+
+function closeDelete() {
+  deleteDialog.value?.close()
+  resetDialog()
 }
 
 async function confirmDelete() {
@@ -82,14 +90,14 @@ async function confirmDelete() {
     toast.success('Keyword berhasil dihapus.')
     // The row (and opener) no longer exists after refetch.
     opener = undefined
-    deleteDialog.value?.close()
+    closeDelete()
   } catch (err) {
     const { status } = cmsApiFailure(err)
     if (status === 404) {
       toast.info('Entri sudah dihapus. Daftar dimuat ulang.')
       void refresh()
       opener = undefined
-      deleteDialog.value?.close()
+      closeDelete()
     } else {
       deleteAccessLost.value = status === 401 || status === 403
       deleteError.value = cmsAccessError(status) || 'Keyword gagal dihapus. Coba lagi.'
@@ -139,8 +147,8 @@ async function confirmDelete() {
           <p class="font-semibold text-text-secondary [overflow-wrap:anywhere]">{{ entry.keyword }}</p>
           <div class="min-w-0 [overflow-wrap:anywhere]">
             <p class="text-[11px] text-text-tertiary">Artikel tujuan</p>
-            <p class="font-medium text-text-secondary">{{ entry.article.title }}</p>
-            <p class="text-[11px] text-text-tertiary">{{ entry.article.slug }}</p>
+            <p class="font-medium text-text-secondary">{{ entry.article?.title ?? 'Belum ada artikel' }}</p>
+            <p v-if="entry.article" class="text-[11px] text-text-tertiary">{{ entry.article.slug }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" :class="button" :aria-label="`Ubah ${entry.keyword}`" @click="openEditor($event, entry)">
@@ -160,20 +168,22 @@ async function confirmDelete() {
       </nav>
     </section>
 
-    <dialog ref="editorDialog" aria-labelledby="glossary-editor-title" :class="dialog" class="max-w-[560px]" @cancel.prevent="closeEditor" @close="resetDialog">
+    <dialog ref="editorDialog" aria-labelledby="glossary-editor-title" :class="dialog" class="max-w-[560px]" @cancel.prevent="closeEditor">
       <h2 id="glossary-editor-title" class="mb-4 text-[17px] font-semibold text-text-secondary">{{ editorMode === 'edit' ? 'Ubah keyword' : 'Tambah keyword' }}</h2>
       <CmsGlossaryForm v-if="editorMode" ref="editor" :entry="target" :save="save" @cancel="closeEditor" @saved="saved" @missing="refresh()" />
     </dialog>
 
-    <dialog ref="deleteDialog" aria-labelledby="glossary-delete-title" aria-describedby="glossary-delete-description" :class="dialog" class="max-w-[440px]" @cancel.prevent="!deleting && deleteDialog?.close()" @close="resetDialog">
+    <dialog ref="deleteDialog" aria-labelledby="glossary-delete-title" aria-describedby="glossary-delete-description" :class="dialog" class="max-w-[440px]" @cancel.prevent="!deleting && closeDelete()">
       <h2 id="glossary-delete-title" class="text-[17px] font-semibold text-text-secondary">Hapus keyword?</h2>
       <p v-if="target" id="glossary-delete-description" class="mt-2 text-[13px] leading-6 text-text-tertiary [overflow-wrap:anywhere]">
-        Hapus <strong>{{ target.keyword }}</strong> yang menuju <strong>{{ target.article.title }}</strong>? Artikel tujuan tidak ikut dihapus.
+        Hapus <strong>{{ target.keyword }}</strong>?
+        <template v-if="target.article"> Keyword ini menuju <strong>{{ target.article.title }}</strong>. Artikel tujuan tidak ikut dihapus.</template>
+        <template v-else> Belum ada artikel yang ditautkan ke keyword ini.</template>
       </p>
       <p v-if="deleteError" role="alert" class="mt-3 text-[13px] text-primary-700">{{ deleteError }}</p>
       <div class="mt-4 flex flex-wrap justify-end gap-2">
         <button v-if="deleteAccessLost" type="button" :class="button" :disabled="isLoggingOut" @click="logout()">Masuk kembali</button>
-        <button type="button" autofocus :class="button" :disabled="deleting" @click="deleteDialog?.close()">Batal</button>
+        <button type="button" autofocus :class="button" :disabled="deleting" @click="closeDelete">Batal</button>
         <button type="button" :class="[button, primary]" :disabled="deleting || deleteAccessLost" @click="confirmDelete">{{ deleting ? 'Menghapus…' : 'Hapus keyword' }}</button>
       </div>
     </dialog>

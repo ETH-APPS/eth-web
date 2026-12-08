@@ -55,22 +55,31 @@ test('explicit glossary routes enforce sessions and same origin before forwardin
 })
 
 test('GET/POST/PUT/DELETE forward envelopes, list parameters, IDs and status using only server credentials', async () => {
-  const body = { keyword: 'CBM', articleId: fixture.articles[0].id }
+  const body = { keyword: 'CBM', articleId: null }
   const empty = await check(await request(`${path}?page=2&limit=3&q=Air%20Waybill`), 200).json()
   assert.deepEqual(empty, { request_id: 'fixture-request', data: { items: [], pagination: { page: 2, limit: 3, total: 0, totalPages: 0 } } })
   const loggedUrl = new URL(fixture.requests.at(-1).path, 'http://localhost')
   assert.deepEqual(Object.fromEntries(loggedUrl.searchParams), { page: '2', limit: '3', q: 'Air Waybill' })
   const { data: entry } = await check(await request(path, { method: 'POST', body }), 201).json()
   assert.deepEqual(fixture.requests.at(-1).body, body)
+  assert.equal(entry.article, null)
+  assert.deepEqual((await check(await request(`${path}?q=cbm`), 200).json()).data.items, [entry])
+  const second = await check(await request(path, { method: 'POST', body: { keyword: 'Air Freight', articleId: fixture.articles[0].id } }), 201).json()
+  assert.deepEqual((await check(await request(`${path}?limit=2`), 200).json()).data.items, [second.data, entry])
   const route = `${path}/${entry.id}`
   const updated = { keyword: 'Sea Freight', articleId: fixture.articles[7].id }
   const { data } = await check(await request(route, { method: 'PUT', body: updated }), 200).json()
   assert.equal(data.article.id, updated.articleId)
   assert.equal(data.keyword, updated.keyword)
   assert.deepEqual(fixture.requests.at(-1).body, updated)
+  assert.deepEqual(await error(await request(route, { method: 'PUT', body: { keyword: updated.keyword } }), 400, 'VALIDATION_ERROR'), { articleId: ['REQUIRED'] })
+  const detached = { keyword: updated.keyword, articleId: null }
+  assert.deepEqual((await check(await request(route, { method: 'PUT', body: detached }), 200).json()).data, { ...data, article: null })
+  assert.deepEqual(fixture.requests.at(-1).body, detached)
   const response = check(await request(route, { method: 'DELETE' }), 204)
   assert.equal(await response.text(), '')
   assert.equal(fixture.requests.at(-1).path, `/cms/glossary/${entry.id}`)
+  check(await request(`${path}/${second.data.id}`, { method: 'DELETE' }), 204)
   for (const request of fixture.requests) assert.ok(fixture.state.secrets.has(request.authorization.slice(7)))
 })
 
