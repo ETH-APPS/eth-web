@@ -97,6 +97,18 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
   const mobileInsights = 'button[aria-controls="mobile-insights-menu"]'
   const menuGuide = 'a[href="/cara-import-barang-dari-china"]'
   const menuLink = 'a[href="/glossary"]'
+  const footerLink = `#footer ${menuLink}`
+  const footerToggle = '[aria-controls="footer-mobile-insight"]'
+  const mobileFooterLink = `#footer-mobile-insight ${menuLink}`
+  const openFooterInsight = async () => {
+    // The footer hydrates on interaction; warm it up as a real pointer would.
+    await js(`${q(footerToggle)}.dispatchEvent(new Event('pointerenter', { bubbles: true }))`)
+    await wait(`(() => {
+      const button = ${q(footerToggle)};
+      if (button?.getAttribute('aria-expanded') === 'false') button.click();
+      return button?.getAttribute('aria-expanded') === 'true';
+    })()`)
+  }
   const term = id => `[data-glossary-entry="${id}"]`
   const toggle = '[aria-controls="glossary-extra-c"]'
   await c('Page.enable')
@@ -106,6 +118,7 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
 
   await viewport(1440, 900)
   await open(disabled.origin, '/artikel', `!!${q(desktop)}`)
+  assert.equal(await js(`!!${q(footerLink)}`), false)
   await click(desktop)
   await wait(`!!${q(`#navigation-panel-Insights ${menuGuide}`)}`)
   assert.equal(await js(`!!${q(`#navigation-panel-Insights ${menuLink}`)}`), false)
@@ -122,8 +135,14 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
   await wait(`!!${q(mobileInsights)}`)
   await click(mobileInsights)
   await wait(`!!${q(`#mobile-insights-menu ${menuLink}`)}`)
+  await open(web.origin, '/about-us', `!!${q(footerToggle)}`)
+  await openFooterInsight()
+  await wait(`${q(footerToggle)}.getAttribute('aria-expanded') === 'true' && ${q(mobileFooterLink)}?.textContent.trim() === 'Kamus Istilah Impor'`)
+  await click(mobileFooterLink)
+  await wait(`location.pathname === '/glossary' && ${has('32 istilah')}`)
   await viewport(1440, 900)
   await open(web.origin, '/artikel', `!!${q(desktop)}`)
+  await wait(`[...document.querySelectorAll(${JSON.stringify(footerLink)})].some(link => link.checkVisibility() && link.textContent.trim() === 'Kamus Istilah Impor')`)
   await click(desktop)
   await wait(`!!${q(`#navigation-panel-Insights ${menuLink}`)}`)
   api.state.mode = 503
@@ -189,6 +208,8 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
       return { scroll: document.documentElement.scrollWidth, vw, outside };
     })()`)
     assert.ok(overflow.scroll <= overflow.vw && !overflow.outside.length, `${width} root: ${JSON.stringify(overflow)}`)
+    if (width < 1024) await openFooterInsight()
+    assert.ok(await js(`[...document.querySelectorAll(${JSON.stringify(footerLink)})].some(link => { const r = link.getBoundingClientRect(); return link.checkVisibility() && r.width > 0 && r.left >= 0 && r.right <= document.documentElement.clientWidth })`), `${width}: footer link overflow`)
     if (width < 1024)
       assert.ok(await js(`[...document.querySelectorAll('${nav} a,[data-glossary] button')].every(e => e.offsetHeight >= 44 && e.offsetWidth >= 44)`), `${width}: touch controls`)
     await click(`${nav} a[href="/glossary/c"]`)

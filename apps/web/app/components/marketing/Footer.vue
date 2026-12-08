@@ -14,11 +14,13 @@ import iconInstagram from '~/assets/images/marketing/instagram.png?no-inline'
 import iconTiktok from '~/assets/images/marketing/tiktok.png?no-inline'
 import iconYoutube from '~/assets/images/marketing/youtube.png?no-inline'
 import linkedinIcon from '~/assets/images/marketing/linkedin.png'
+import { glossaryNavigation } from '~/constants/glossaryNavigation'
 import { policyDirectoryPath } from '~/constants/policyDocuments'
 
 const currentYear = new Date().getFullYear()
 const route = useRoute()
 const isHomePage = computed(() => route.path === '/')
+const glossaryEnabled = useRuntimeConfig().public.glossaryEnabled === true
 
 interface SocialItem {
   label: string
@@ -111,6 +113,7 @@ const navigationGroups = [
     links: [
       { label: 'Promosi', to: '/promo' },
       { label: 'Blog', to: '/artikel' },
+      ...(glossaryEnabled ? [{ ...glossaryNavigation, narrow: true }] : []),
       { label: 'Cara Import Barang dari China', to: '/cara-import-barang-dari-china', narrow: true },
     ],
   },
@@ -294,8 +297,8 @@ const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
       </div>
 
       <!-- DESKTOP -->
-      <div class="hidden gap-10 lg:flex lg:justify-between xl:gap-16">
-        <div class="shrink-0">
+      <div class="hidden grid-cols-[auto_minmax(0,1fr)] items-start gap-x-10 gap-y-6 lg:grid xl:gap-x-16">
+        <div>
           <NuxtLink
             to="/"
             aria-label="ETH Cargo home"
@@ -358,66 +361,16 @@ const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
               <span class="text-text-tertiary">(Senin–Jumat)</span>
             </p>
           </div>
-
-          <div class="mt-6">
-            <p :class="headingClass">
-              E-Commerce
-            </p>
-            <ul
-              class="mt-3 flex flex-nowrap items-center gap-x-4"
-              aria-label="Marketplace"
-            >
-              <li
-                v-for="logo in marketplaceLogos"
-                :key="logo.name"
-              >
-                <img
-                  :src="logo.src"
-                  :alt="logo.name"
-                  :width="logo.width"
-                  :height="logo.height"
-                  loading="lazy"
-                  class="w-auto object-contain"
-                  :class="logo.class"
-                >
-              </li>
-            </ul>
-          </div>
-
-          <div class="mt-6">
-            <p :class="headingClass">
-              Pembayaran
-            </p>
-            <ul
-              class="mt-3 flex flex-nowrap items-center gap-x-7"
-              aria-label="Bank pembayaran"
-            >
-              <li
-                v-for="logo in bankLogos"
-                :key="logo.name"
-              >
-                <img
-                  :src="logo.src"
-                  :alt="logo.name"
-                  :width="logo.width"
-                  :height="logo.height"
-                  loading="lazy"
-                  class="w-auto object-contain"
-                  :class="logo.class"
-                >
-              </li>
-            </ul>
-          </div>
         </div>
 
         <nav
           aria-label="Navigasi footer"
-          class="ml-auto flex w-full min-w-0 max-w-[640px] items-start justify-between gap-x-2 pt-3 xl:gap-x-6"
+          class="flex min-w-0 items-start justify-between gap-x-2 pt-3 xl:gap-x-6"
         >
           <div
             v-for="group in navigationGroups"
             :key="group.id"
-            class="shrink-0"
+            class="min-w-0"
           >
             <p :class="navHeadingClass">
               {{ group.label }}
@@ -437,6 +390,56 @@ const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
             </ul>
           </div>
         </nav>
+
+        <div>
+          <p :class="headingClass">
+            E-Commerce
+          </p>
+          <ul
+            class="mt-3 flex flex-nowrap items-center gap-x-4"
+            aria-label="Marketplace"
+          >
+            <li
+              v-for="logo in marketplaceLogos"
+              :key="logo.name"
+            >
+              <img
+                :src="logo.src"
+                :alt="logo.name"
+                :width="logo.width"
+                :height="logo.height"
+                loading="lazy"
+                class="w-auto object-contain"
+                :class="logo.class"
+              >
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <p :class="headingClass">
+            Pembayaran
+          </p>
+          <ul
+            class="mt-3 flex flex-wrap items-center gap-x-7 gap-y-3"
+            aria-label="Bank pembayaran"
+          >
+            <li
+              v-for="logo in bankLogos"
+              :key="logo.name"
+            >
+              <img
+                :src="logo.src"
+                :alt="logo.name"
+                :width="logo.width"
+                :height="logo.height"
+                loading="lazy"
+                class="w-auto object-contain"
+                :class="logo.class"
+              >
+            </li>
+          </ul>
+        </div>
       </div>
 
       <details
