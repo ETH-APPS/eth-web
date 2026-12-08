@@ -24,12 +24,15 @@ async function connect(target) {
   let seq = 0
   const pending = new Map()
   const requests = []
+  const openedWindows = []
   const hydrationWarnings = []
   ws.onmessage = ({ data }) => {
     const message = JSON.parse(data)
     if (message.id) {
       pending.get(message.id)?.(message)
       pending.delete(message.id)
+    } else if (message.method === 'Page.windowOpen') {
+      openedWindows.push(message.params)
     } else if (message.method === 'Network.requestWillBeSent') {
       requests.push(message.params.request.url)
     } else if (message.method === 'Runtime.consoleAPICalled') {
@@ -59,16 +62,20 @@ async function connect(target) {
   await c('Network.enable')
   await c('Runtime.enable')
   await c('Emulation.setFocusEmulationEnabled', { enabled: true })
-  return { c, js, wait, requests, hydrationWarnings }
+  return { c, js, wait, requests, openedWindows, hydrationWarnings }
 }
 
 const q = selector => `document.querySelector(${JSON.stringify(selector)})`
 const bodyHas = text => `document.body.innerText.includes(${JSON.stringify(text)})`
+const rateShown = (page, rate) => bodyHas(`Rp ${page.idr ? rate.replace(/[.,]/g, separator => separator === '.' ? ',' : '.') : rate}`)
 const fill = (tab, selector, value, event = 'input') => tab.js(`(()=>{const el=${q(selector)};el.value=${JSON.stringify(value)};el.dispatchEvent(new Event(${JSON.stringify(event)},{bubbles:true}))})()`)
 const submit = (tab, page) => tab.js(`${q(`${page.form} button[type=submit]`)}.click()`)
 const reset = (tab, page) => tab.js(`${q(`${page.form} button[type=button]`)}.click()`)
 const output = page => q(`${page.form} output[data-snapshot-version]`)
-const total = (tab, page, text, version) => tab.wait(`${output(page)}?.textContent.trim() === ${JSON.stringify(text)} && ${output(page)}.dataset.snapshotVersion === ${JSON.stringify(version)}`)
+const preview = page => q(`${page.form} output`)
+const total = (tab, page, text, version) => page.idr
+  ? tab.wait(`${preview(page)}?.textContent.trim() === ${JSON.stringify(text.replaceAll('.', ','))}`)
+  : tab.wait(`${output(page)}?.textContent.trim() === ${JSON.stringify(text)} && ${output(page)}.dataset.snapshotVersion === ${JSON.stringify(version)}`)
 const assertNoProvider = tab => assert.ok(tab.requests.every(url => !/^https?:/.test(url) || !/(^|\.)api\.co\.id$/i.test(new URL(url).hostname)))
 
 async function navigate(tab, origin, path, expression) {
@@ -79,19 +86,19 @@ async function navigate(tab, origin, path, expression) {
 
 async function calculate(tab, page, amount = '1000.00') {
   await fill(tab, page.amount, amount)
-  await submit(tab, page)
+  if (!page.idr) await submit(tab, page)
 }
 
 async function testFake(tab) {
   const { state } = fixture
   for (const page of pages) {
     const reads = state.reads.length
-    await navigate(tab, web.origin, page.path, bodyHas('Rp 2.931,15'))
+    await navigate(tab, web.origin, page.path, rateShown(page, '2.931,15'))
     assert.equal(state.reads.length, reads + 1, `${page.path}: SSR only, no hydration refetch`)
     await calculate(tab, page)
     await total(tab, page, 'Rp 3.077.708', 'fixture:1')
-    assert.equal(await tab.js(`!document.querySelector('time[datetime=${JSON.stringify(state.sourceFetchedAt)}]')`), true)
-    assert.equal(state.reads.length, reads + 2)
+    assert.equal(await tab.js(`!!document.querySelector('time[datetime=${JSON.stringify(state.sourceFetchedAt)}]')`), Boolean(page.idr))
+    assert.equal(state.reads.length, reads + (page.idr ? 1 : 2))
   }
   const page = pages[2]
   const breakdown = q('#rmb-calculation-breakdown [data-snapshot-version]')
@@ -150,29 +157,214 @@ async function testFake(tab) {
     assert.equal(await tab.js(`${bodyHas('Hubungi CS untuk konfirmasi kurs')} && !${bodyHas('Rp 2.700')} && !${output(page)}`), true)
   }
   state.mode = 'ok'
-  await navigate(tab, web.origin, '/', bodyHas('Rp 2.941,15'))
+  await navigate(tab, web.origin, '/', rateShown(pages[0], '2.941,15'))
+  const cargo = '#home-cargo-estimator'
+  const cargoButton = q(`${cargo} button[type=submit]`)
+  const cargoInput = name => `${cargo} [name=${name}]`
+  await tab.wait(`${cargoButton}.disabled`)
+  for (const [name, value] of [['shipping-price', '12000'], ['length', '100'], ['width', '100'], ['height', '100'], ['box-count', '3']]) {
+    await fill(tab, cargoInput(name), value)
+    assert.equal(await tab.js(`${cargoButton}.disabled`), true, `missing weight after filling ${name}`)
+  }
+  await fill(tab, cargoInput('weight'), '0')
+  await tab.wait(`${cargoButton}.disabled`)
+  await fill(tab, cargoInput('weight'), '2')
+  await tab.wait(`!${cargoButton}.disabled`)
+  await fill(tab, cargoInput('length'), '')
+  await tab.wait(`${cargoButton}.disabled`)
   await fill(tab, '#home-cargo-estimator-cargo-service', 'Air Cargo', 'change')
-  await tab.wait(`!!${q('#home-cargo-estimator [name=weight]')}`)
+  await tab.wait(`!${q(cargoInput('length'))} && !${cargoButton}.disabled`)
+  await fill(tab, cargoInput('box-count'), '')
+  await tab.wait(`${cargoButton}.disabled`)
   await fill(tab, '#home-cargo-estimator-shipping-price', '12000')
   await fill(tab, '#home-cargo-estimator [name=weight]', '2')
   await fill(tab, '#home-cargo-estimator [name=box-count]', '3')
-  await tab.js(`${q('#home-cargo-estimator button[type=submit]')}.click()`)
+  await tab.wait(`!${cargoButton}.disabled`)
+  await tab.js(`${cargoButton}.click()`)
   await tab.wait(bodyHas('72.000'))
   assertNoProvider(tab)
   assert.deepEqual(tab.hydrationWarnings, [])
   console.log('Fake API: all pages, hydration, no focus refresh, margin 90→100, double submit, reset/input/account/navigation races, exact expiry, stale-cache failures, cargo (Rp72.000), no browser provider')
 }
 
+async function testTransferInputs(tab, page) {
+  const { idr } = page
+  const select = `${page.form} select`
+  const button = q(`${page.form} button[type=submit]`)
+  const summaryLabels = `Array.from(${q(page.form)}.querySelectorAll('dl dt'), term => term.firstElementChild?.textContent ?? term.textContent)`
+  const referenceOnly = `!${preview(page)} && JSON.stringify(${summaryLabels}) === '["Kurs Referensi"]'`
+  const empty = `${q(idr)}.matches(':placeholder-shown') && ${q(page.amount)}.matches(':placeholder-shown') && ${button}.disabled && ${referenceOnly}`
+  await navigate(tab, web.origin, page.path, rateShown(page, '2.941,15'))
+  assert.equal(await tab.js(empty), true)
+  assert.equal(await tab.js(`[${q(idr)}, ${q(page.amount)}].every(input => {
+    const placeholder = getComputedStyle(input, '::placeholder');
+    return input.parentElement.getAnimations({ subtree: true }).length === 0
+      && placeholder.animationName === 'none' && placeholder.color !== 'rgba(0, 0, 0, 0)';
+  })`), true, `${page.path}: native placeholders are visible without animation`)
+  assert.equal(await tab.js(`${q(select)}.value`), 'Alipay')
+  assert.deepEqual(await tab.js(`Array.from(${q(select)}.options, option => option.value)`), ['Alipay', 'Bank of China', 'WeChat Pay', '1688', 'Taobao', 'Alibaba'])
+  assert.equal(await tab.js(`(() => {
+    const form = ${q(page.form)};
+    const linked = [...form.querySelectorAll('[id]'), form];
+    return linked.every(el => document.querySelectorAll('#' + CSS.escape(el.id)).length === 1)
+      && document.getElementById(form.getAttribute('aria-labelledby')).tagName === ${JSON.stringify(page.heading)}
+      && [...form.querySelectorAll('label')].every(label => form.contains(label.control))
+      && [...form.querySelectorAll('[aria-describedby]')].every(input => form.contains(document.getElementById(input.getAttribute('aria-describedby'))));
+  })()`), true)
+  const reads = fixture.state.reads.length
+  await fill(tab, page.amount, '110')
+  await tab.wait(`${q(idr)}.value === '323,527'`)
+  await fill(tab, idr, '1000000')
+  await tab.wait(`${q(idr)}.value === '1,000,000' && ${q(page.amount)}.value === '340.00'`)
+  assert.equal(await tab.js(`getComputedStyle(${q(idr)}).textAlign === 'right' && getComputedStyle(${q(page.amount)}).textAlign === 'right'`), true)
+  await total(tab, page, 'Rp 1.147.049')
+  assert.deepEqual(await tab.js(summaryLabels), ['Nominal RMB', 'Kurs Referensi', 'Biaya Admin'])
+  assert.equal(await tab.js(`${preview(page)}.htmlFor.value`), `${idr.slice(1)} ${page.amount.slice(1)}`)
+  await fill(tab, idr, '')
+  await tab.wait(empty)
+  await fill(tab, idr, '1000000')
+  await total(tab, page, 'Rp 1.147.049')
+  await fill(tab, idr, '1000000.1')
+  await fill(tab, page.amount, '340.001')
+  assert.equal(await tab.js(`${q(idr)}.value`), '1,000,000')
+  assert.equal(await tab.js(`${q(page.amount)}.value`), '340.00')
+  assert.equal(fixture.state.reads.length, reads, 'typing only uses the current rate snapshot')
+  const opened = tab.openedWindows.length
+  await fill(tab, select, 'Taobao', 'change')
+  await reset(tab, page)
+  await tab.wait(empty)
+  assert.equal(await tab.js(`${q(select)}.value`), 'Alipay')
+  for (const [selector, currency] of [[idr, 'IDR'], [page.amount, 'RMB']]) {
+    assert.equal(await tab.js(`${q(selector)}.placeholder`), `Masukkan nominal ${currency}....`)
+    assert.equal(await tab.js(`${q(selector)}.value`), '')
+    await tab.js(`${q(selector)}.focus()`)
+    await tab.c('Input.insertText', { text: '110' })
+    await tab.wait(`${q(selector)}.value === '110' && !${button}.disabled`)
+    await reset(tab, page)
+    await tab.wait(`${q(idr)}.value === '' && ${q(page.amount)}.value === '' && ${button}.disabled`)
+  }
+  await tab.js(`${q(page.form)}.requestSubmit()`)
+  await fill(tab, page.amount, '0.00')
+  await tab.wait(`${button}.disabled && ${referenceOnly}`)
+  await tab.js(`${q(page.form)}.requestSubmit()`)
+  assert.equal(tab.openedWindows.length, opened)
+
+  await fill(tab, idr, '1000000')
+  await fill(tab, select, 'WeChat Pay', 'change')
+  await tab.wait(`!${button}.disabled`)
+  await submit(tab, page)
+  for (let attempt = 0; attempt < 100 && tab.openedWindows.length === opened; attempt++) await delay(30)
+  assert.equal(tab.openedWindows.length, opened + 1)
+  const { url, windowName, userGesture } = tab.openedWindows.at(-1)
+  const draft = new URL(url)
+  assert.equal(`${draft.origin}${draft.pathname}`, 'https://wa.me/6281323459722')
+  assert.equal(draft.searchParams.get('text'), [
+    'Halo tim ETH Cargo, saya ingin konfirmasi estimasi transfer RMB:',
+    'Akun tujuan: WeChat Pay',
+    'Nominal diterima: ¥ 340.00',
+    'Kurs estimasi per ¥ 1: Rp 2,941.15',
+    'Biaya admin: Rp 147,058',
+    'Total estimasi pembayaran: Rp 1,147,049',
+    'Mohon konfirmasi kurs final dan langkah transfernya. Terima kasih.',
+    'ETH-WB',
+  ].join('\n'))
+  assert.equal(windowName, '_blank')
+  assert.equal(userGesture, true)
+  assert.equal(await tab.js('location.pathname'), page.path, 'calculator stays open in its original tab')
+  assert.equal(await tab.js(`${q(idr)}.value`), '1,000,000')
+  await total(tab, page, 'Rp 1.147.049')
+  assert.equal(fixture.state.reads.length, reads, 'opening the draft must not request a new rate')
+  assert.equal(await tab.js(`!${output(page)} && !${bodyHas('Hasil estimasi;')} && !${bodyHas('Menghitung…')}`), true)
+
+  try {
+    for (const [mode, message] of [['unavailable', 'belum tersedia'], ['expired', 'belum diperbarui'], ['disconnect', 'gagal dimuat']]) {
+      fixture.state.mode = mode
+      await navigate(tab, web.origin, page.path, bodyHas(`Kurs estimasi ${message}`))
+      assert.equal(await tab.js(`${button}.disabled && ${referenceOnly}`), true)
+      await tab.js(`${q(page.form)}.requestSubmit()`)
+      assert.equal(tab.openedWindows.length, opened + 1, 'missing rates must not produce a draft')
+    }
+  } finally {
+    fixture.state.mode = 'ok'
+  }
+  console.log(`${page.path}: IDs, accounts, default/reset, two-way preview, validation, rate errors, and prefilled WhatsApp draft OK`)
+}
+
 async function matrix(tab) {
   await mkdir(artifacts, { recursive: true })
   const { state } = fixture
   for (const [i, page] of pages.entries()) {
-    await navigate(tab, web.origin, page.path, bodyHas('Rp 2.941,15'))
+    await navigate(tab, web.origin, page.path, rateShown(page, '2.941,15'))
     for (const [width, height] of [[320, 800], [390, 844], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 540]]) {
       await tab.c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
       const normal = 'Rp 3.088.208'
+      if (page.idr) {
+        const select = `${page.form} select`
+        await fill(tab, select, 'Bank of China', 'change')
+        await fill(tab, page.idr, '1000000')
+        await tab.wait(`${q(page.amount)}.value === '340.00'`)
+        await total(tab, page, 'Rp 1.147.049')
+        await reset(tab, page)
+        await tab.wait(`${q(select)}.value === 'Alipay' && ${q(page.idr)}.value === '' && ${q(page.amount)}.value === '' && ${q(`${page.form} button[type=submit]`)}.disabled`)
+        await tab.c('Runtime.evaluate', { expression: 'document.fonts.ready', awaitPromise: true })
+        const headingStyle = await tab.js(`(() => {
+          const heading = card => document.getElementById(card.getAttribute('aria-labelledby'));
+          const typography = style => [style.fontSize, style.fontWeight, style.lineHeight, style.color];
+          const spacing = style => [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft, style.backgroundColor];
+          const transfer = getComputedStyle(heading(${q(page.form)}));
+          const cargoHeading = ${q('#home-cargo-estimator')} ? heading(${q('#home-cargo-estimator')}) : null;
+          return {
+            transfer: [...typography(transfer), ...spacing(transfer)],
+            cargo: cargoHeading ? [...typography(getComputedStyle(cargoHeading)), ...spacing(getComputedStyle(cargoHeading.parentElement))] : null,
+          };
+        })()`)
+        if (page.path === '/') {
+          assert.deepEqual(headingStyle.transfer, headingStyle.cargo, `${width}: Home card headers match`)
+          assert.deepEqual(await tab.js(`[${q(page.form)}, ${q('#home-cargo-estimator')}, ${q('#home-cargo-estimator form')}].map(element => getComputedStyle(element).backgroundColor)`),
+            Array(3).fill('rgb(255, 255, 255)'), `${width}: Home cards have white backgrounds`)
+        } else {
+          const horizontalPadding = width >= 640 ? '24px' : '16px'
+          assert.equal(headingStyle.transfer[0], width >= 1024 ? '20px' : '17px')
+          assert.deepEqual(headingStyle.transfer.slice(4, 8), ['16px', horizontalPadding, '16px', horizontalPadding])
+        }
+        if (page.path === '/' && width >= 1024) {
+          assert.equal(await tab.js(`(() => {
+            const transfer = ${q(page.form)}.getBoundingClientRect();
+            const cargo = ${q('#home-cargo-estimator')}.getBoundingClientRect();
+            return Math.abs(transfer.top - cargo.top) < 1 && Math.abs(transfer.bottom - cargo.bottom) < 1;
+          })()`), true, `${width}: empty Home cards align after Reset`)
+        }
+        assert.equal(await tab.js(`(() => {
+          const canvas = document.createElement('canvas').getContext('2d');
+          return [${q(page.idr)}, ${q(page.amount)}].every(input => {
+            const measure = () => {
+              const text = getComputedStyle(input);
+              const placeholder = getComputedStyle(input, '::placeholder');
+              const { x, y, width, height } = input.getBoundingClientRect();
+              return [text.fontSize, text.lineHeight, placeholder.fontSize, placeholder.lineHeight, x, y, width, height];
+            };
+            input.blur();
+            const before = measure();
+            input.focus({ preventScroll: true });
+            const after = measure();
+            const style = getComputedStyle(input, '::placeholder');
+            canvas.font = style.fontStyle + ' ' + style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+            const fits = input.matches(':placeholder-shown') && getComputedStyle(input).textAlign === 'right'
+              && style.fontSize === '18px' && style.fontStyle === 'italic'
+              && canvas.measureText(input.placeholder).width <= input.clientWidth;
+            const borderless = (() => {
+              const text = getComputedStyle(input);
+              return text.outlineStyle === 'none' && text.boxShadow === 'none'
+                && ['Top', 'Right', 'Bottom', 'Left'].every(side => text['border' + side + 'Width'] === '0px');
+            })();
+            input.blur();
+            return fits && borderless && before.every((value, index) => Object.is(value, after[index]));
+          });
+        })()`), true, `${page.path} ${width}: both placeholders fit and stay in place on focus`)
+      }
       await calculate(tab, page, '1000.00')
       await total(tab, page, normal, 'fixture:2')
+      if (page.idr) assert.equal(await tab.js(`${q(page.idr)}.value`), '2,941,150')
       const metrics = () => tab.js(`(()=>{
         const root=${q(page.form)}, scope=${q(page.section)};
         const hasOverflow=el=>el.scrollWidth>el.clientWidth+1;
@@ -184,10 +376,47 @@ async function matrix(tab) {
       assert.deepEqual(normalMetrics.overflow, [], `${page.path} ${width} normal overflow`)
       assert.equal(normalMetrics.hamburger, width < 1024)
       assert.ok(normalMetrics.controls.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify({ width, path: page.path, normalMetrics }))
-      await tab.js(`${q(page.amount)}.focus()`)
+      if (page.idr) {
+        const idr = q(page.idr)
+        const rmb = q(page.amount)
+        const cardShadow = `getComputedStyle(${q(page.form)}).boxShadow`
+        const idleShadow = await tab.js(`document.activeElement.blur(); ${cardShadow}`)
+        assert.equal(idleShadow === 'none', page.path === '/', `${page.path} ${width}: idle card shadow`)
+        await tab.js(`${idr}.focus()`)
+        await tab.wait(`document.activeElement === ${idr} && getComputedStyle(${idr}).fontSize === '20px'`)
+        const focusedShadow = await tab.js(cardShadow)
+        assert.notEqual(focusedShadow, 'none', `${page.path} ${width}: focused card has a shadow`)
+        if (page.path !== '/') assert.equal(focusedShadow, idleShadow)
+        assert.equal(await tab.js(`getComputedStyle(${idr}.parentElement).boxShadow`), 'none')
+        await tab.c('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await tab.c('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+        await tab.wait(`document.activeElement === ${rmb} && getComputedStyle(${rmb}).fontSize === '20px' && getComputedStyle(${rmb}).outlineStyle === 'none'`)
+        assert.equal(await tab.js(`getComputedStyle(${rmb}.parentElement).boxShadow`), 'none')
+      } else {
+        await tab.js(`${q(page.amount)}.focus()`)
+      }
       await tab.c('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
       await tab.c('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
       assert.equal(await tab.js(`document.activeElement === ${q(`${page.form} select`)} && getComputedStyle(document.activeElement).boxShadow !== 'none'`), true, `${page.path} ${width} tab focus`)
+      if (page.path === '/') {
+        const cargo = q('#home-cargo-estimator')
+        const card = q(page.form)
+        const focusedShadow = await tab.js(`getComputedStyle(${card}).boxShadow`)
+        assert.equal(await tab.js(`getComputedStyle(${card}).boxShadow === 'none'`), false, `${width}: shadow stays while tabbing within the card`)
+        assert.equal(await tab.js(`(() => {
+          const control = ${cargo}.querySelector('select');
+          control.focus({ preventScroll: true });
+          return document.activeElement === control && getComputedStyle(${card}).boxShadow === 'none'
+            && getComputedStyle(${cargo}).boxShadow === ${JSON.stringify(focusedShadow)};
+        })()`), true, `${width}: the shadow follows focus from RMB to cargo`)
+        assert.equal(await tab.js(`(() => {
+          document.activeElement.blur();
+          const buttonStyles = [${card}, ${cargo}].map(element => getComputedStyle(element.querySelector('button[type=submit]')));
+          return getComputedStyle(${cargo}).boxShadow === 'none'
+            && ['height', 'borderRadius', 'fontSize', 'fontWeight', 'backgroundColor'].every(key => buttonStyles[0][key] === buttonStyles[1][key])
+            && buttonStyles[1].opacity === '0.5';
+        })()`), true, `${width}: cargo has no idle shadow and matches the RMB button style`)
+      }
       if (width === 390 || width === 1440) {
         await tab.js(`${q(page.form)}.scrollIntoView({block:'center',behavior:'instant'}); document.activeElement.blur()`)
         await delay(140)
@@ -198,12 +427,18 @@ async function matrix(tab) {
       await total(tab, page, 'Rp 2.941.150.000.000.000.000.147.028', 'fixture:2')
       assert.deepEqual((await metrics()).overflow, [], `${page.path} ${width} long number overflow`)
       state.mode = 'disconnect'
-      await submit(tab, page)
-      await tab.wait(bodyHas('Kurs estimasi gagal dimuat'))
+      const error = bodyHas('Kurs estimasi gagal dimuat')
+      if (page.idr) {
+        await navigate(tab, web.origin, page.path, error)
+      } else {
+        await submit(tab, page)
+        await tab.wait(error)
+      }
       const errorMetrics = await metrics()
       assert.equal(errorMetrics.doc, false)
       assert.deepEqual(errorMetrics.overflow, [], `${page.path} ${width} error overflow`)
       state.mode = 'ok'
+      if (page.idr) await navigate(tab, web.origin, page.path, rateShown(page, '2.941,15'))
       console.log(`${page.path} ${width}×${height}: overflow=0, wrapping/focus/touch/nav OK`)
     }
   }
@@ -240,7 +475,7 @@ async function testIntegration(tab, cmsTab) {
   await submit(tab, page)
   await total(tab, page, 'Rp 3.088.208', after.snapshotVersion)
   for (const other of pages.slice(0, 2)) {
-    await navigate(tab, web.origin, other.path, bodyHas('Rp 2.941,15'))
+    await navigate(tab, web.origin, other.path, rateShown(other, '2.941,15'))
     await calculate(tab, other)
     await total(tab, other, 'Rp 3.088.208', after.snapshotVersion)
   }
@@ -251,7 +486,7 @@ async function testIntegration(tab, cmsTab) {
 try {
   if (!integration) fixture = await startRateFixture()
   web = await startWeb(integration ?? fixture.backendOrigin)
-  chrome = spawn(chromePath, ['--headless', '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  chrome = spawn(chromePath, ['--headless', '--no-first-run', '--disable-background-networking', '--host-resolver-rules=MAP wa.me ~NOTFOUND', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
   const origin = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Chrome did not start')), 10_000)
     chrome.once('error', error => { clearTimeout(timer); reject(error) })
@@ -269,6 +504,7 @@ try {
     await testIntegration(tab, await connect(other))
   } else {
     await testFake(tab)
+    for (const page of pages.filter(page => page.idr)) await testTransferInputs(tab, page)
     await matrix(tab)
     console.log(`Screenshots: ${artifacts}`)
   }

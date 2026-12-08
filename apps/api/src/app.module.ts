@@ -13,6 +13,7 @@ import { validationException } from './http/validation-exception.js';
 import { HealthController } from './health/health.controller.js';
 import { HealthService } from './health/health.service.js';
 import { RmbRateModule } from './rmb-rate/rmb-rate.module.js';
+import { GlossaryModule } from './glossary/glossary.module.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { RmbRateModule } from './rmb-rate/rmb-rate.module.js';
     CargoRequestModule,
     ArticleModule,
     RmbRateModule,
+    GlossaryModule,
     DatabaseModule,
     LoggerModule.forRoot({
       pinoHttp: { logger: apiLogging.logger },

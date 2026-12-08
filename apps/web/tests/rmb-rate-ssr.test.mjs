@@ -38,16 +38,28 @@ test('BFF preserves both 503 envelopes, 500 status, and maps disconnect to 502',
   } finally { fixture.state.mode = 'ok' }
 })
 
-test('each page SSRs rate without displaying source metadata, using one uncached read', async () => {
-  for (const { path, title } of pages) {
+test('each page SSRs rate using one uncached read; shared cards show the source timestamp', async () => {
+  for (const { path, title, form, idr, amount } of pages) {
     const reads = fixture.state.reads.length
     const response = await fetch(`${web.origin}${path}`, { headers: { accept: 'text/html' } })
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     const html = (await response.text()).split('</body>')[0]
     assert.ok(html.includes(title))
-    assert.match(html, /Rp 2\.931,15(?!,00)/)
-    assert.ok(!html.includes(`<time datetime="${fixture.state.sourceFetchedAt}"`))
+    assert.match(html, idr ? /Rp 2,931\.15/ : /Rp 2\.931,15(?!,00)/)
+    assert.equal(html.includes(`<time datetime="${fixture.state.sourceFetchedAt}"`), Boolean(idr))
+    if (idr) {
+      const card = html.match(new RegExp(`<form\\b[^>]*\\bid="${form.slice(1)}"[^>]*>[\\s\\S]*?</form>`))?.[0]
+      assert.ok(card)
+      assert.match(card, /Kurs Referensi/)
+      assert.match(card, /Kurs acuan BCA per ¥ 1/)
+      assert.doesNotMatch(card, /Nominal RMB|Biaya Admin|Total Pembayaran|<output\b/)
+      for (const [selector, currency] of [[idr, 'IDR'], [amount, 'RMB']]) {
+        const input = html.match(new RegExp(`<input\\b[^>]*\\bid="${selector.slice(1)}"[^>]*>`))?.[0]
+        assert.ok(input?.includes('value=""'))
+        assert.ok(input?.includes(`placeholder="Masukkan nominal ${currency}...."`))
+      }
+    }
     assert.doesNotMatch(html, /Sumber:|Sumber perhitungan:|Sumber simulasi:/)
     if (path === '/calculator-transfer-rmb') assert.match(html, /data-snapshot-version="fixture:1"[^>]*>Rp 3\.077\.708</)
     assert.ok(!html.includes(fixture.backendOrigin))
@@ -68,7 +80,7 @@ test('initial unavailable, expired, gateway failure, or malformed rate never bre
         assert.ok(html.includes(title))
         assert.ok(html.includes(`Kurs estimasi ${message}`))
         assert.match(html, /Hubungi CS untuk konfirmasi kurs/)
-        assert.doesNotMatch(html, /Rp 2\.700|Rp 2\.931,15|Rp 3\.077\.708/)
+        assert.doesNotMatch(html, /Rp 2\.700|Rp 2\.931,15|Rp 2,931\.15|Rp 3\.077\.708/)
       }
     }
   } finally { fixture.state.mode = 'ok'; fixture.state.estimatedRate = '2931.15' }

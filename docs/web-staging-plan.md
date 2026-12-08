@@ -79,7 +79,27 @@ Deployment web membangun image dari source branch tujuan.
 | API artikel | `NUXT_API_BASE_URL=http://api:3001` melalui `eth-cms-staging_egress`. |
 | Indeks mesin pencari | `X-Robots-Tag: noindex, nofollow` |
 | Sumber artikel | API staging; endpoint homepage artikel dan halaman `/artikel` HTTP 200. |
-| Secret Ducking | Tidak dipasang; endpoint produk mengembalikan 503 sebelum upstream. |
+| Secret Ducking | Sebelum rilis yang mengaktifkan produk, pasang `/etc/eth-web/staging/ducking.env` sebagai `root:root 0600`. Compose staging meneruskan `NUXT_DUCKING_SIGNING_SECRET` dari file tersebut ke container. |
+
+### Aktivasi produk Ducking di staging
+
+Sebelum merge PR yang mengaktifkan `env_file` staging, operator memasang secret
+baru yang sudah diverifikasi dengan Ducking. Jalankan di VM; prompt tidak
+menampilkan nilai yang diketik dan nilai tidak masuk shell history:
+
+```bash
+read -r -s -p 'Ducking signing secret: ' ducking_secret; printf '\n'
+printf 'NUXT_DUCKING_SIGNING_SECRET=%s\n' "$ducking_secret" \
+  | sudo install -o root -g root -m 0600 /dev/stdin /etc/eth-web/staging/ducking.env
+unset ducking_secret
+sudo stat -c '%U:%G %a' /etc/eth-web/staging/ducking.env
+```
+
+Output `stat` harus `root:root 600`. Jangan menjalankan `cat`, `docker compose
+config` tanpa `--quiet`, atau `docker inspect` untuk menampilkan environment
+container. Setelah merge dan deploy berhasil, uji satu request produk staging
+serta tampilan Home. Domain staging masih publik; request produk yang melewati
+cache dapat dikenakan biaya Ducking.
 
 Nama service `staging-web` mencegah Docker membuat alias implisit `web` yang
 juga dipakai production. Container legacy service `web` sudah dihapus setelah
@@ -93,6 +113,7 @@ resource production tidak diubah dalam pemulihan ini.
 | `deploy/release-launcher.sh` | `/usr/local/sbin/deploy-eth-web-staging` | `root:root 0755` |
 | `deploy/deploy-web-staging.sh` | `/var/lib/eth-release/web-staging/<sha>/helper.sh` | `root:root 0755` |
 | `deploy/web-staging.compose.yaml` | `/etc/eth-web/staging/web.compose.yaml` | `root:root 0644` |
+| Secret Ducking staging | `/etc/eth-web/staging/ducking.env` | `root:root 0600`; tidak masuk Git |
 | `deploy/github-runner-web-staging.sudoers` | `/etc/sudoers.d/github-runner-deploy-eth-web-staging` | `root:root 0440` |
 
 Launcher menerima exact SHA melalui stdin, memeriksa head `staging`, mengambil

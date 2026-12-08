@@ -57,14 +57,15 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
 ## Glosarium
 
-Rencana saja: keyword yang dikelola CMS akan menunjuk langsung ke artikel
-terbit. API, CMS, dan web belum diubah oleh dokumen ini. Setiap agent pelaksana
-wajib memberi laporan handoff untuk diperiksa sebelum tahap berikutnya.
+API/database glosarium sudah diimplementasikan dan diverifikasi lokal pada
+7 Desember 2026: array publik lengkap, CRUD CMS, dan proteksi hapus artikel.
+CMS/web masih rencana; filter pencarian serta huruf di FE mengikuti klarifikasi
+pengguna. Belum dirilis. Setiap tahap memberi laporan handoff sebelum dilanjutkan.
 
 | File | Fungsi |
 | --- | --- |
 | [glossary/00-overview.md](glossary/00-overview.md) | Keputusan produk, urutan lintas project, dan format laporan handoff agent. |
-| [glossary/01-api-plan.md](glossary/01-api-plan.md) | Model/migration, kontrak API, validasi, penghapusan artikel, dan tes HTTP. |
+| [glossary/01-api-plan.md](glossary/01-api-plan.md) | Model/migration, kontrak API, validasi, penghapusan artikel, serta hasil tes dan handoff lokal. |
 | [glossary/02-cms-plan.md](glossary/02-cms-plan.md) | Form keyword + pemilih artikel, sesi/BFF, daftar, dan verifikasi CMS. |
 | [glossary/03-web-plan.md](glossary/03-web-plan.md) | Data glosarium publik, tautan artikel, SSR/SEO, responsive, dan sitemap. |
 

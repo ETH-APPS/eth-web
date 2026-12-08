@@ -18,7 +18,7 @@ function close(server) {
   return new Promise(resolve => server.close(resolve))
 }
 
-export async function startRmbRateFixture() {
+export async function startRmbRateFixture({ handleCmsRequest, handlePublicRequest } = {}) {
   const sourceTime = '2026-12-04T02:00:00.000Z'
   const user = {
     id: 'rmb-staff', email: fixtureEmail, firstName: 'Staf', lastName: 'Fixture',
@@ -62,10 +62,12 @@ export async function startRmbRateFixture() {
       if (state.sourceStatus !== 'AVAILABLE') return fail(503, `RMB_RATE_${state.sourceStatus}`)
       return send(200, { data: { ...quote, estimatedRate: effectiveRate(), adminFeeRmb: '50.00', snapshotVersion: `fixture:${state.version}` } })
     }
+    if (handlePublicRequest?.({ req, send, user })) return
     if (state.expiredSession || !state.secrets.has(req.headers.authorization?.replace(/^Bearer /, '')))
       return fail(401, 'UNAUTHORIZED')
     if (methodPath === 'GET /auth/me') return send(200, { data: { ...user, permissions: state.allowCms ? user.permissions : [] } })
     if (!state.allowCms) return fail(403, 'FORBIDDEN')
+    if (handleCmsRequest?.({ req, body, send, fail, user })) return
     if (methodPath === 'GET /cms/rmb-rate') {
       if (state.getDelay) await delay(state.getDelay)
       return state.getFailure ? fail(state.getFailure, 'UPSTREAM_FAILURE') : send(200, { data: settings() })

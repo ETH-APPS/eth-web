@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { ArticleBodyImageDraft } from '~/types/article'
 import type { ArticleDraft as ArticleDraftRecord, CreatedArticle, PublishedArticle, SaveArticleDraftPayload } from '#shared/types/article'
-import { createArticleDraft, getCmsArticle, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
+import { createArticleDraft, createArticleRevisionDraft, getCmsArticle, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
 import type { ApiErrorDetail, ApiErrorResponse } from '#shared/types/api'
+import { articleDeleteMessage } from '~/utils/api-error'
 import { Send } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { formatArticleSchedule, resolveScheduleChange, toWibScheduleInput } from '~/utils/article-schedule'
@@ -21,7 +22,16 @@ const emit = defineEmits<{ saved: [article: CreatedArticle] }>()
 
 const initial = props.initial
 const draftPayload = props.draft?.payload
-const isRevision = props.mode === 'draft' && !!props.draft?.articleId
+const revisionSource = props.mode === 'draft' && !props.draft ? initial : undefined
+const isRevision = !!(revisionSource || props.draft?.articleId)
+function articleSnapshotSignature(article: PublishedArticle) {
+  return JSON.stringify([
+    article.updatedAt, article.publishedAt, article.title, article.slug,
+    article.metaDescription, article.seoTitle, article.seoDescription, article.seoKeywords,
+    article.cover.id, article.coverImageAlt, article.bodyHtml, article.faq,
+    article.keyPoints, article.category.id, article.tags.map(tag => tag.id).sort(), article.banner.id,
+  ])
+}
 const faq = useArticleFaq(initial, props.draft)
 const { state: faqState, content: faqContent, errors: faqErrors, panel: faqPanel, loading: faqLoading } = faq
 const queryClient = useQueryClient()
@@ -38,8 +48,8 @@ const coverPreview = ref(initial?.cover.url ?? draftPayload?.cover?.url ?? '')
 const coverMediaId = ref(initial?.cover.id ?? draftPayload?.coverMediaId ?? '')
 const coverAlt = ref(initial?.coverImageAlt ?? draftPayload?.coverImageAlt ?? '')
 const bodyHtml = ref(initial?.bodyHtml ?? draftPayload?.bodyHtml ?? '')
-const bodyImages = ref<ArticleBodyImageDraft[]>(draftPayload?.bodyHtml && typeof DOMParser !== 'undefined'
-  ? [...new DOMParser().parseFromString(draftPayload.bodyHtml, 'text/html').body.querySelectorAll('img[data-media-id]')].map((image, index) => ({
+const bodyImages = ref<ArticleBodyImageDraft[]>((draftPayload?.bodyHtml || revisionSource?.bodyHtml) && typeof DOMParser !== 'undefined'
+  ? [...new DOMParser().parseFromString(bodyHtml.value, 'text/html').body.querySelectorAll('img[data-media-id]')].map((image, index) => ({
       id: `draft-image-${index}`,
       mediaId: image.getAttribute('data-media-id') ?? undefined,
       previewUrl: image.getAttribute('src') ?? '',
@@ -67,7 +77,7 @@ let nextPointId = initialPoints.length + 1
 const coverInput = ref<HTMLInputElement | null>(null)
 const previewDialog = ref<HTMLDialogElement | null>(null)
 const notice = ref('')
-const canSchedule = props.mode === 'create' || (props.mode === 'draft' && !props.draft?.articleId)
+const canSchedule = props.mode === 'create' || (props.mode === 'draft' && !isRevision)
 const currentSchedule = ref(props.initialScheduled ? initial?.publishedAt : undefined)
 const publicationTime = ref(initial?.publishedAt)
 const scheduleNotice = ref('')
@@ -104,7 +114,6 @@ const {
   publishDraft,
   remove,
   isDeleting,
-  deleteError,
   isPublishing: isPublishingArticle,
   publishResult,
   publishErrorMessage,
@@ -121,13 +130,14 @@ const saveState = ref<'idle' | 'saving' | 'saved' | 'failed' | 'conflict'>('idle
 const liveRevisionConflict = computed(() => draftPublishErrorCode.value === 'ARTICLE_REVISION_CONFLICT')
 const isPreparingDraftPublish = ref(false)
 const isPublishing = computed(() => confirmingPublication.value || isPreparingDraftPublish.value || isPublishingArticle.value)
+const revisionWriteInProgress = computed(() => isRevision && (saveState.value === 'saving' || isPublishing.value))
 const faqBusy = computed(() => isPublishing.value || saveState.value === 'saving' || !!publishResult.value)
-const faqSignature = computed(() => JSON.stringify([faqState.value, faqContent.subtitle, faqContent.description, faqContent.items]))
+const faqSignature = computed(() => JSON.stringify([faqState.value, faqContent.subtitle, faqContent.description,
+  faqContent.items.map(({ question, answerHtml }) => [question, answerHtml])]))
 const savedFaqSignature = ref(faqSignature.value)
 // Fetching the live FAQ for a legacy revision is initialization, not an edit.
 watch(faqSignature, () => {
   if (faqLoading.value && faqState.value !== 'unknown') savedFaqSignature.value = faqSignature.value
-  if (saveState.value === 'saved') saveState.value = 'idle'
 }, { flush: 'sync' })
 function toggleFaq(enabled: boolean) {
   faqErrors.value = {}
@@ -175,20 +185,18 @@ const previewTitle = computed(() => title.value.trim() || 'Judul artikel')
 const seoKeywords = computed(() => seoKeywordsInput.value.split(',').map(keyword => keyword.trim()).filter(Boolean))
 const selectedCategory = computed(() => categories.value.find(item => item.id === categoryId.value))
 const selectedTags = computed(() => availableTags.value.filter(item => selectedTagIds.value.includes(item.id)))
-const isDirty = computed(() => Boolean(
-  faqSignature.value !== savedFaqSignature.value
-  || title.value
-  || metaDescription.value
-  || seoTitle.value
-  || seoDescription.value
-  || seoKeywordsInput.value
-  || coverFile.value
-  || bodyText.value
-  || bodyImages.value.length
-  || categoryId.value
-  || selectedTagIds.value.length
-  || keyPoints.value.some(point => point.value),
-))
+const formSignature = computed(() => JSON.stringify([
+  title.value, slug.value, metaDescription.value, seoTitle.value, seoDescription.value, seoKeywordsInput.value,
+  coverMediaId.value, coverPreview.value, coverAlt.value, bodyHtml.value,
+  bodyImages.value.map(({ mediaId, previewUrl, alt }) => [mediaId, previewUrl, alt]),
+  categoryId.value, [...selectedTagIds.value].sort(), bannerId.value,
+  keyPoints.value.map(point => point.value).filter(Boolean), publicationMode.value, scheduleInput.value,
+]))
+const savedFormSignature = ref(formSignature.value)
+const isDirty = computed(() => formSignature.value !== savedFormSignature.value || faqSignature.value !== savedFaqSignature.value)
+watch(isDirty, (dirty) => {
+  if (dirty && saveState.value === 'saved') saveState.value = 'idle'
+})
 function toSlug(value: string) {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 180)
 }
@@ -231,17 +239,22 @@ onBeforeUnmount(() => {
 })
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (!isDirty.value || publishResult.value) return
+  if (allowLeave || publishResult.value || (!isDirty.value && !revisionWriteInProgress.value)) return
   event.preventDefault()
   event.returnValue = ''
 }
 
 onMounted(() => window.addEventListener('beforeunload', warnBeforeUnload))
 
-onBeforeRouteLeave(() => {
-  if (allowLeave || !isDirty.value || publishResult.value) return true
-  return window.confirm('Perubahan artikel belum diterbitkan. Tetap tinggalkan halaman?')
-})
+function confirmDiscard() {
+  if (allowLeave || publishResult.value) return true
+  if (revisionWriteInProgress.value) return false
+  if (!isDirty.value) return true
+  return window.confirm('Perubahan artikel belum disimpan. Tetap tinggalkan halaman?')
+}
+
+onBeforeRouteLeave(confirmDiscard)
+onBeforeRouteUpdate((to, from) => to.fullPath.split('#')[0] === from.fullPath.split('#')[0] || confirmDiscard())
 
 async function addCategory() {
   const value = newCategory.value.trim()
@@ -444,21 +457,57 @@ async function performSave(forPublish = false): Promise<boolean> {
       image.previewUrl = uploadedBodyImage.url
       image.file = undefined
     }
-    const payload = { ...draftPayloadSnapshot(faqInput), ...(draftId.value ? { version: draftVersion.value } : {}) }
-    if (new TextEncoder().encode(JSON.stringify(payload)).byteLength > articleJsonLimit) {
+    const payload = draftPayloadSnapshot(faqInput)
+    if (new TextEncoder().encode(JSON.stringify({ ...payload, ...(draftId.value || revisionSource ? { version: draftVersion.value } : {}) })).byteLength > articleJsonLimit) {
       saveState.value = 'failed'
       notice.value = articleJsonError
       return false
+    }
+    const savingSignature = formSignature.value
+    const savingFaqSignature = faqSignature.value
+    if (revisionSource && !draftId.value) {
+      const live = await getCmsArticle($api, revisionSource.id)
+      if (live.status !== 'PUBLISHED' || articleSnapshotSignature(live) !== articleSnapshotSignature(revisionSource)) {
+        saveState.value = 'failed'
+        notice.value = 'Artikel publik sudah berubah. Salin perubahan Anda sebelum membuka ulang revisi.'
+        toast.error(notice.value)
+        return false
+      }
+      const revision = await createArticleRevisionDraft($api, revisionSource.id)
+      draftId.value = revision.id
+      draftVersion.value = revision.version
+      void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
+      // POST is idempotent: another editor may already have saved this revision.
+      // A concurrent update after this check is rejected by the PUT version check.
+      if (revision.version !== 1) {
+        saveState.value = 'conflict'
+        notice.value = 'Draft revisi sudah disimpan di tempat lain. Salin perubahan Anda sebelum memuat versi server.'
+        toast.error(notice.value)
+        return false
+      }
+      // An external publish can race the initial check and the snapshot POST.
+      const latest = await getCmsArticle($api, revisionSource.id)
+      if (latest.status !== 'PUBLISHED' || articleSnapshotSignature(latest) !== articleSnapshotSignature(revisionSource)) {
+        saveState.value = 'conflict'
+        notice.value = 'Artikel publik sudah berubah. Salin perubahan Anda sebelum memuat versi server.'
+        toast.error(notice.value)
+        return false
+      }
     }
     const result = draftId.value
       ? await updateArticleDraft($api, draftId.value, { ...payload, version: draftVersion.value })
       : await createArticleDraft($api, payload)
     draftId.value = result.id
     draftVersion.value = result.version
-    savedFaqSignature.value = faqSignature.value
+    savedFormSignature.value = savingSignature
+    savedFaqSignature.value = savingFaqSignature
     void queryClient.invalidateQueries({ queryKey: ['articles', 'draft', result.id], refetchType: 'inactive' })
     void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
-    saveState.value = 'saved'
+    saveState.value = isDirty.value ? 'idle' : 'saved'
+    if (isDirty.value) {
+      notice.value = 'Draft tersimpan. Simpan kembali perubahan yang dibuat saat penyimpanan berlangsung.'
+      return false
+    }
     return true
   } catch (error) {
     const detail = isApiError(error)
@@ -496,8 +545,6 @@ async function reloadServerDraft() {
   window.location.assign(`/articles/${draftId.value}/edit?draft=1`)
 }
 
-const deleteErrorMessage = computed(() => deleteError.value ? 'Artikel gagal dihapus. Coba lagi.' : '')
-
 async function handleDelete() {
   if (isPublishing.value || saveState.value === 'saving') return
   if (props.mode === 'draft' && draftId.value) {
@@ -513,14 +560,15 @@ async function handleDelete() {
     }
     return
   }
+  if (props.mode !== 'edit') return
   if (!initial || !window.confirm(`Hapus artikel "${initial.title}"? Tindakan ini tidak dapat dibatalkan.`)) return
   try {
     await remove(initial.id)
     toast.success('Artikel berhasil dihapus.')
     allowLeave = true
     await navigateTo('/articles')
-  } catch {
-    notice.value = deleteErrorMessage.value
+  } catch (error) {
+    notice.value = articleDeleteMessage(error)
     toast.error(notice.value)
   }
 }
@@ -700,7 +748,7 @@ function notifyPublication() {
         <button v-if="mode !== 'edit' && !publishResult" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved' || saveState === 'conflict'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
         <button v-if="saveState === 'conflict'" type="button" class="min-h-11 rounded-lg border border-error-600 px-3 text-[11px] text-error-700" @click="reloadServerDraft">Muat ulang versi server</button>
         <button type="button" class="min-h-11 rounded-lg border border-primary-500 px-4 text-[12px] font-semibold text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openPreview">Pratinjau</button>
-        <button v-if="(mode === 'edit' && initial) || (mode === 'draft' && !publishResult)" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
+        <button v-if="(mode === 'edit' && initial) || (mode === 'draft' && draftId && !publishResult)" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
       </div>
     </div>
 

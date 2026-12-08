@@ -38,7 +38,7 @@ readonly REPO_URL='git@github.com:ETH-APPS/eth-web.git'
 readonly RELEASE_ROOT='/var/lib/eth-web-deploy/releases'
 readonly COMPOSE_FILE='/etc/eth-web/web.compose.yaml'
 readonly SITE_URL_FILE='/etc/eth-web/site-url'
-readonly SIGNING_SECRET_FILE='/etc/eth-web/ducking-signing-secret'
+readonly SIGNING_SECRET_FILE='/etc/eth-web/ducking-signing-secret-gateway'
 readonly DEPLOY_KEY='/home/ethapps/.ssh/eth-web-deploy'
 readonly KNOWN_HOSTS='/home/ethapps/.ssh/known_hosts'
 readonly PROJECT_NAME='eth-web'
@@ -163,8 +163,8 @@ git_as_ethapps() {
 # Run docker compose with a clean environment; the image tag, site URL and
 # signing secret are passed explicitly instead of being inherited.
 compose() {
-  local tag="$1"
-  shift
+  local tag="$1" signing_secret="$2"
+  shift 2
 
   env -i \
     HOME='/root' \
@@ -172,7 +172,7 @@ compose() {
     COMPOSE_IGNORE_ORPHANS='true' \
     IMAGE_TAG="$tag" \
     NUXT_PUBLIC_SITE_URL="$SITE_URL" \
-    NUXT_DUCKING_SIGNING_SECRET="$SIGNING_SECRET" \
+    NUXT_DUCKING_SIGNING_SECRET="$signing_secret" \
     docker compose \
       --project-name "$PROJECT_NAME" \
       --env-file /dev/null \
@@ -281,6 +281,7 @@ CURRENT_SIGNING_SECRET="$(
     | sed -n 's/^NUXT_DUCKING_SIGNING_SECRET=//p'
 )"
 readonly CURRENT_SIGNING_SECRET
+[[ -n "$CURRENT_SIGNING_SECRET" ]] || fail 'current web signing secret is unavailable for rollback'
 readonly OLD_TAG="${OLD_IMAGE#${IMAGE_NAME}:}"
 [[ "$OLD_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || fail "unsafe current web image tag: ${OLD_TAG}"
 docker image inspect "$OLD_IMAGE" >/dev/null
@@ -322,8 +323,8 @@ else
 fi
 
 # Stop early if the same code and the same runtime config are already live.
-compose "$TARGET_TAG" config --quiet
-TARGET_CONFIG_HASH="$(compose "$TARGET_TAG" config --hash web)"
+compose "$TARGET_TAG" "$SIGNING_SECRET" config --quiet
+TARGET_CONFIG_HASH="$(compose "$TARGET_TAG" "$SIGNING_SECRET" config --hash web)"
 readonly TARGET_CONFIG_HASH
 CURRENT_CONFIG_HASH="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$OLD_WEB_ID")"
 readonly CURRENT_CONFIG_HASH
@@ -356,7 +357,7 @@ rollback_on_exit() {
 
   if [[ "$swap_started" == true ]]; then
     log "deployment failed; rolling web back to ${OLD_IMAGE}"
-    compose "$OLD_TAG" up --detach --no-build --no-deps web
+    compose "$OLD_TAG" "$CURRENT_SIGNING_SECRET" up --detach --no-build --no-deps web
     if [[ $? -eq 0 ]]; then
       rollback_id="$(single_container_id web)"
       if wait_healthy "$rollback_id" 150 && web_path_ok "$rollback_id" /favicon-eth.png && \
@@ -408,7 +409,7 @@ readonly BUILT_REVISION
 # ==============================================================================
 
 # Validate the Compose configuration before touching anything that is running.
-compose "$TARGET_TAG" config --quiet
+compose "$TARGET_TAG" "$SIGNING_SECRET" config --quiet
 
 # From this point on, any failure triggers the rollback handler above.
 swap_started=true
@@ -416,7 +417,7 @@ log 'replacing only web; named tunnel remains running'
 
 # The compose() helper reads /etc/eth-web/web.compose.yaml on the VM.
 # It validates that configuration before replacing the web container.
-compose "$TARGET_TAG" up --detach --no-build --no-deps --force-recreate web
+compose "$TARGET_TAG" "$SIGNING_SECRET" up --detach --no-build --no-deps --force-recreate web
 
 NEW_WEB_ID="$(single_container_id web)"
 readonly NEW_WEB_ID

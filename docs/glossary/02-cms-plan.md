@@ -1,6 +1,9 @@
 # Plan CMS glosarium
 
-**Status: rencana, belum diimplementasikan.** Mulai setelah agent API
+**Status 7 Desember 2026: CMS diimplementasikan di `dev` dan diverifikasi lokal
+dengan fixture; menunggu pemeriksaan sebelum tahap web.** Lihat [handoff CMS](#hasil-implementasi-dan-handoff-cms)
+dan [handoff API](01-api-plan.md#hasil-implementasi-dan-handoff-api). Instruksi
+pelaksanaan berikut dipertahankan sebagai konteks. Mulai setelah agent API
 menyerahkan kontrak yang telah diuji menurut [plan API](01-api-plan.md).
 Baca [overview](00-overview.md), [AGENTS.md](../../AGENTS.md),
 [README CMS](../../apps/cms/README.md), [fase CMS](../cms/00-phases.md),
@@ -104,3 +107,89 @@ dibatasi author artikel.
 
 Agent pemeriksa mencocokkan perilaku form dengan kontrak API, memeriksa diff,
 hasil tes/proxy, dan bukti browser sebelum menyerahkan pekerjaan ke agent web.
+
+## Hasil implementasi dan handoff CMS
+
+**Untuk pemeriksa:** HEAD `dev` tetap `b851d338218c958de0f68f1fddbf9aa85a96432a`.
+Perubahan CMS ini tidak di-stage atau di-commit. Perubahan backend dan dokumen
+yang sudah di index tetap utuh; pembaruan plan ini hanya pada working tree.
+Tidak ada perubahan backend, web publik, push, atau deployment.
+
+### File dan kontrak
+
+- `apps/cms/app/pages/glossary.vue`, `app/components/CmsGlossaryForm.vue`,
+  `app/constants/navigation.ts`, `app/components/CmsNavigation.vue`: menu Konten,
+  daftar dengan pencarian dan pagination, dialog tambah/ubah/pilih artikel dan
+  konfirmasi hapus. Form edit memakai item daftar, tanpa GET detail tambahan.
+- `apps/cms/shared/types/glossary.ts`, `app/services/api/glossary.ts`,
+  `app/services/api/articles.ts`, `app/composables/useGlossary.ts`: kontrak,
+  Axios, dan cache Vue Query. Mutasi mengirim hanya `{ keyword, articleId }`,
+  tidak diulang otomatis, dan menginvalidasi daftar setelah sukses. Pemilih
+  memakai `/api/articles?q=…&page=…&limit=6`, bukan daftar privat satu penulis.
+- `apps/cms/server/api/cms/glossary.{get,post}.ts`,
+  `server/api/cms/glossary/[id].{put,delete}.ts`, `server/utils/glossary.ts`:
+  route eksplisit menuju `/cms/glossary` dan `/cms/glossary/:id`; token dari
+  `cmsAccessToken()`, same-origin pada mutasi, dan `Cache-Control: no-store`.
+  Respons sukses mempertahankan `{ request_id, data }`; daftar kosong berisi
+  `items: []` dan `pagination.total: 0`, create 201, update 200, delete 204
+  tanpa body. Status dan envelope error upstream tetap tersedia, termasuk
+  field `articleId`, konflik keyword 409, dan edit kedaluwarsa 404. BFF menangani
+  404 upstream secara lokal agar Nitro tidak mengganti `no-store` dengan
+  `no-cache`.
+- `apps/cms/app/utils/api-error.ts`, `app/pages/articles/index.vue`,
+  `app/components/CmsArticleForm.vue`: pesan `ARTICLE_USED_BY_GLOSSARY` meminta
+  editor memindahkan atau menghapus keyword dahulu. Tidak ada perubahan untuk
+  kontrak hapus draft atau alur penerbitan.
+- `apps/cms/test/glossary-fixture.mjs`, `test/glossary.test.mjs`,
+  `test/glossary-browser.mjs`, `package.json`, `README.md`: fixture loopback,
+  regresi HTTP/browser, perintah dan panduan operator.
+
+### Bukti verifikasi
+
+| Command dari root | Hasil |
+| --- | --- |
+| `pnpm --filter cms typecheck` | Lulus. |
+| `pnpm --filter cms build` | Lulus. |
+| `pnpm --filter cms test:glossary` | 4/4; CRUD BFF, sesi 401/403, origin asing, field error, 409, 404, upstream 503/502, dan isolasi route artikel/kategori. |
+| `pnpm --filter cms test:auth` | 17/17. |
+| `pnpm --filter cms test:rmb-rate` | 6/6. |
+| `CHROME_BIN=<path> node apps/cms/test/glossary-browser.mjs` | Lulus dalam Chrome headless dengan fixture terisolasi. |
+| `CHROME_BIN=<path> node apps/cms/test/article-revision-browser.mjs` | Lulus; tidak ada regresi snapshot/revisi/publish pada fixture artikel. |
+| `git diff --check` dan `git diff --cached --check` | Lulus. |
+
+Browser membuktikan pencarian picker hingga halaman kedua lintas penulis,
+dua keyword ke satu artikel, perubahan keyword/tujuan, pencarian daftar,
+hapus, perpindahan dari halaman terakhir yang kosong, dan persistensi setelah
+reload terhadap fixture. Juga diuji loading/empty/no results/error+retry,
+validasi lokal dan 400, konflik 409, 404 akibat entri dihapus, error jaringan,
+izin dicabut saat submit, pilihan dan input tetap ada saat gagal, satu request
+saat submit ganda, serta toast sukses tidak muncul saat request tertahan.
+Keyboard diuji pada pencarian, pemilihan, Escape, dan pengembalian fokus.
+Browser juga memeriksa pesan 409 di daftar artikel dan pemuatan Kategori & Tag.
+
+Matriks lulus: `320×800`, `390×844`, `768×900`, `1023×900`, `1024×900`,
+`1280×900`, `1440×900`, dan `1280×540`. Tidak ada overflow horizontal pada
+daftar, form, atau konfirmasi hapus. Aksi simpan dapat dijangkau lewat scroll
+dialog di layar pendek; navigasi berganti pada 1024px. Teks panjang diuji pada
+keyword dan artikel. Temuan awal pada 320px: `min-width: 320px` bawaan body
+melebihi client width ketika scrollbar vertikal tampil. Perbaikan dibatasi
+ke halaman Glosarium. Screenshot lokal:
+`/tmp/cms-glossary-artifacts/glossary-{390,1440}.png` dan
+`/tmp/cms-glossary-artifacts/glossary-editor-{390,1440}.png`.
+Tidak ada frame Figma CMS, jadi ini bukan pembandingan pixel-accurate.
+
+### Batas verifikasi dan langkah pemeriksa
+
+Controller, DTO, service glosarium, query artikel publik, dan proteksi hapus
+artikel pada source lokal cocok dengan handoff API; tidak ditemukan gap
+kontrak untuk integrasi CMS. Bukti browser/HTTP di atas hanya membuktikan CMS
+dan BFF dengan upstream simulasi; persistensi setelah reload bukan bukti
+durabilitas PostgreSQL. Belum diuji CMS → NestJS/PostgreSQL nyata, staging,
+atau lintas browser. Tes backend nyata yang dilaporkan agent API tetap terpisah.
+
+Untuk smoke terpadu, arahkan CMS ke API lokal dengan database disposable
+`*_test` yang sudah dimigrasi sesuai handoff API. Gunakan akun `CMS_ACCESS` dan
+artikel uji lintas penulis. Ulangi tambah dua keyword ke satu artikel, ubah
+tujuan, reload, hapus, dan 409 ketika artikel masih dirujuk. Periksa hasil
+`GET /glossary` langsung pada API test tanpa mengaktifkan web publik. Jangan
+gunakan production atau meneruskan ke tahap web sebelum hasil CMS diperiksa.

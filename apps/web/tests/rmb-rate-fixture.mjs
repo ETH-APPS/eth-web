@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
 export const pages = [
-  { path: '/', form: '#home-rmb-estimator-form', amount: '#home-rmb-amount', title: 'Solusi Logistik Import Terpadu', section: '#home-logistics-estimator' },
-  { path: '/transfer-rmb', form: '#rmb-calculator', amount: '#rmb-amount', title: 'Jasa Transfer RMB', section: '#rmb-calculator' },
+  { path: '/', form: '#home-rmb-estimator-form', amount: '#home-rmb-amount', idr: '#home-rmb-idr-amount', heading: 'H3', title: 'Solusi Logistik Import Terpadu', section: '#home-logistics-estimator' },
+  { path: '/transfer-rmb', form: '#rmb-calculator', amount: '#rmb-amount', idr: '#rmb-idr-amount', heading: 'H2', title: 'Jasa Transfer RMB', section: '#rmb-calculator' },
   { path: '/calculator-transfer-rmb', form: '#rmb-rate-estimator form', amount: '#rmb-transfer-amount', title: 'Kalkulator Transfer RMB', section: '#rmb-rate-estimator' },
 ]
 

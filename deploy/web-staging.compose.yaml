@@ -1,6 +1,8 @@
 services:
   staging-web:
     image: eth-web-staging:${IMAGE_TAG:?IMAGE_TAG must be set}
+    env_file:
+      - /etc/eth-web/staging/ducking.env
     environment:
       NUXT_API_BASE_URL: http://api:3001
       NUXT_PUBLIC_SITE_URL: https://staging.ethcargoindo.com

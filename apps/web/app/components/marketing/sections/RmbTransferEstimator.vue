@@ -1,24 +1,12 @@
 <script setup lang="ts">
-import {
-  ChevronDown,
-  ChevronsDown,
-} from 'lucide-vue-next'
+import { ChevronsDown } from 'lucide-vue-next'
 import logo1688 from '~/assets/images/brand/1688.png'
 import logoAlibaba from '~/assets/images/brand/alibaba.png'
 import logoAlipay from '~/assets/images/brand/alipay.png'
 import logoBankOfChina from '~/assets/images/brand/bank-of-china.png'
 import logoTaobao from '~/assets/images/brand/taobao.png'
 import logoWechatPay from '~/assets/images/brand/wechat-pay.png'
-import { formatRmb, formatRmbRate, formatRmbTotal, RMB_DECIMAL_INPUT_LENGTH } from '~/utils/rmbTransfer'
-
-const accountOptions = [
-  { label: 'Alipay' },
-  { label: 'Bank of China' },
-  { label: 'WeChat Pay' },
-  { label: '1688' },
-  { label: 'Taobao' },
-  { label: 'Alibaba' },
-] as const
+import { formatRmbRate } from '~/utils/rmbTransfer'
 
 const brandLogos = [
   { name: 'Alipay', src: logoAlipay, widthClass: 'w-[140px]' },
@@ -29,7 +17,7 @@ const brandLogos = [
   { name: 'Alibaba.com', src: logoAlibaba, widthClass: 'w-[160px]' },
 ]
 
-const { amount, account, result, resultLabel, pending, inputError, pageRate, displayedRate, reset, submit } = useRmbEstimateCalculator()
+const { pageRate } = useRmbRatePage()
 </script>
 
 <template>
@@ -107,115 +95,7 @@ const { amount, account, result, resultLabel, pending, inputError, pageRate, dis
           </UiAnimatedArrowButton>
         </div>
 
-        <form
-          id="rmb-calculator"
-          aria-labelledby="rmb-calculator-title"
-          class="overflow-hidden rounded-[20px] border border-border-200 bg-bg-0 shadow-md"
-          novalidate
-          @submit.prevent="submit"
-        >
-          <h2 id="rmb-calculator-title" class="bg-primary-500 px-4 py-4 text-center text-[16px] font-semibold text-bg-0 lg:px-6 lg:text-start lg:text-[20px]">
-            Hitung Estimasi Transfer RMB
-          </h2>
-
-          <div class="p-4 lg:p-6">
-            <label for="rmb-amount" class="block text-[16px] font-normal text-text-secondary">
-              Nominal RMB (¥)
-            </label>
-            <input
-              id="rmb-amount"
-              v-model="amount"
-              type="text"
-              :maxlength="RMB_DECIMAL_INPUT_LENGTH"
-              required
-              :aria-invalid="!!inputError"
-              :aria-describedby="inputError ? 'rmb-amount-error' : undefined"
-              inputmode="decimal"
-              placeholder="Masukkan jumlah nominal"
-              class="mt-2 h-11 w-full rounded-lg border border-border-200 bg-bg-0 px-4 text-[16px] font-normal text-text-secondary outline-none transition-[border-color,box-shadow] placeholder:italic placeholder:text-text-tertiary focus:border-primary-500 focus:ring-2 focus:ring-primary-100 lg:h-12"
-            >
-            <p v-if="inputError" id="rmb-amount-error" role="alert" class="mt-2 text-sm text-error-700">{{ inputError }}</p>
-
-            <label for="rmb-account" class="mt-5 block text-[16px] font-normal text-text-secondary">
-              Akun Tujuan
-            </label>
-            <div class="relative mt-2">
-              <select
-                id="rmb-account"
-                v-model="account"
-                class="h-11 w-full appearance-none rounded-lg border border-border-200 bg-bg-0 px-4 pr-11 text-[16px] font-normal text-text-tertiary outline-none transition-[border-color,box-shadow] focus:border-primary-500 focus:ring-2 focus:ring-primary-100 lg:h-12"
-              >
-                <option v-for="option in accountOptions" :key="option.label" :value="option.label">
-                  {{ option.label }}
-                </option>
-              </select>
-              <ChevronDown
-                :size="20"
-                :stroke-width="1.8"
-                aria-hidden="true"
-                class="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-text-tertiary"
-              />
-            </div>
-
-            <dl class="mt-4 border-y border-border-200 py-4 text-[16px] font-normal text-text-secondary">
-              <div class="flex flex-wrap items-center justify-between gap-x-3">
-                <dt>Jumlah RMB</dt>
-                <dd class="min-w-0 wrap-anywhere">{{ result ? formatRmb(result.amountRmb) : '—' }}</dd>
-              </div>
-              <div class="mt-3 flex flex-wrap items-start justify-between gap-x-3">
-                <dt>
-                  <span class="block">Nilai Kurs</span>
-                  <span class="mt-0.5 block text-[10px] font-normal text-text-tertiary">Kurs estimasi per ¥ 1</span>
-                </dt>
-                <dd class="min-w-0 wrap-anywhere">{{ displayedRate ? formatRmbRate(displayedRate.estimatedRate) : '—' }}</dd>
-              </div>
-              <div class="mt-3 flex items-center justify-between">
-                <dt>Biaya Admin</dt>
-                <dd>{{ displayedRate ? formatRmb(displayedRate.adminFeeRmb) : '—' }}</dd>
-              </div>
-              <div v-if="result" class="mt-3 flex flex-wrap justify-between gap-x-3"><dt>Akun Tujuan</dt><dd>{{ result.account }}</dd></div>
-            </dl>
-            <MarketingSectionsRmbRateStatus />
-
-            <div class="flex flex-col items-center gap-1 py-5 text-center lg:flex-row lg:flex-wrap lg:justify-between lg:gap-x-3 lg:text-start">
-              <p id="rmb-total-label" class="text-[16px] font-normal text-text-secondary">
-                Total Pembayaran
-              </p>
-              <output
-                for="rmb-amount rmb-account"
-                aria-labelledby="rmb-total-label"
-                :data-snapshot-version="result?.snapshotVersion"
-                class="min-w-0 max-w-full wrap-anywhere text-[24px] font-semibold text-primary-500 lg:text-[22px]"
-              >
-                {{ result ? formatRmbTotal(result.totalRupiah) : '—' }}
-              </output>
-            </div>
-            <p v-if="result" class="text-[12px] text-text-tertiary">{{ resultLabel }}</p>
-
-            <div class="mt-7 flex flex-wrap items-center justify-between gap-4 lg:justify-end lg:gap-7">
-              <UiAnimatedArrowButton
-                type="button"
-                variant="plain"
-                :show-arrow="false"
-                class="inline-flex min-h-11 min-w-11 items-center text-[16px] font-medium text-primary-500 transition-colors hover:text-primary-700 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
-                @click="reset"
-              >
-                <span class="lg:hidden">Reset</span>
-                <span class="hidden lg:inline">Atur Ulang</span>
-              </UiAnimatedArrowButton>
-              <UiAnimatedArrowButton
-                type="submit"
-                :disabled="pending"
-                variant="plain"
-                :show-arrow="false"
-                class="inline-flex h-11 min-w-[136px] items-center justify-center rounded-lg bg-primary-500 px-5 text-[16px] font-medium text-bg-0 transition-[background-color,color,box-shadow] hover:bg-primary-100 hover:text-primary-500 hover:ring-2 hover:ring-inset hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 lg:min-w-0"
-              >
-                <span v-if="pending" role="status">Menghitung…</span>
-                <template v-else><span class="lg:hidden">{{ result ? 'Hitung Ulang' : 'Hitung' }}</span><span class="hidden lg:inline">{{ result ? 'Hitung Ulang' : 'Hitung Estimasi' }}</span></template>
-              </UiAnimatedArrowButton>
-            </div>
-          </div>
-        </form>
+        <MarketingRmbTransferCalculatorCard form-id="rmb-calculator" id-prefix="rmb" heading-tag="h2" />
 
         <UiAnimatedArrowButton
           to="#rmb-transfer-workflow"

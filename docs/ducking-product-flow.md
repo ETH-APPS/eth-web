@@ -9,7 +9,7 @@ Action dan respons API di VM tetap perlu diperiksa setelah push.
 flowchart LR
     A[Home ETH Cargo] -->|Tanpa keyword: GET /api/products/toplist| B[Server Nuxt / Nitro]
     A -->|Dengan keyword: GET /api/products/search| B
-    B -->|Timestamp, nonce, HMAC sesuai path| C[dev.ducking.id]
+    B -->|Client app, timestamp, nonce, HMAC sesuai path| C[gateway.ducking.id]
     C -->|Top List hot atau hasil pencarian| B
     B -->|Data kartu tanpa secret| A
     A -->|Klik kartu dengan detail produk| D[WhatsApp tim ETH Cargo]
@@ -49,7 +49,7 @@ server. Implementasi berada di
 ## Kontrak endpoint internal
 
 `GET /api/products/toplist` tidak menerima parameter dari Home. Server selalu
-meminta `https://dev.ducking.id/api/v2/products/toplist/all?limit=6&language=en`,
+meminta `https://gateway.ducking.id/api/v2/products/toplist/all?limit=6&language=en`,
 kemudian hanya membaca `data.hot.products`; daftar `complex` dan `good_price`
 tidak ditampilkan. Endpoint pencarian lama **tidak berubah** dan tetap menerima:
 
@@ -61,7 +61,7 @@ tidak ditampilkan. Endpoint pencarian lama **tidak berubah** dan tetap menerima:
 | `page_size` | Default `20`, bilangan bulat 1–50. Home meminta `6`. |
 
 Server meneruskan parameter pencarian yang sudah divalidasi ke
-`https://dev.ducking.id/api/v2/products/search`. Host kedua tujuan tetap di
+`https://gateway.ducking.id/api/v2/products/search`. Host kedua tujuan tetap di
 kode; caller tidak dapat menentukan URL gateway. Kedua route memakai timeout
 12 detik, cache hasil sukses 60 detik, penggabungan request bersamaan, batas
 10 panggilan baru per 60 detik, dan cooldown 60 detik setelah respons `429`.
@@ -74,8 +74,9 @@ pembatas bersama bila batas upstream berlaku secara global.
 ### Signature
 
 Setiap request yang tidak dipenuhi cache membuat timestamp Unix dalam detik dan
-nonce UUID baru. Header yang dikirim ke Ducking adalah `X-Timestamp`, `X-Nonce`,
-dan `X-Signature`. Nilai signature berupa HMAC SHA-256 hex lowercase dengan
+nonce UUID baru. Header yang dikirim ke Ducking adalah
+`X-Client-App: ethcargoindo`, `X-Timestamp`, `X-Nonce`, dan `X-Signature`.
+Nilai signature berupa HMAC SHA-256 hex lowercase dengan
 secret sebagai kunci dan payload:
 
 ```text
@@ -136,13 +137,56 @@ diabaikan Git; [`apps/web/.env.example`](../apps/web/.env.example) hanya berisi
 nama variabel. `nuxt.config.ts` menyimpan `duckingSigningSecret` sebagai runtime
 config privat, bukan `public`.
 
-VM: file `/etc/eth-web/ducking-signing-secret` berisi secret yang benar dalam
-satu baris, milik `root:root`, mode `0600`. Helper root-owned di
-`/usr/local/sbin/deploy-eth-web` membacanya lalu meneruskan
-`NUXT_DUCKING_SIGNING_SECRET` melalui Compose web-only. `.env` lokal tidak ikut
-Docker image, GitHub push, atau GitHub Action. Pembaruan helper dan Compose di
-repository tidak otomatis mengganti salinan root-owned di VM. Lihat
-[`deploy/README.md`](../deploy/README.md) untuk prosedur deployment.
+Production saat ini masih memakai secret lama di
+`/etc/eth-web/ducking-signing-secret`. Untuk rilis gateway baru, siapkan
+`/etc/eth-web/ducking-signing-secret-gateway` dengan secret yang sudah lulus
+uji staging, satu baris tanpa nama variabel, milik `root:root`, mode `0600`.
+Helper web dari rilis baru membacanya dan meneruskan
+`NUXT_DUCKING_SIGNING_SECRET` melalui Compose web-only. Launcher root-owned
+masih memvalidasi file lama untuk preflight; jangan hapus atau ganti file lama
+sebelum launcher diperbarui tersendiri. Jika deploy gagal setelah pergantian
+container, helper mengembalikan image lama dengan secret yang dicatat dari
+container lama. `.env` lokal tidak ikut Docker image, GitHub push, atau GitHub
+Action. Lihat [`deploy/README.md`](../deploy/README.md) untuk alur rilis.
+
+Sebelum merge ke `main`, operator dapat menyalin nilai dari secret staging yang
+sudah bekerja ke file kandidat production tanpa menampilkannya atau mengubah
+secret production aktif:
+
+```bash
+sudo bash -c '
+  set -euo pipefail
+  mapfile -t lines < /etc/eth-web/staging/ducking.env
+  [[ ${#lines[@]} -eq 1 && ${lines[0]} == NUXT_DUCKING_SIGNING_SECRET=* ]] || exit 1
+  secret=${lines[0]#NUXT_DUCKING_SIGNING_SECRET=}
+  [[ -n $secret ]] || exit 1
+  printf "%s\n" "$secret" | install -o root -g root -m 0600 /dev/stdin /etc/eth-web/ducking-signing-secret-gateway
+  unset secret lines
+  stat -c "%U:%G %a" /etc/eth-web/ducking-signing-secret-gateway
+'
+```
+
+Output terakhir harus `root:root 600`. File kandidat belum dipakai oleh
+container production saat ini. Secret asli tidak boleh dicetak untuk verifikasi.
+
+Staging memakai file terpisah `/etc/eth-web/staging/ducking.env` dengan tepat
+satu baris `NUXT_DUCKING_SIGNING_SECRET=<secret staging>`, milik `root:root`,
+mode `0600`. Compose staging membaca file tersebut melalui `env_file`; helper
+memeriksa keberadaan, owner, mode, dan isi nonkosong sebelum deploy. Pasang file
+di VM **sebelum** merge PR yang menambah `env_file`, karena launcher memvalidasi
+Compose kandidat sebelum menjalankan helper. Jangan taruh file ini di checkout,
+GitHub secret workflow, atau output `docker compose config` tanpa `--quiet`.
+Staging dapat diakses publik; setelah secret aktif, kunjungan ke Home dekat
+section Product Sourcing dapat memicu panggilan Ducking yang berbiaya.
+
+Konfigurasi gateway baru memerlukan secret khusus Ethcargoindo dan header
+`X-Client-App: ethcargoindo` secara bersamaan. Nama variabel runtime web tetap
+`NUXT_DUCKING_SIGNING_SECRET`; secret dipakai persis sebagai string, tanpa
+decode hex. Sebelum merilis kode yang memakai gateway baru, siapkan file kandidat
+di VM dan pastikan aktivasi sisi Ducking. Secret lama dengan
+header baru, atau secret baru tanpa header tersebut, akan ditolak. Satu request
+pencarian 1688 ke gateway baru dengan konfigurasi baru sudah menghasilkan HTTP
+200 pada 7 Desember 2026; Top List dan Taobao belum diuji langsung.
 
 Jangan menyalin nilai secret ke dokumen, issue, log, screenshot, atau chat.
 Administrator dengan akses Docker di VM dapat membaca environment container,

@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { calculateRmbTransferTotal, formatRmbRate, formatRmbTotal } from '../app/utils/rmbTransfer.ts'
+import { calculateRmbTransferTotal, convertIdrToRmb, convertRmbToIdr, formatGroupedRmbInput, formatRmbRate, formatRmbTotal } from '../app/utils/rmbTransfer.ts'
+
+test('converts both ways without admin and groups editable amounts without losing digits', () => {
+  assert.equal(convertRmbToIdr('110', '2931.15'), '322427')
+  assert.equal(convertIdrToRmb('1000000', '2931.15'), '341.16')
+  assert.equal(convertRmbToIdr('0.25', '2.00'), '1')
+  assert.equal(convertIdrToRmb('1', '200.00'), '0.01')
+  assert.equal(convertIdrToRmb('1e3', '2931.15'), '')
+  assert.equal(convertRmbToIdr('110', ''), '')
+  assert.equal(formatGroupedRmbInput('9007199254740993.50'), '9,007,199,254,740,993.50')
+  assert.equal(formatGroupedRmbInput('1000.'), '1,000.')
+  assert.equal(formatRmbRate('2931.15', true), 'Rp 2,931.15')
+  assert.equal(formatRmbTotal('3077708', true), 'Rp 3,077,708')
+})
 
 test('uses the effective API rate as supplied and applies admin before multiplying', () => {
   assert.equal(calculateRmbTransferTotal('1000.00', '2931.15', '50.00'), '3077708')
