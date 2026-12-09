@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowUpRight, ChevronsDown, Search } from 'lucide-vue-next'
 import type { GlossaryEntry } from '#shared/types/glossary'
-import { glossaryLetters, glossaryLetterPath, glossaryLetterSlug } from '#shared/utils/glossary'
+import { glossaryLetters, glossaryLetterSlug, glossaryPath } from '#shared/utils/glossary'
 
 definePageMeta({
   layout: 'marketing',
@@ -111,6 +111,7 @@ const description = computed(() => activeLetter.value
   ? `Telusuri istilah impor dan logistik untuk kelompok ${activeLetter.value} di glosarium ETH Cargo.`
   : 'Cari istilah impor dan logistik berdasarkan kata kunci atau abjad. Buka artikel terkait jika tersedia.')
 const site = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useRequestURL().origin : '')
+const canonicalUrl = site ? new URL(glossaryPath, site).href : ''
 const ready = computed(() => isSuccess.value && !missing.value && !failed.value)
 useSeoMeta({
   title: () => failed.value ? 'Glosarium belum dapat dimuat | ETH Cargo' : title.value,
@@ -121,8 +122,8 @@ useSeoMeta({
   robots: () => Object.hasOwn(route.query, 'q') || failed.value ? 'noindex, follow' : undefined,
 })
 useHead(() => ({
-  link: site && ready.value && !Object.hasOwn(route.query, 'q')
-    ? [{ rel: 'canonical', href: new URL(activeLetter.value ? glossaryLetterPath(activeLetter.value) : '/glossary', site).href }]
+  link: canonicalUrl && ready.value
+    ? [{ key: 'canonical', rel: 'canonical', href: canonicalUrl }]
     : [],
 }))
 </script>

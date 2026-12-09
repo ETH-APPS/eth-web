@@ -2,7 +2,7 @@ import type { GlossaryEntry } from '../types/glossary'
 
 export const glossaryLetters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#']
 export const glossaryLetterSlug = (letter: string) => letter === '#' ? 'other' : letter.toLowerCase()
-export const glossaryLetterPath = (letter: string) => `/glossary?letter=${glossaryLetterSlug(letter)}`
+export const glossaryPath = '/glossary'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

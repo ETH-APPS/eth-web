@@ -197,8 +197,9 @@ const isDirty = computed(() => formSignature.value !== savedFormSignature.value 
 watch(isDirty, (dirty) => {
   if (dirty && saveState.value === 'saved') saveState.value = 'idle'
 })
-function toSlug(value: string) {
-  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 180)
+function toSlug(value: string, keepTrailingHyphen = false) {
+  const normalized = value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, 180)
+  return keepTrailingHyphen ? normalized : normalized.replace(/-$/, '')
 }
 
 watch(title, value => {
@@ -208,7 +209,12 @@ watch(title, value => {
 
 function handleSlugInput() {
   slugEdited.value = true
-  slug.value = toSlug(slug.value)
+  // A trailing separator is expected while the next word is still being typed.
+  slug.value = toSlug(slug.value, true)
+}
+
+function finalizeSlug() {
+  if (!isRevision && slugEdited.value) slug.value = toSlug(slug.value)
 }
 
 function handleCoverChange(event: Event) {
@@ -435,6 +441,7 @@ function draftPayloadSnapshot(faqInput: SaveArticleDraftPayload['faq']): SaveArt
 async function performSave(forPublish = false): Promise<boolean> {
   if (saveState.value === 'conflict') return false
   if (saveState.value === 'saving') return false
+  finalizeSlug()
   if (!faq.validate(forPublish)) {
     notice.value = 'Periksa kembali FAQ sebelum menyimpan draft.'
     return false
@@ -596,6 +603,7 @@ async function handlePublish() {
       finalTime = schedule.finalTime
     }
   }
+  finalizeSlug()
   const validArticle = validate()
   const validFaq = faq.validate(true)
   if (!validArticle || !validFaq || publicationError.value || scheduleError.value) {
@@ -808,7 +816,7 @@ function notifyPublication() {
             </div>
             <div>
               <label for="article-slug" :class="labelClass">Slug URL <span class="text-primary-500">*</span></label>
-              <input id="article-slug" v-model="slug" type="text" maxlength="180" autocomplete="off" placeholder="panduan-dokumen-impor-china" :readonly="isRevision" :class="inputClass" :aria-invalid="!!errors.slug" :aria-describedby="errors.slug ? 'article-slug-error' : isRevision ? 'revision-slug-help' : undefined" @input="handleSlugInput">
+              <input id="article-slug" v-model="slug" type="text" maxlength="180" autocomplete="off" placeholder="panduan-dokumen-impor-china" :readonly="isRevision" :class="inputClass" :aria-invalid="!!errors.slug" :aria-describedby="errors.slug ? 'article-slug-error' : isRevision ? 'revision-slug-help' : undefined" @input="handleSlugInput" @blur="finalizeSlug">
               <p v-if="isRevision" id="revision-slug-help" class="mt-1 text-[11px] text-text-tertiary">Slug artikel terbit tidak dapat diubah.</p>
               <p class="mt-1 break-all text-[10px] text-text-disable">ethcargoindo.com/artikel/{{ slug || 'slug-artikel' }}</p>
               <p v-if="errors.slug" id="article-slug-error" class="mt-1 text-[11px] text-error-600">{{ errors.slug }}</p>

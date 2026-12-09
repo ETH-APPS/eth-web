@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { articleCard, formatArticleDate, prepareArticleContent } from '~/utils/articlePresentation'
+import { articleCard, formatArticleDate, formatArticleUpdateDate, prepareArticleContent } from '~/utils/articlePresentation'
 
 definePageMeta({
   layout: 'marketing',
@@ -125,7 +125,7 @@ if (siteUrl) {
       :title="article.title"
       :author="article.author.name"
       :author-to="`/artikel/author/${encodeURIComponent(article.author.slug)}`"
-      :updated-at="formatArticleDate(article.updatedAt)"
+      :updated-at="formatArticleUpdateDate(article.updatedAt, article.publishedAt)"
       :released-at="formatArticleDate(article.publishedAt)"
       :image="article.cover.url"
       :image-alt="article.coverImageAlt"

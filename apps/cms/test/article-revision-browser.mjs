@@ -29,7 +29,10 @@ const original = {
 }
 let live = structuredClone(original)
 let draft
+let standaloneDraft
+let scheduled
 const writes = []
+const slugWrites = []
 const snapshot = article => ({
   title: article.title, slug: article.slug, metaDescription: article.metaDescription,
   seoTitle: article.seoTitle, seoDescription: article.seoDescription, seoKeywords: article.seoKeywords,
@@ -57,9 +60,12 @@ function handleCmsRequest({ req, body, send, fail, user }) {
   const ok = data => { send(200, { data }); return true }
   const reject = (status, code) => { fail(status, code); return true }
   if (method === 'GET') {
-    if (path === `/cms/articles/${articleId}`) return ok({ ...live, author, status: 'PUBLISHED' })
+    if (path === `/cms/articles/${articleId}`) return ok(scheduled ? { ...scheduled, author, status: 'SCHEDULED' } : { ...live, author, status: 'PUBLISHED' })
     if (path === '/cms/article-drafts') return ok(draft ? [{ ...draft, payload: undefined }] : [])
-    if (path === draftPath) return draft ? ok({ ...draft, payload: { ...draft.payload, cover, category, banner } }) : reject(404, 'NOT_FOUND')
+    if (path === draftPath) {
+      const current = standaloneDraft ?? draft
+      return current ? ok({ ...current, payload: current === standaloneDraft ? current.payload : { ...current.payload, cover, category, banner } }) : reject(404, 'NOT_FOUND')
+    }
     if (path === '/cms/categories') return ok([category])
     if (path === '/cms/tags') return ok([])
     if (path === '/cms/banners') return ok([banner])
@@ -75,8 +81,25 @@ function handleCmsRequest({ req, body, send, fail, user }) {
   }
   if (!path.startsWith('/cms/article')) return false
   writes.push(`${method} ${path}`)
+  if (method === 'POST' && path === '/cms/article-drafts') {
+    slugWrites.push([method, path, body.slug])
+    standaloneDraft = { ...makeDraft(body), articleId: null }
+    return ok(standaloneDraft)
+  }
+  if (method === 'PUT' && path === `/cms/articles/${articleId}` && scheduled) {
+    slugWrites.push([method, path, body.slug])
+    scheduled = { ...scheduled, ...body }
+    return ok({ ...scheduled, author })
+  }
   if (method === 'POST' && path === revisionPath) return ok(draft ??= makeDraft(snapshot(live)))
   if (method === 'PUT' && path === draftPath) {
+    if (standaloneDraft) {
+      const { version, ...payload } = body
+      if (version !== standaloneDraft.version) return reject(409, 'ARTICLE_DRAFT_VERSION_CONFLICT')
+      slugWrites.push([method, path, body.slug])
+      standaloneDraft = { ...makeDraft(payload, version + 1), articleId: null }
+      return ok(standaloneDraft)
+    }
     if (!draft || body.version !== draft.version) return reject(409, 'ARTICLE_DRAFT_VERSION_CONFLICT')
     const { version, ...payload } = body
     draft = makeDraft(payload, version + 1)
@@ -323,6 +346,46 @@ try {
   assert.equal(draft, undefined)
   assert.equal(await js(`${q(title)}.value`), 'Revisi dari halaman lama')
   console.log('Verified a category-only live change blocks a stale editor before draft creation')
+
+  const slugInput = '#article-slug'
+  const typeSuffix = async (prefix, suffix) => {
+    await js(`${q(slugInput)}.focus(); ${q(slugInput)}.setSelectionRange(${prefix.length}, ${prefix.length})`)
+    await c('Input.dispatchKeyEvent', { type: 'keyDown', key: '-', code: 'Minus', windowsVirtualKeyCode: 189, text: '-' })
+    await c('Input.dispatchKeyEvent', { type: 'keyUp', key: '-', code: 'Minus', windowsVirtualKeyCode: 189 })
+    assert.equal(await js(`${q(slugInput)}.value`), `${prefix}-`)
+    if (suffix) await c('Input.insertText', { text: suffix })
+  }
+  await c('Page.navigate', { url: `${fixture.origin}/articles/create` })
+  await editor('')
+  await fill(title, 'Panduan Baru')
+  await wait(`${q(slugInput)}.value === 'panduan-baru'`)
+  await typeSuffix('panduan-baru', 'manual')
+  await typeSuffix('panduan-baru-manual', '')
+  await byText('Simpan sebagai draft')
+  await list(0)
+
+  await c('Page.navigate', { url: `${fixture.origin}/articles/${draftId}/edit?draft=1` })
+  await editor('Panduan Baru')
+  await typeSuffix('panduan-baru-manual', 'edit')
+  await js(`${q(slugInput)}.blur()`)
+  await byText('Simpan sebagai draft')
+  await list(0)
+
+  scheduled = { ...original, publishedAt: new Date(Date.now() + 86_400_000).toISOString() }
+  await c('Page.navigate', { url: `${fixture.origin}/articles/${articleId}/edit?cms=1` })
+  await editor(original.title)
+  assert.equal(await js(`${q(slugInput)}.readOnly`), false)
+  await typeSuffix(slug, 'jadwal')
+  await click('button[aria-label="Simpan perubahan"]')
+  await wait(`!!${q('dialog[open]')}`)
+  await byText('Simpan, tetap terjadwal')
+  await wait(`!${q('button[aria-label="Simpan perubahan"]')}?.disabled`)
+  assert.deepEqual(slugWrites, [
+    ['POST', '/cms/article-drafts', 'panduan-baru-manual'],
+    ['PUT', draftPath, 'panduan-baru-manual-edit'],
+    ['PUT', `/cms/articles/${articleId}`, `${slug}-jadwal`],
+  ])
+  console.log('Verified manual slug hyphens in draft POST/PUT and scheduled article PUT')
   console.log(`Screenshots: ${artifacts}`)
 } finally {
   ws?.close()

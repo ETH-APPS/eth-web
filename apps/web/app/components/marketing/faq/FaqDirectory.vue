@@ -151,27 +151,25 @@ watch(activeGroupId, (groupId) => {
             Daftar FAQ
           </h2>
 
-          <ol class="mt-4 grid gap-2 sm:grid-cols-2 lg:block lg:space-y-2">
+          <ul role="list" class="mt-4 grid gap-2 sm:grid-cols-2 lg:block lg:space-y-2">
             <li
-              v-for="(group, groupIndex) in groups"
+              v-for="group in groups"
               :key="group.id"
             >
               <NuxtLink
                 :to="`/faq/${group.id}`"
-                class="grid min-h-10 w-full grid-cols-[18px_minmax(0,1fr)] items-center gap-x-2 rounded-lg px-1.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+                class="grid min-h-11 w-full grid-cols-[18px_minmax(0,1fr)] items-start gap-x-1.5 rounded-lg px-1.5 py-2.5 text-left text-[16px] font-medium leading-[1.4] text-text-secondary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
                 :class="activeGroupId === group.id ? 'bg-primary-50' : 'hover:bg-primary-50/60'"
                 :aria-current="activeGroupId === group.id ? 'page' : undefined"
                 @click="searchQuery = ''"
               >
-                <span class="text-[16px] leading-[1.45] text-text-secondary">
-                  {{ groupIndex + 1 }}
-                </span>
-                <span class="min-w-0 text-[16px] font-medium leading-[1.45] text-text-secondary">
+                <span aria-hidden="true">•</span>
+                <span class="min-w-0">
                   {{ group.title }}
                 </span>
               </NuxtLink>
             </li>
-          </ol>
+          </ul>
         </nav>
 
         <div class="min-w-0">

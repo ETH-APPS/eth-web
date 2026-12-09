@@ -6,6 +6,13 @@ export function formatArticleDate(value: string) {
   }).format(new Date(value))
 }
 
+export function formatArticleUpdateDate(updatedAt: string, publishedAt: string) {
+  if (!(Date.parse(updatedAt) > Date.parse(publishedAt))) return undefined
+
+  const updatedDate = formatArticleDate(updatedAt)
+  return updatedDate === formatArticleDate(publishedAt) ? undefined : updatedDate
+}
+
 export function articleCard(article: ArticleCard) {
   return {
     id: article.slug,

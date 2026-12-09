@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { entry, startGlossaryFixture, startGlossaryWeb, target } from './glossary-fixture.mjs'
+import { entry, site, startGlossaryFixture, startGlossaryWeb, target } from './glossary-fixture.mjs'
 
 test('glossary browser: menus, loading, retry, URL history, nullable links and responsive controls', { timeout: 90_000 }, async t => {
   assert.ok(process.env.CHROME_BIN, 'Set CHROME_BIN and build web first')
@@ -211,6 +211,7 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
   await click(`${nav} a[href^="/glossary?letter=c&"]`)
   await wait(`${letterIs('c')} && ${has('1 istilah')}`)
   assert.ok(await js(`window.glossarySearchBeforeFilter === ${q(input)}`), 'letter filter does not remount the page')
+  assert.deepEqual(await js(`[...document.head.querySelectorAll('link[rel="canonical"]')].map(link => link.href)`), [`${site}/glossary`])
   assert.equal(await js(`${q(`${nav} [aria-current="page"]`)}.textContent.trim()`), 'C')
   assert.equal(await js('new URLSearchParams(location.search).get("q")'), 'SEA FREIGHT')
   await click('[data-glossary] header a')
@@ -260,7 +261,7 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
     if (width < 1024) await openFooterInsight()
     assert.ok(await js(`[...document.querySelectorAll(${JSON.stringify(footerLink)})].some(link => { const r = link.getBoundingClientRect(); return link.checkVisibility() && r.width > 0 && r.left >= 0 && r.right <= document.documentElement.clientWidth })`), `${width}: footer link overflow`)
     if (width < 1024)
-      assert.ok(await js(`[...document.querySelectorAll('${nav} a,[data-glossary] button')].every(e => e.offsetHeight >= 44 && e.offsetWidth >= 44)`), `${width}: touch controls`)
+      assert.ok(await js(`[...document.querySelectorAll('${nav} a,[data-glossary] button,[data-glossary-entry] a')].every(e => !e.checkVisibility() || e.offsetHeight >= 44 && e.offsetWidth >= 44)`), `${width}: touch controls`)
     await click(`${nav} a[href="/glossary?letter=c"]`)
     await wait(`${letterIs('c')} && ${has('28 istilah')}`)
     assert.ok(await js('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), `${width} letter overflow`)
@@ -276,6 +277,20 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
     await c('Page.reload')
     await wait(`${hydrated} && ${q(term('same'))}?.textContent.includes('CBM') && ${article ? '!!' : '!'}${q(`${term('same')} a`)}`)
     if (article) {
+      assert.deepEqual(await js(`Array.from(${q(`${term('same')} a`)}.childNodes, node => [node.nodeType, node.textContent])`), [[3, 'CBM']])
+      const icon = `${term('same')} .lucide-file-text`
+      await hover(icon)
+      const point = await js(`(() => {
+        const r = ${q(icon)}.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        return { x, y, link: !!document.elementFromPoint(x, y)?.closest('a') };
+      })()`)
+      assert.equal(point.link, false)
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await c('Input.dispatchMouseEvent', { type, x: point.x, y: point.y, button: 'left', clickCount: 1 })
+      }
+      assert.equal(await js('location.pathname'), '/glossary')
       await click(`${term('same')} a`)
       await wait(`location.pathname === '/artikel/panduan-sea-freight' && ${has('Isi artikel tujuan.')}`)
       await js('history.back()')
