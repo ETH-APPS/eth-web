@@ -6,7 +6,7 @@ import {
 } from 'lucide-vue-next'
 import logo1688 from '~/assets/images/brand/1688.png'
 import logoAlibaba from '~/assets/images/brand/alibaba.png'
-import logoAliexpress from '~/assets/images/brand/aliexpress.png'
+import logoAliexpress from '~/assets/images/brand/aliexpress.webp'
 import logoTaobao from '~/assets/images/brand/taobao.png'
 import logoTmall from '~/assets/images/brand/tmall.png'
 import { whatsappConsultationUrl } from '~/constants/whatsapp'
