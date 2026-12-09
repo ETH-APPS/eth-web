@@ -97,8 +97,10 @@ dan environment di atas, lalu buka `http://localhost:3100/glossary`.
 
 SSR membaca `GET /glossary` langsung, browser memakai `GET /api/glossary`.
 Filter `letter` dan pencarian `q` tidak dikirim upstream; keyword tanpa artikel tetap tampil sebagai
-teks. `/glossary?letter=other` berisi `#`; URL lama `/glossary/:letter` dialihkan ke filter, dan URL detail istilah tetap 404. URL `?q=`
-mengikuti `noindex, follow` tanpa canonical seperti pencarian artikel.
+teks. `/glossary?letter=other` berisi `#`; URL lama `/glossary/:letter` dialihkan
+ke filter, dan URL detail istilah tetap 404. Semua variasi yang berhasil dimuat
+memakai canonical `/glossary`, satu-satunya URL di sitemap glosarium. Hasil
+pencarian `?q=` tetap memakai `noindex, follow`.
 
 Setelah `pnpm --filter web build`, jalankan `pnpm --filter web test:glossary`
 dan `CHROME_BIN=/path/to/chrome pnpm --filter web test:glossary:browser`.

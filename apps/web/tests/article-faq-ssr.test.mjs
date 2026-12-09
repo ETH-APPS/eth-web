@@ -35,6 +35,15 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
       author: { id: 'author', name: 'Penulis Uji', slug: 'penulis', jobTitle: 'Editor', bio: '', linkedinUrl: '' },
       banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
     }
+    if (slug === 'baru-terbit') article.updatedAt = article.publishedAt
+    if (slug === 'edit-hari-sama') {
+      article.publishedAt = '2025-01-01T20:00:00Z'
+      article.updatedAt = '2025-01-02T03:00:00Z'
+    }
+    if (slug === 'edit-hari-berikutnya') {
+      article.publishedAt = '2025-01-01T16:59:00Z'
+      article.updatedAt = '2025-01-01T17:00:00Z'
+    }
     const single = { subtitle: 'Pengantar kedua', description: 'Deskripsi FAQ kedua', items: [{ question: 'Pertanyaan kedua?', answerHtml: '<p>Jawaban kedua.</p>' }] }
     if (slug === 'pertama') article.faq = { subtitle, description: 'Deskripsi FAQ pertama', items: [{ question: 'Pertanyaan pertama?', answerHtml: answer }, { question: 'Pertanyaan tambahan?', answerHtml: '<p>Jawaban tambahan.</p>' }] }
     if (slug === 'kedua') article.faq = single
@@ -101,6 +110,17 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   assert.match(html, /name="keywords" content="logistik"/)
   assert.match(html, /property="og:image" content="https:\/\/web-fixture\.test\/cover\.png"/)
   assert.deepEqual(detailRequests, ['pertama'])
+
+  for (const [slug, published, updated] of [
+    ['baru-terbit', '1 Januari 2025'],
+    ['edit-hari-sama', '2 Januari 2025'],
+    ['edit-hari-berikutnya', '1 Januari 2025', '2 Januari 2025'],
+  ]) {
+    const hero = (await read(slug)).match(/<section aria-labelledby="article-detail-title"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? ''
+    assert.match(hero, new RegExp(`Diterbitkan[\\s\\S]*?${published}`), slug)
+    if (updated) assert.match(hero, new RegExp(`Terakhir Diperbarui[\\s\\S]*?${updated}[\\s\\S]*?Diterbitkan`), slug)
+    else assert.doesNotMatch(hero, /Terakhir Diperbarui/, slug)
+  }
 
   const second = section(await read('kedua'))
   assert.match(second, /Pertanyaan kedua\?/)

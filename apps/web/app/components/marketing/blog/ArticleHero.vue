@@ -3,7 +3,7 @@ const props = defineProps<{
   title: string
   author: string
   authorTo?: string
-  updatedAt: string
+  updatedAt?: string
   releasedAt: string
   image: string
   imageAlt: string
@@ -50,7 +50,7 @@ const props = defineProps<{
             </dd>
           </div> -->
 
-          <div class="grid grid-cols-[max-content_18px_minmax(0,1fr)] items-center gap-2">
+          <div v-if="props.updatedAt" class="grid grid-cols-[max-content_18px_minmax(0,1fr)] items-center gap-2">
             <dt class="whitespace-nowrap text-white/90">
               Terakhir Diperbarui
             </dt>

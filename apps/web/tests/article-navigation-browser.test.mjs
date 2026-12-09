@@ -17,7 +17,7 @@ const cover = { id: 'cover', url: '/favicon-eth.png', width: 512, height: 512 }
 const author = { id: 'author', name: 'Penulis Uji', slug: 'penulis', jobTitle: 'Editor', bio: 'Profil penulis.', linkedinUrl: '' }
 const cards = slugs.map(slug => ({
   id: slug, slug, title: `Artikel ${slug}`, metaDescription: 'Ringkasan fixture',
-  publishedAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-02T00:00:00Z',
+  publishedAt: '2025-01-01T16:59:00Z', updatedAt: slug === 'kedua' ? '2025-01-01T16:59:30Z' : '2025-01-01T17:00:00Z',
   cover, coverImageAlt: 'Sampul fixture', tags: [], author,
   category: { id: 'logistik', slug: 'logistik', name: 'Logistik' },
 }))
@@ -127,6 +127,7 @@ test('cold article navigation renders a visible status before the API responds',
   const q = selector => `document.querySelector(${JSON.stringify(selector)})`
   const visible = selector => `${q(selector)}?.checkVisibility()`
   const heading = slug => `${q('#article-detail-title')}?.textContent.trim() === ${JSON.stringify(`Artikel ${slug}`)}`
+  const dates = () => js(`[...document.querySelectorAll('[aria-labelledby="article-detail-title"] dl > div')].map(row => [row.querySelector('dt').textContent.trim(), row.querySelector('dd').textContent.trim()])`)
   const path = value => `location.pathname === ${JSON.stringify(value)}`
   const hydrated = `${q('#__nuxt')}?.__vue_app__?.config.globalProperties.$nuxt?.isHydrating === false`
   const click = selector => js(`${q(selector)}.click()`)
@@ -206,6 +207,17 @@ test('cold article navigation renders a visible status before the API responds',
     release()
     await wait(`${heading(primary)} && ${gone(loading)}`)
     await checkLayout(width, height, 'success')
+    assert.deepEqual(await dates(), [['Terakhir Diperbarui', '2 Januari 2025'], ['Diterbitkan', '1 Januari 2025']])
+    const banner = '.article-body + section[aria-labelledby^="illustrated-cta-"]'
+    assert.equal(await js(visible(banner)), width >= 1024)
+    if (width >= 1024) {
+      const gap = await js(`${q(banner)}.getBoundingClientRect().top - ${q('.article-body > p:last-child')}.getBoundingClientRect().bottom`)
+      assert.equal(gap, width >= 1280 ? 40 : 32, `${width}px: spacing between the last paragraph and CTA`)
+    }
+    if (process.env.ARTICLE_BROWSER_ARTIFACTS && width === 1440) {
+      await js(`${q('.article-body > p:last-child')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+      await checkLayout(width, height, 'cta-spacing')
+    }
     t.diagnostic(`${width}×${height}: loading and success visible, no horizontal overflow`)
   }
 
@@ -213,6 +225,7 @@ test('cold article navigation renders a visible status before the API responds',
   const releaseSecond = await holdDetail('kedua')
   releaseSecond()
   await wait(heading('kedua'))
+  assert.deepEqual(await dates(), [['Diterbitkan', '1 Januari 2025']])
   await js('history.back()')
   await wait(`${path(route(primary))} && ${heading(primary)}`)
   await js('history.back()')
