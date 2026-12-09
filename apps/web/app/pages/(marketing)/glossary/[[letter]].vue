@@ -5,20 +5,25 @@ import { glossaryLetters, glossaryLetterPath, glossaryLetterSlug } from '#shared
 
 definePageMeta({
   layout: 'marketing',
-  middleware: 'glossary-unavailable',
+  middleware: ['glossary-unavailable', (to) => {
+    const letter = to.params.letter
+    if (typeof letter === 'string' && /^(?:[a-z]|other)$/.test(letter)) {
+      return navigateTo({ path: '/glossary', query: { ...to.query, letter }, hash: to.hash }, { redirectCode: 301, replace: true })
+    }
+  }],
   key: route => route.path,
+  scrollToTop: false,
   validate: route => !route.params.letter || /^(?:[a-z]|other)$/.test(String(route.params.letter)),
 })
 
 const route = useRoute()
 const router = useRouter()
 const nuxtApp = useNuxtApp()
-const slug = String(route.params.letter ?? '')
-const activeLetter = glossaryLetters.find(letter => glossaryLetterSlug(letter) === slug)
+const activeLetter = computed(() => glossaryLetters.find(letter => glossaryLetterSlug(letter) === route.query.letter))
 const catalog = useGlossaryData()
 const { data, isPending, isFetching, isError, isSuccess, initialFailure, retry } = catalog
 const failed = computed(() => initialFailure.value || isError.value)
-const missing = computed(() => isSuccess.value && Boolean(activeLetter) && !data.value?.some(entry => entry.letter === activeLetter))
+const missing = computed(() => isSuccess.value && Object.hasOwn(route.query, 'letter') && !data.value?.some(entry => entry.letter === activeLetter.value))
 const notFound = () => createError({ statusCode: 404, statusMessage: 'Huruf glosarium tidak ditemukan' })
 const response = useRequestEvent()
 
@@ -48,18 +53,30 @@ const search = computed(() => {
 const input = ref(search.value)
 const expanded = ref(new Set<string>())
 watch(search, value => {
-  input.value = value
-  expanded.value.clear()
+  if (input.value.trim() !== value) input.value = value
+})
+watch([search, activeLetter], () => expanded.value.clear())
+
+watch([input, activeLetter], ([value, letter], _, onCleanup) => {
+  const q = value.trim()
+  if (q === search.value) return
+
+  if (!q) {
+    void router.replace({ path: '/glossary' })
+    return
+  }
+
+  const { fullPath } = route
+  const timer = setTimeout(() => {
+    if (router.currentRoute.value.fullPath === fullPath) {
+      void router.replace(glossaryLocation(letter, q))
+    }
+  }, 300)
+  onCleanup(() => clearTimeout(timer))
 })
 
-function withSearch(path: string) {
-  return { path, query: search.value ? { q: search.value } : {} }
-}
-
-function submitSearch() {
-  const q = input.value.trim()
-  input.value = q
-  return router.push({ path: route.path, query: q ? { q } : {} })
+function glossaryLocation(letter?: string, q = search.value) {
+  return { path: '/glossary', query: { letter: letter ? glossaryLetterSlug(letter) : undefined, q: q || undefined } }
 }
 
 const byLetter = computed(() => {
@@ -77,8 +94,8 @@ const groups = computed(() => glossaryLetters.flatMap(letter => {
   const terms = byLetter.value.get(letter)
   return terms ? [{ letter, terms }] : []
 }))
-const terms = computed(() => activeLetter ? byLetter.value.get(activeLetter) ?? [] : [])
-const count = computed(() => activeLetter ? terms.value.length : groups.value.reduce((sum, group) => sum + group.terms.length, 0))
+const terms = computed(() => activeLetter.value ? byLetter.value.get(activeLetter.value) ?? [] : [])
+const count = computed(() => activeLetter.value ? terms.value.length : groups.value.reduce((sum, group) => sum + group.terms.length, 0))
 const columns = computed(() => {
   const size = Math.ceil(terms.value.length / 3)
   return [0, 1, 2].map(index => terms.value.slice(index * size, (index + 1) * size))
@@ -89,23 +106,23 @@ function toggle(letter: string) {
   else expanded.value.add(letter)
 }
 
-const title = activeLetter ? `Glosarium Impor — ${activeLetter} | ETH Cargo` : 'Glosarium Istilah Impor dan Logistik | ETH Cargo'
-const description = activeLetter
-  ? `Telusuri istilah impor dan logistik untuk kelompok ${activeLetter} di glosarium ETH Cargo.`
-  : 'Cari istilah impor dan logistik berdasarkan kata kunci atau abjad. Buka artikel terkait jika tersedia.'
+const title = computed(() => activeLetter.value ? `Glosarium Impor — ${activeLetter.value} | ETH Cargo` : 'Glosarium Istilah Impor dan Logistik | ETH Cargo')
+const description = computed(() => activeLetter.value
+  ? `Telusuri istilah impor dan logistik untuk kelompok ${activeLetter.value} di glosarium ETH Cargo.`
+  : 'Cari istilah impor dan logistik berdasarkan kata kunci atau abjad. Buka artikel terkait jika tersedia.')
 const site = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useRequestURL().origin : '')
 const ready = computed(() => isSuccess.value && !missing.value && !failed.value)
 useSeoMeta({
-  title: () => failed.value ? 'Glosarium belum dapat dimuat | ETH Cargo' : title,
-  description: () => ready.value ? description : undefined,
-  ogTitle: () => ready.value ? title : undefined,
-  ogDescription: () => ready.value ? description : undefined,
+  title: () => failed.value ? 'Glosarium belum dapat dimuat | ETH Cargo' : title.value,
+  description: () => ready.value ? description.value : undefined,
+  ogTitle: () => ready.value ? title.value : undefined,
+  ogDescription: () => ready.value ? description.value : undefined,
   ogType: () => ready.value ? 'website' : undefined,
   robots: () => Object.hasOwn(route.query, 'q') || failed.value ? 'noindex, follow' : undefined,
 })
 useHead(() => ({
   link: site && ready.value && !Object.hasOwn(route.query, 'q')
-    ? [{ rel: 'canonical', href: new URL(activeLetter ? glossaryLetterPath(activeLetter) : '/glossary', site).href }]
+    ? [{ rel: 'canonical', href: new URL(activeLetter.value ? glossaryLetterPath(activeLetter.value) : '/glossary', site).href }]
     : [],
 }))
 </script>
@@ -114,26 +131,26 @@ useHead(() => ({
   <section data-glossary class="bg-bg-0 pb-20 pt-10 lg:pt-16">
     <UiContainer>
       <header class="text-center">
-        <NuxtLink v-if="activeLetter" :to="withSearch('/glossary')" class="inline-flex min-h-11 items-center text-[28px] font-semibold leading-tight text-primary-500 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2">
+        <NuxtLink v-if="activeLetter" :to="glossaryLocation()" class="inline-flex min-h-11 items-center text-[28px] font-semibold leading-tight text-primary-500 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2">
           <span class="sr-only">Semua istilah — </span>Glosarium
         </NuxtLink>
-        <h1 v-else class="text-[28px] font-semibold leading-tight text-primary-500">Glosarium</h1>
-        <p class="mx-auto mt-6 max-w-[800px] text-justify text-[16px] leading-[1.45] text-text-tertiary lg:mt-5 lg:text-center lg:leading-5">
-          Temukan istilah seputar impor dan logistik berdasarkan kata kunci atau abjad. Jika tersedia, buka artikel terkait untuk membaca lebih lanjut.
+        <h1 v-else class="text-[28px] font-semibold leading-tight text-primary-500">Kamus Istilah Impor dan Logistik</h1>
+        <p class="mx-auto mt-6 max-w-[750px] text-justify text-[16px] leading-[1.45] text-text-tertiary lg:mt-5 lg:text-center lg:leading-5">
+          Pahami berbagai istilah kepabeanan, pengiriman internasional, dan logistik B2B dengan mudah. Kamus lengkap untuk membantu kelancaran proses impor Anda dari China ke Indonesia
         </p>
 
-        <form role="search" class="relative mx-auto mt-6 w-full max-w-[460px] lg:mt-5" @submit.prevent="submitSearch">
+        <form role="search" class="relative mx-auto mt-6 w-full max-w-[460px] lg:mt-5" @submit.prevent>
           <label for="glossary-search" class="sr-only">Cari istilah glosarium</label>
-          <button type="submit" aria-label="Cari istilah" class="absolute inset-y-0 left-0 grid min-w-11 place-items-center rounded-l-full text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2">
-            <Search :size="18" :stroke-width="1.7" aria-hidden="true" />
-          </button>
+          <span aria-hidden="true" class="pointer-events-none absolute inset-y-0 left-0 grid min-w-11 place-items-center text-primary-500">
+            <Search :size="18" :stroke-width="1.7" />
+          </span>
           <input id="glossary-search" v-model="input" type="search" placeholder="Cari istilah" class="h-12 w-full min-w-0 rounded-full border border-primary-300 bg-bg-0 pl-11 pr-5 text-[16px] text-text-secondary placeholder:text-text-disable focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:h-11">
         </form>
       </header>
 
       <nav aria-label="Navigasi huruf glosarium" class="mx-auto mt-6 grid max-w-[1000px] grid-cols-6 gap-y-1 text-center min-[385px]:grid-cols-7 sm:grid-cols-9 lg:mt-7 lg:flex lg:items-center lg:justify-between">
         <template v-for="letter in glossaryLetters" :key="letter">
-          <NuxtLink v-if="ready && byLetter.has(letter)" :to="withSearch(glossaryLetterPath(letter))" no-prefetch :aria-current="letter === activeLetter ? 'page' : undefined" class="flex min-h-11 items-center justify-center text-[24px] font-semibold hover:text-primary-500 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:text-[22px]" :class="letter === activeLetter ? 'text-primary-500' : 'text-text-secondary'">
+          <NuxtLink v-if="ready && byLetter.has(letter)" :to="glossaryLocation(letter)" no-prefetch :aria-current="letter === activeLetter ? 'page' : undefined" class="flex min-h-11 items-center justify-center text-[24px] font-semibold hover:text-primary-500 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:text-[22px]" :class="letter === activeLetter ? 'text-primary-500' : 'text-text-secondary'">
             {{ letter }}
           </NuxtLink>
           <span v-else :aria-current="letter === activeLetter ? 'page' : undefined" class="flex min-h-11 items-center justify-center text-[24px] font-semibold text-text-disable lg:text-[22px]" :class="letter === activeLetter && 'underline underline-offset-4'">{{ letter }}</span>
@@ -153,7 +170,10 @@ useHead(() => ({
         <div role="status" class="mt-8 flex flex-wrap items-center justify-center gap-2 text-[14px] text-text-tertiary lg:justify-start lg:gap-4">
           <span>{{ search ? 'Hasil pencarian' : 'Total istilah' }}</span>
           <span v-if="search" class="min-w-0 font-semibold text-primary-500 [overflow-wrap:anywhere]">{{ search }}</span>
-          <span>{{ count }} istilah</span>
+          <span class="inline-flex items-center gap-2 lg:gap-4">
+            <span v-if="!search" aria-hidden="true" class="h-px w-4 shrink-0 bg-border-300 lg:w-6" />
+            <span>{{ count }} istilah</span>
+          </span>
         </div>
 
         <div v-if="count === 0" class="mt-12 rounded-2xl border border-border-200 bg-bg-100 px-6 py-12 text-center">
@@ -166,8 +186,8 @@ useHead(() => ({
           </ul>
         </div>
         <div v-else class="mt-10 grid grid-cols-1 items-start gap-y-10 lg:grid-cols-3 lg:gap-x-12">
-          <section v-for="group in groups" :key="group.letter" class="min-w-0" :aria-labelledby="`glossary-title-${glossaryLetterSlug(group.letter)}`">
-            <h2 :id="`glossary-title-${glossaryLetterSlug(group.letter)}`" class="border-b border-border-300 pb-3 text-[42px] font-semibold leading-none text-text-secondary lg:text-text-disable">{{ group.letter }}</h2>
+          <section v-for="group in groups" :key="group.letter" class="group/letter min-w-0" :aria-labelledby="`glossary-title-${glossaryLetterSlug(group.letter)}`">
+            <h2 :id="`glossary-title-${glossaryLetterSlug(group.letter)}`" class="border-b border-border-300 pb-3 text-[42px] font-semibold leading-none text-text-secondary lg:text-text-disable group-has-[[data-glossary-entry]_a:focus-visible]/letter:text-primary-500 [@media(hover:hover)]:group-has-[[data-glossary-entry]:hover]/letter:text-primary-500">{{ group.letter }}</h2>
             <ul class="mt-5 space-y-8">
               <MarketingGlossaryTerm v-for="entry in group.terms.slice(0, 5)" :key="entry.id" :entry="entry" />
             </ul>
@@ -183,14 +203,6 @@ useHead(() => ({
           </section>
         </div>
       </template>
-
-      <footer class="mt-16 text-center" :class="activeLetter && 'lg:mt-14 lg:border-t lg:border-border-200 lg:pt-8'">
-        <p class="mx-auto max-w-[800px] text-[14px] leading-[1.6] text-text-tertiary">Butuh perkiraan biaya pengiriman? Coba kalkulator ongkir ETH Cargo.</p>
-        <NuxtLink to="/calculator" class="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary-500 px-5 text-[14px] font-medium text-bg-0 hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
-          <span>Get a Quote</span>
-          <ArrowUpRight :size="16" aria-hidden="true" />
-        </NuxtLink>
-      </footer>
     </UiContainer>
   </section>
 </template>

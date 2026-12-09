@@ -7,8 +7,8 @@ async function setup(t, active) {
   t.after(api.stop)
   const web = await startGlossaryWeb(api.backendOrigin, active)
   t.after(web.stop)
-  const get = async (path, status) => {
-    const response = await fetch(web.origin + path, { signal: AbortSignal.timeout(12_000) })
+  const get = async (path, status, options) => {
+    const response = await fetch(web.origin + path, { signal: AbortSignal.timeout(12_000), ...options })
     assert.equal(response.status, status, path)
     return response
   }
@@ -32,18 +32,30 @@ test('SSR renders full nullable catalog, filters locally, and distinguishes vali
   assert.match(search, /3 istilah/)
   assert.match(search, /noindex, follow/)
   assert.doesNotMatch(search, /rel="canonical"/)
-  assert.match(search, /href="\/glossary\/c\?q=SEA\+FREIGHT"/)
-  assert.match(await html('/glossary/b'), /Biaya Sea Freight/)
-  assert.match(await html('/glossary/other'), /#1 &lt;b&gt;cargo/)
-  assert.equal([...(await html('/glossary/c')).matchAll(/data-glossary-entry=/g)].length, 28)
-  assert.match(await html('/glossary/c?q=unknown'), /Istilah tidak ditemukan/)
-  for (const path of ['/glossary/a?q=sea', '/glossary/zz', '/glossary/c/cbm', '/glossary/C']) {
+  assert.match(search, /href="\/glossary\?letter=c&amp;q=SEA\+FREIGHT"/)
+  assert.match(await html('/glossary?letter=b'), /Biaya Sea Freight/)
+  assert.match(await html('/glossary?letter=other'), /#1 &lt;b&gt;cargo/)
+  const filtered = await html('/glossary?letter=c')
+  assert.equal([...filtered.matchAll(/data-glossary-entry=/g)].length, 28)
+  assert.ok(filtered.includes(`rel="canonical" href="${site}/glossary?letter=c"`))
+  assert.match(await html('/glossary?letter=c&q=unknown'), /Istilah tidak ditemukan/)
+  for (const path of ['/glossary?letter=a&q=sea', '/glossary?letter=zz', '/glossary?letter=b&letter=c', '/glossary/zz', '/glossary/c/cbm', '/glossary/C']) {
     assert.doesNotMatch(await html(path, 404), /rel="canonical"|data-glossary-entry|application\/ld\+json/)
   }
   state.entries = []
   assert.match(await html('/glossary'), /Belum ada istilah di glosarium/)
-  await html('/glossary/c', 404)
+  await html('/glossary?letter=c', 404)
   assert.ok(state.reads.every(path => path === '/glossary'))
+})
+
+test('legacy letter URL redirects permanently and preserves the keyword', async t => {
+  const { state, get } = await setup(t, true)
+  const response = await get('/glossary/c?q=sea', 301, { redirect: 'manual' })
+  const location = new URL(response.headers.get('location'), response.url)
+  assert.equal(location.pathname, '/glossary')
+  assert.equal(location.searchParams.get('q'), 'sea')
+  assert.equal(location.searchParams.get('letter'), 'c')
+  assert.deepEqual(state.reads, [])
 })
 
 test('BFF preserves null, ignores query, and fresh SSR reflects attach and detach with same ID', async t => {
@@ -54,7 +66,7 @@ test('BFF preserves null, ignores query, and fresh SSR reflects attach and detac
     const response = await get(path, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
     assert.deepEqual(await response.json(), { request_id: 'fixture-glossary', data: state.entries })
-    const page = await html('/glossary/c')
+    const page = await html('/glossary?letter=c')
     const row = page.match(/<li[^>]*data-glossary-entry="same"[\s\S]*?<\/li>/)?.[0]
     assert.match(row, /CBM/)
     if (article) assert.match(row, /<a[^>]+href="\/artikel\/panduan-sea-freight"/)
@@ -71,7 +83,7 @@ test('upstream outage and invalid response are not an empty catalog or a letter 
     const bff = await get('/api/glossary', status)
     assert.equal(bff.headers.get('cache-control'), 'no-store')
     assert.ok((await bff.json()).error)
-    const page = await html('/glossary/c', 502)
+    const page = await html('/glossary?letter=c', 502)
     assert.match(page, /Coba lagi/)
     assert.doesNotMatch(page, /Belum ada istilah|rel="canonical"/)
     await get('/sitemap-glossary.xml', status)
@@ -85,7 +97,7 @@ test('sitemap discovers nonempty letters, including null-only, and static/index 
   assert.ok(index.includes(`${site}/sitemap-glossary.xml`))
   assert.deepEqual(state.reads, [])
   const xml = await (await get('/sitemap-glossary.xml', 200)).text()
-  assert.deepEqual([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]), ['', '/b', '/c', '/s', '/z', '/other'].map(path => `${site}/glossary${path}`))
+  assert.deepEqual([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]), ['', '?letter=b', '?letter=c', '?letter=s', '?letter=z', '?letter=other'].map(path => `${site}/glossary${path}`))
   assert.doesNotMatch(xml, /lastmod|\?q=|\/artikel\//)
   state.entries = []
   assert.equal([...(await (await get('/sitemap-glossary.xml', 200)).text()).matchAll(/<loc>/g)].length, 1)
@@ -93,8 +105,8 @@ test('sitemap discovers nonempty letters, including null-only, and static/index 
 
 test('disabled feature cannot be enabled by query and never fetches glossary or advertises sitemap', async t => {
   const { state, get, html } = await setup(t, false)
-  for (const path of ['/glossary', '/glossary/b?q=sea&enabled=true', '/glossary/c/cbm'])
-    assert.doesNotMatch(await html(path, 404), /rel="canonical"|data-glossary-entry/)
+  for (const path of ['/glossary', '/glossary/b?q=sea&enabled=true', '/glossary?letter=b&enabled=true', '/glossary/c/cbm'])
+    await get(path, 404, { redirect: 'manual' })
   await get('/api/glossary?enabled=true', 404)
   await get('/sitemap-glossary.xml', 404)
   assert.doesNotMatch(await (await get('/sitemap.xml', 200)).text(), /sitemap-glossary/)
