@@ -7,7 +7,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
 </script>
 
 <template>
-  <div class="mt-6 space-y-8 leading-[1.65] text-text-secondary">
+  <div class="mt-6 space-y-8 text-[16px] leading-[1.65] text-text-secondary">
     <div class="space-y-4">
       <p>
         Banyak bisnis tertarik mengimpor dari China karena pilihan produk dan pemasoknya sangat luas, tetapi begitu masuk, pertanyaan praktis langsung bermunculan. Bagaimana cara memilih supplier? Bagaimana membayarnya jika tidak punya rekening di China? Barang dikirim lewat udara atau laut? Dokumen apa yang harus ada? Dan berapa total biayanya?
@@ -18,7 +18,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
     </div>
 
     <section id="persiapan-impor" class="scroll-mt-28 space-y-4">
-      <h2 class="text-[20px] font-semibold text-primary-500">Apa yang Perlu Disiapkan Sebelum Import dari China?</h2>
+      <h2 class="text-[22px] font-semibold text-primary-500">Apa yang Perlu Disiapkan Sebelum Import dari China?</h2>
       <p>Sebelum memesan, siapkan tiga hal berikut ini:</p>
       <ol class="list-decimal space-y-1 pl-6">
         <li>Kejelasan produk yang akan diimpor.</li>
@@ -58,7 +58,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
     </section>
 
     <section id="langkah-impor" class="scroll-mt-28 space-y-4">
-      <h2 class="text-[20px] font-semibold text-primary-500">7 Langkah Cara Import Barang dari China</h2>
+      <h2 class="text-[22px] font-semibold text-primary-500">7 Langkah Cara Import Barang dari China</h2>
       <p>
         Secara umum, impor dari China berjalan dalam tujuh langkah berurutan: tentukan produk, cari supplier, negosiasi harga, bayar, kirim ke gudang transit, pilih moda kargo, lalu urus dokumen dan terima barang di Indonesia. Melewatkan satu langkah biasanya menimbulkan biaya atau keterlambatan di langkah berikutnya.
       </p>
@@ -127,7 +127,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
     </section>
 
     <section id="pilih-kargo" class="scroll-mt-28 space-y-4">
-      <h2 class="text-[20px] font-semibold text-primary-500">Kargo Udara atau Kargo Laut: Mana yang Cocok?</h2>
+      <h2 class="text-[22px] font-semibold text-primary-500">Kargo Udara atau Kargo Laut: Mana yang Cocok?</h2>
       <p>
         Kargo udara cocok untuk barang yang dibutuhkan cepat atau berukuran kecil, sedangkan kargo laut lebih sesuai untuk volume besar yang tidak mendesak. Pilihan terbaik bergantung pada urgensi, ukuran barang, dan anggaran Anda. Keduanya sama-sama bisa dipakai bergantian sesuai kebutuhan tiap pesanan.
       </p>
@@ -162,7 +162,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
     </section>
 
     <section id="biaya-impor" class="scroll-mt-28 space-y-4">
-      <h2 class="text-[20px] font-semibold text-primary-500">Komponen Biaya Import dari China yang Perlu Dihitung</h2>
+      <h2 class="text-[22px] font-semibold text-primary-500">Komponen Biaya Import dari China yang Perlu Dihitung</h2>
       <p>
         Biaya impor tidak hanya angka kirim. Komponen utamanya adalah harga barang, ongkir lokal di China, biaya transfer atau fee jasa, ongkos kirim udara atau laut, serta pajak dan bea yang perlu diverifikasi ke sumber resmi. Menghitung semuanya sejak awal mencegah selisih antara anggaran dan tagihan akhir. Komponen yang umumnya muncul:
       </p>
@@ -186,7 +186,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
     </section>
 
     <section id="kesalahan-impor" class="scroll-mt-28 space-y-4">
-      <h2 class="text-[20px] font-semibold text-primary-500">Kesalahan Umum Saat Import dari China</h2>
+      <h2 class="text-[22px] font-semibold text-primary-500">Kesalahan Umum Saat Import dari China</h2>
       <p>
         Kesalahan yang paling sering terjadi adalah tidak mengecek status barang sebelum memesan, memilih supplier hanya dari harga, lupa memberi kode marking, dan hanya menghitung ongkos kirim tanpa komponen biaya lain. Semuanya bisa dicegah dengan persiapan di awal.
       </p>
@@ -201,7 +201,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
     </section>
 
     <section id="jasa-forwarder" class="scroll-mt-28 space-y-4">
-      <h2 class="text-[20px] font-semibold text-primary-500">Kapan Sebaiknya Memakai Jasa Forwarder?</h2>
+      <h2 class="text-[22px] font-semibold text-primary-500">Kapan Sebaiknya Memakai Jasa Forwarder?</h2>
       <p>
         Forwarder sebaiknya dipertimbangkan bila bisnis Anda mengimpor secara rutin, tidak punya rekening RMB, belum berpengalaman dengan dokumen impor, atau ingin satu pihak yang mengoordinasikan pengiriman dari gudang China sampai alamat tujuan. Untuk impor sesekali dalam jumlah sangat kecil, proses mandiri mungkin masih memungkinkan.
       </p>
@@ -211,7 +211,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
     </section>
 
     <section id="impor-satu-pintu" class="scroll-mt-28 space-y-4">
-      <h2 class="text-[20px] font-semibold text-primary-500">Impor dari China Lebih Terkendali dengan Satu Pintu di ETH Cargo</h2>
+      <h2 class="text-[22px] font-semibold text-primary-500">Impor dari China Lebih Terkendali dengan Satu Pintu di ETH Cargo</h2>
       <p>Cara import barang dari China sebenarnya bisa dipetakan menjadi langkah yang jelas, asalkan setiap tahap ada yang mengurus.</p>
       <p>
         ETH Cargo adalah forwarder China–Indonesia yang menerima barang di gudang Guangzhou, mengurus pengiriman udara atau laut beserta dokumen impornya, dan mengirimkannya ke Jakarta. Bila diperlukan, kami juga membantu pembelian barang dan pembayaran supplier dalam RMB.
@@ -228,14 +228,14 @@ const guideBanner = illustratedCtaBanners.completeGuide
         <div class="min-w-0">
           <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div class="min-w-0">
-              <h2 id="complete-guide-author" class="text-[24px] font-semibold leading-tight text-text-secondary">{{ blogAuthor.name }}</h2>
-              <p class="mt-1 text-[16px] font-medium text-text-tertiary">{{ blogAuthor.jobTitle }}</p>
+              <h2 id="complete-guide-author" class="text-[26px] font-semibold leading-tight text-text-secondary">{{ blogAuthor.name }}</h2>
+              <p class="mt-1 text-[18px] font-medium text-text-tertiary">{{ blogAuthor.jobTitle }}</p>
             </div>
             <NuxtLink :to="blogAuthor.to" class="inline-flex min-h-11 shrink-0 items-center gap-2 text-[14px] font-medium text-primary-500 hover:text-primary-600 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
               Lihat Profil <ArrowUpRight :size="16" :stroke-width="2" aria-hidden="true" />
             </NuxtLink>
           </div>
-          <p class="mt-5 text-[16px] leading-[1.4] text-text-secondary">{{ blogAuthor.description }}</p>
+          <p class="mt-5 text-[18px] leading-[1.4] text-text-secondary">{{ blogAuthor.description }}</p>
         </div>
       </div>
     </section>
