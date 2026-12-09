@@ -14,39 +14,39 @@ import xDark from '~/assets/images/marketing/X-dark.png'
 
 const tableOfContents = [
   {
-    id: 'persiapan-impor', number: '1', title: 'Apa yang Perlu Disiapkan Sebelum Import dari China?',
+    id: 'persiapan-impor', title: 'Apa yang Perlu Disiapkan Sebelum Import dari China?',
     children: [
-      { id: 'barang-boleh-diimpor', number: '1.1', title: 'Pastikan Barang Boleh Diimpor' },
-      { id: 'data-pesanan', number: '1.2', title: 'Siapkan Data Dasar Pesanan' },
-      { id: 'peran-tiap-pihak', number: '1.3', title: 'Pahami Peran Tiap Pihak' },
+      { id: 'barang-boleh-diimpor', title: 'Pastikan Barang Boleh Diimpor' },
+      { id: 'data-pesanan', title: 'Siapkan Data Dasar Pesanan' },
+      { id: 'peran-tiap-pihak', title: 'Pahami Peran Tiap Pihak' },
     ],
   },
   {
-    id: 'langkah-impor', number: '2', title: '7 Langkah Cara Import Barang dari China',
+    id: 'langkah-impor', title: '7 Langkah Cara Import Barang dari China',
     children: [
-      { id: 'tentukan-produk', number: '2.1', title: 'Tentukan Produk dan Cek Ketentuannya' },
-      { id: 'nilai-supplier', number: '2.2', title: 'Cari dan Nilai Supplier' },
-      { id: 'sepakat-supplier', number: '2.3', title: 'Sepakati Harga, MOQ, dan Syarat dengan Supplier' },
-      { id: 'bayar-supplier', number: '2.4', title: 'Bayar Supplier dalam RMB' },
-      { id: 'gudang-china', number: '2.5', title: 'Kirim Barang ke Gudang Transit di China' },
-      { id: 'pilih-moda', number: '2.6', title: 'Pilih Moda: Udara atau Laut' },
-      { id: 'dokumen-dan-terima', number: '2.7', title: 'Urus Dokumen Impor dan Terima Barang' },
+      { id: 'tentukan-produk', title: 'Tentukan Produk dan Cek Ketentuannya' },
+      { id: 'nilai-supplier', title: 'Cari dan Nilai Supplier' },
+      { id: 'sepakat-supplier', title: 'Sepakati Harga, MOQ, dan Syarat dengan Supplier' },
+      { id: 'bayar-supplier', title: 'Bayar Supplier dalam RMB' },
+      { id: 'gudang-china', title: 'Kirim Barang ke Gudang Transit di China' },
+      { id: 'pilih-moda', title: 'Pilih Moda: Udara atau Laut' },
+      { id: 'dokumen-dan-terima', title: 'Urus Dokumen Impor dan Terima Barang' },
     ],
   },
   {
-    id: 'pilih-kargo', number: '3', title: 'Kargo Udara atau Kargo Laut: Mana yang Cocok?',
+    id: 'pilih-kargo', title: 'Kargo Udara atau Kargo Laut: Mana yang Cocok?',
     children: [
-      { id: 'kargo-laut', number: '3.1', title: 'Kargo Laut untuk Volume Besar' },
-      { id: 'kargo-udara', number: '3.2', title: 'Kargo Udara untuk Barang Mendesak' },
+      { id: 'kargo-laut', title: 'Kargo Laut untuk Volume Besar' },
+      { id: 'kargo-udara', title: 'Kargo Udara untuk Barang Mendesak' },
     ],
   },
   {
-    id: 'biaya-impor', number: '4', title: 'Komponen Biaya Import dari China yang Perlu Dihitung',
-    children: [{ id: 'hitung-cbm', number: '4.1', title: 'Cara Menghitung Volume (CBM)' }],
+    id: 'biaya-impor', title: 'Komponen Biaya Import dari China yang Perlu Dihitung',
+    children: [{ id: 'hitung-cbm', title: 'Cara Menghitung Volume (CBM)' }],
   },
-  { id: 'kesalahan-impor', number: '5', title: 'Kesalahan Umum Saat Import dari China', children: [] },
-  { id: 'jasa-forwarder', number: '6', title: 'Kapan Sebaiknya Memakai Jasa Forwarder?', children: [] },
-  { id: 'impor-satu-pintu', number: '7', title: 'Impor dari China Lebih Terkendali dengan Satu Pintu di ETH Cargo', children: [] },
+  { id: 'kesalahan-impor', title: 'Kesalahan Umum Saat Import dari China', children: [] },
+  { id: 'jasa-forwarder', title: 'Kapan Sebaiknya Memakai Jasa Forwarder?', children: [] },
+  { id: 'impor-satu-pintu', title: 'Impor dari China Lebih Terkendali dengan Satu Pintu di ETH Cargo', children: [] },
 ] as const
 
 const keyPoints = [
@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
           aria-label="Table of Content"
           class="absolute inset-x-0 top-full max-h-[calc(100dvh-7rem)] overflow-y-auto bg-bg-0 px-4 pb-4 pt-3 shadow-[0_14px_28px_rgba(15,23,42,0.14)]"
         >
-          <ol class="space-y-1">
+          <ul role="list" class="space-y-1">
             <li v-for="section in tableOfContents" :key="section.id">
               <button
                 type="button"
@@ -224,10 +224,10 @@ onBeforeUnmount(() => {
                 :aria-current="activeSection === section.id ? 'location' : undefined"
                 @click="selectMobileSection(section.id)"
               >
-                <span class="w-7 shrink-0">{{ section.number }}</span>
+                <span class="w-4 shrink-0" aria-hidden="true">•</span>
                 <span>{{ section.title }}</span>
               </button>
-              <ol class="pl-6">
+              <ul v-if="section.children.length" role="list" class="pl-6">
                 <li v-for="child in section.children" :key="child.id">
                   <button
                     type="button"
@@ -236,27 +236,27 @@ onBeforeUnmount(() => {
                     :aria-current="activeSection === child.id ? 'location' : undefined"
                     @click="selectMobileSection(child.id)"
                   >
-                    <span class="w-7 shrink-0">{{ child.number }}</span>
+                    <span class="w-4 shrink-0" aria-hidden="true">◦</span>
                     <span>{{ child.title }}</span>
                   </button>
                 </li>
-              </ol>
+              </ul>
               <div class="my-2 h-px w-24 bg-border-200" aria-hidden="true" />
             </li>
-          </ol>
+          </ul>
         </nav>
       </Transition>
     </div>
 
     <UiContainer class="pt-5 lg:pt-0">
       <header class="lg:text-center">
-        <p class="text-[16px] font-normal text-primary-700 lg:text-[20px] lg:uppercase">
+        <p class="text-[18px] font-normal text-primary-700 lg:text-[22px] lg:uppercase">
           Dokumentasi Impor
         </p>
-        <h1 class="mt-1 text-[32px] font-semibold leading-tight text-primary-500 lg:mx-auto lg:mt-2 lg:max-w-[850px] lg:text-[48px]">
+        <h1 class="mt-1 text-[34px] font-semibold leading-tight text-primary-500 lg:mx-auto lg:mt-2 lg:max-w-[850px] lg:text-[50px]">
           Cara Import Barang dari China ke Indonesia untuk Bisnis
         </h1>
-        <p class="mt-5 text-[16px] font-normal leading-[1.55] text-text-secondary lg:mx-auto lg:mt-4 lg:max-w-[900px] lg:text-[20px] lg:leading-[1.4]">
+        <p class="mt-5 text-[18px] font-normal leading-[1.55] text-text-secondary lg:mx-auto lg:mt-4 lg:max-w-[900px] lg:text-[22px] lg:leading-[1.4]">
           Pelajari tahapan mudah dan transparan proses pengiriman kargo All-In Door-to-Door bersama ETH Cargo. Mulai dari pemilihan supplier, pengiriman gudang transit China, pengurusan bea cukai, hingga barang tiba di alamat Anda di Indonesia.
         </p>
         <div class="mt-4 flex justify-center lg:hidden">
@@ -283,20 +283,20 @@ onBeforeUnmount(() => {
             aria-label="Table of Content"
             class="flex min-h-[178px] flex-col rounded-2xl border border-border-200 bg-bg-0 p-4 shadow-md"
           >
-            <h2 class="text-[20px] font-medium text-primary-500">
+            <h2 class="text-[22px] font-medium text-primary-500">
               Daftar isi
             </h2>
 
-            <ol class="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1">
+            <ul role="list" class="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1">
               <li v-for="section in tableOfContents" :key="section.id">
                 <div class="flex items-start gap-2">
                   <button
                     type="button"
-                    class="grid min-w-0 flex-1 grid-cols-[20px_1fr] gap-x-1.5 text-left text-[16px] font-medium leading-[1.4] text-text-secondary transition-colors hover:text-primary-500"
+                    class="grid min-w-0 flex-1 grid-cols-[18px_minmax(0,1fr)] gap-x-1.5 text-left text-[16px] font-medium leading-[1.4] text-text-secondary transition-colors hover:text-primary-500"
                     :class="activeSection === section.id ? 'text-primary-500' : ''"
                     @click="scrollToSection(section.id)"
                   >
-                    <span>{{ section.number }}</span>
+                    <span aria-hidden="true">•</span>
                     <span>{{ section.title }}</span>
                   </button>
 
@@ -321,24 +321,24 @@ onBeforeUnmount(() => {
                   class="grid transition-[grid-template-rows,opacity] duration-200"
                   :class="isExpanded(section.id) ? 'mt-2 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
                 >
-                  <ol class="min-h-0 space-y-1 overflow-hidden pl-5">
+                  <ul role="list" class="min-h-0 space-y-1 overflow-hidden pl-5">
                     <li v-for="child in section.children" :key="child.id">
                       <button
                         type="button"
-                        class="grid w-full grid-cols-[24px_1fr] gap-x-1.5 rounded-lg px-2 py-2 text-left text-[14px] font-normal leading-[1.4] transition-colors"
+                        class="grid w-full grid-cols-[20px_minmax(0,1fr)] gap-x-1.5 rounded-lg px-2 py-2 text-left text-[14px] font-normal leading-[1.4] transition-colors"
                         :class="activeSection === child.id
                           ? 'bg-primary-50 text-primary-500'
                           : 'text-text-tertiary hover:bg-primary-50 hover:text-primary-500'"
                         @click="scrollToSection(child.id)"
                       >
-                        <span>{{ child.number }}</span>
+                        <span aria-hidden="true">◦</span>
                         <span>{{ child.title }}</span>
                       </button>
                     </li>
-                  </ol>
+                  </ul>
                 </div>
               </li>
-            </ol>
+            </ul>
           </nav>
 
           <div class="mt-4 shrink-0">
@@ -348,10 +348,10 @@ onBeforeUnmount(() => {
 
         <article class="min-w-0 text-[14px] font-normal leading-[1.65] text-text-secondary">
           <section class="overflow-hidden rounded-xl border border-border-200">
-            <h2 class="bg-border-200 px-4 py-3 text-[14px] font-semibold text-primary-500">
+            <h2 class="bg-border-200 px-4 py-3 text-[16px] font-semibold text-primary-500">
               Key Points
             </h2>
-            <ul class="divide-y divide-border-200 text-[14px]">
+            <ul class="divide-y divide-border-200 text-[16px]">
               <li v-for="(point, index) in keyPoints" :key="point" class="flex gap-3 px-4 py-3" :class="index % 2 ? 'bg-bg-100' : ''">
                 <span class="text-primary-500" aria-hidden="true">–</span>
                 <span>{{ point }}</span>
