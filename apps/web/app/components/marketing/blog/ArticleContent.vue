@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
 
           <MarketingIllustratedCtaBanner
             v-bind="articleBanner"
-            class="mt-4"
+            class="mt-8 xl:mt-10"
             variant="compact"
             :image-top-offset="0"
           />
