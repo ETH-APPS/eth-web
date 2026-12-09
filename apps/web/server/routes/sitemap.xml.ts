@@ -8,7 +8,6 @@ export default defineEventHandler(async (event) => {
   const paths = [
     '/sitemap-page.xml',
     '/sitemap-legalities.xml',
-    ...(useRuntimeConfig(event).public.glossaryEnabled === true ? ['/sitemap-glossary.xml'] : []),
     ...Array.from({ length: pagination.totalPages }, (_, index) => `/sitemap-artikel.xml?page=${index + 1}`),
   ]
   const sitemaps = paths.map(path => [

@@ -125,16 +125,13 @@ glosarium. Keyword null tetap teks biasa.
   akurat terhadap konten, dan 404 tidak membawa canonical/schema konten
   glosarium. Jangan menambah schema glossary/detail yang belum dibutuhkan;
   [rencana SEO](../seo/next-plan.md) memang menundanya.
-- Sitemap existing mengecualikan glosarium placeholder. Setelah konten final
-  tersedia, tambahkan root dan **hanya huruf yang punya entri** ke sitemap
-  dinamis dari API (misalnya sitemap glosarium tersendiri pada sitemap index).
-  Huruf yang hanya berisi keyword tanpa artikel tetap mempunyai konten nyata;
-  sertakan berdasarkan keberadaan entri dan persetujuan editorial, bukan jumlah link.
-  Jangan masukkan route detail istilah, huruf kosong, atau URL artikel sebagai
-  duplikat baru. Jangan isi `lastmod` tanpa tanggal perubahan halaman yang dapat
-  dipercaya. Pertahankan sitemap halaman statis agar tidak bergantung pada
-  API glosarium. Verifikasi origin staging/production, robots, noindex staging,
-  dan target HTTP 200 pada environment yang dirilis.
+- Saat fitur aktif, cantumkan hanya URL canonical `/glossary` di
+  `/sitemap-page.xml`, tanpa filter huruf, parameter pencarian, atau URL
+  artikel terkait. Sitemap halaman tidak bergantung pada API glosarium.
+  `/sitemap-glossary.xml` tidak lagi dicantumkan di index dan mengalihkan
+  request ke sitemap halaman saat fitur aktif. Jangan isi `lastmod` tanpa
+  tanggal perubahan yang dapat dipercaya. Verifikasi origin staging/production,
+  robots, noindex staging, dan target HTTP 200 pada environment yang dirilis.
 - Web tidak menyimpan URL tujuan; slug artikel berasal dari respons API.
   Artikel yang masih direferensikan dilindungi saat delete oleh API. Perubahan
   keyword, pasang tujuan, atau pelepasan tujuan menjadi null terlihat pada
