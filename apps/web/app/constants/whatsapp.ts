@@ -10,23 +10,36 @@ function whatsappUrl(message: string): string {
 export const whatsappConsultationUrl = whatsappUrl(consultationMessage)
 
 interface RmbTransferInquiry {
+  conversion: string
   account: string
   nominal: string
   rate: string
+  rateUpdatedAt: string
   adminFee: string
   total: string
 }
 
-export function rmbTransferWhatsappUrl({ account, nominal, rate, adminFee, total }: RmbTransferInquiry): string {
+const rmbRateUpdateFormat = new Intl.DateTimeFormat('id-ID', {
+  day: '2-digit', month: '2-digit', year: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jakarta',
+})
+
+export function rmbTransferWhatsappUrl({ conversion, account, nominal, rate, rateUpdatedAt, adminFee, total }: RmbTransferInquiry): string {
+  const { day, month, year, hour, minute } = Object.fromEntries(
+    rmbRateUpdateFormat.formatToParts(new Date(rateUpdatedAt)).map(({ type, value }) => [type, value]),
+  )
+  const bullet = '•\u2060  \u2060'
   return whatsappUrl([
-    'Halo tim ETH Cargo, saya ingin konfirmasi estimasi transfer RMB:',
-    `Akun tujuan: ${account}`,
-    `Nominal diterima: ${nominal}`,
-    `Kurs estimasi per ¥ 1: ${rate}`,
-    `Biaya admin: ${adminFee}`,
-    `Total estimasi pembayaran: ${total}`,
-    'Mohon konfirmasi kurs final dan langkah transfernya. Terima kasih.',
-    'ETH-WB',
+    'Halo, saya ingin mengajukan Transfer RMB dengan rincian simulasi berikut:',
+    '',
+    `${bullet}Nilai Konversi: ${conversion}`,
+    `${bullet}Nominal Diterima: ${nominal}`,
+    `${bullet}Akun Tujuan: ${account}`,
+    `${bullet}Kurs Referensi: ${rate} / ¥1 (${day}-${month}-${year}. ${hour}. ${minute})`,
+    `${bullet}Biaya Admin: ${adminFee}`,
+    `${bullet}Total Pembayaran: ${total}`,
+    '',
+    'Mohon konfirmasi kurs berlaku dan instruksi pembayarannya. Terima kasih. ETH-WB',
   ].join('\n'))
 }
 

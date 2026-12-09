@@ -89,15 +89,15 @@ nullable dan katalog pada environment tujuan siap serta konten/copy disetujui
 editorial. Untuk preview lokal, set `NUXT_PUBLIC_GLOSSARY_ENABLED=true`,
 `NUXT_API_BASE_URL` ke origin API privat lokal, dan `NUXT_PUBLIC_SITE_URL` ke
 origin web lokal (wajib untuk sitemap pada build production). Toggle runtime ini
-mengendalikan root, halaman huruf, menu Insights desktop/mobile, footer, BFF dan sitemap;
+mengendalikan glosarium, menu Insights desktop/mobile, footer, BFF dan sitemap;
 tidak ada bypass query. Kembalikan ke `false` untuk menutup semuanya kembali.
 Mulai ulang server setelah mengubah environment. Untuk preview terpisah dari
 server dev yang sudah berjalan, jalankan hasil build dengan `NITRO_PORT=3100`
 dan environment di atas, lalu buka `http://localhost:3100/glossary`.
 
 SSR membaca `GET /glossary` langsung, browser memakai `GET /api/glossary`.
-Pencarian `q` tidak dikirim upstream; keyword tanpa artikel tetap tampil sebagai
-teks. `/glossary/other` berisi `#`; URL detail istilah tetap 404. URL `?q=`
+Filter `letter` dan pencarian `q` tidak dikirim upstream; keyword tanpa artikel tetap tampil sebagai
+teks. `/glossary?letter=other` berisi `#`; URL lama `/glossary/:letter` dialihkan ke filter, dan URL detail istilah tetap 404. URL `?q=`
 mengikuti `noindex, follow` tanpa canonical seperti pencarian artikel.
 
 Setelah `pnpm --filter web build`, jalankan `pnpm --filter web test:glossary`
