@@ -83,11 +83,14 @@ function resetAmounts() {
 
 function openWhatsapp() {
   const total = previewTotal.value
-  if (total === null) return
+  const snapshot = pageRate.value
+  if (total === null || !snapshot) return
   window.open(rmbTransferWhatsappUrl({
+    conversion: formatRmbTotal(conversionIdr.value, true),
     account: account.value,
     nominal: formatRmb(nominalRmb.value),
-    rate: formatRmbRate(rate.value, true),
+    rate: formatRmbRate(snapshot.estimatedRate, true),
+    rateUpdatedAt: snapshot.sourceFetchedAt,
     adminFee: formatRmbTotal(adminIdr.value, true),
     total: formatRmbTotal(total, true),
   }), '_blank', 'noopener,noreferrer')

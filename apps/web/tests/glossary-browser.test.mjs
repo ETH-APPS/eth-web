@@ -86,10 +86,13 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
     await c('Input.dispatchKeyEvent', { ...params, type: 'keyUp' })
   }
   const input = '#glossary-search'
+  const typeSearch = value => js(`{const input=${q(input)}; input.focus(); input.value=${JSON.stringify(value)}; input.dispatchEvent(new Event('input',{bubbles:true}));}`)
+  const query = `new URLSearchParams(location.search).get('q')`
+  const letterQuery = `new URLSearchParams(location.search).get('letter')`
+  const letterIs = value => `location.pathname === '/glossary' && ${letterQuery} === ${JSON.stringify(value)}`
   const search = async value => {
-    await js(`{const input=${q(input)}; input.value=${JSON.stringify(value)}; input.dispatchEvent(new Event('input',{bubbles:true})); input.focus()}`)
-    await key('Enter', 13)
-    await wait(`(new URLSearchParams(location.search).get('q') || '') === ${JSON.stringify(value)}`)
+    await typeSearch(value)
+    await wait(`${query} === ${JSON.stringify(value || null)}`)
   }
   const nav = '[data-glossary] nav'
   const desktop = '#navigation-trigger-Insights'
@@ -156,38 +159,84 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
   await click('[data-glossary] [role="alert"] + button')
   await wait(has('32 istilah'))
   assert.ok(urls.some(url => url === `${web.origin}/api/glossary`))
-  assert.equal(await js(`!!${q(`${nav} a[href="/glossary/a"]`)}`), false)
-  assert.equal(await js(`!!${q(`${nav} a[href="/glossary/other"]`)}`), true)
+  assert.equal(await js(`!!${q(`${nav} a[href="/glossary?letter=a"]`)}`), false)
+  assert.equal(await js(`!!${q(`${nav} a[href="/glossary?letter=other"]`)}`), true)
   assert.match(await js(`${q(toggle)}.textContent`), /View more \(\+23\)/)
   assert.equal(await js(`${q('#glossary-extra-c')}.inert`), true)
+  const counter = '[data-glossary] [role="status"]'
+  assert.ok(await js(`${q(`${counter} [aria-hidden="true"]`)}?.offsetWidth > 0`))
+  const color = selector => `getComputedStyle(${q(selector)}).color`
+  const headingB = color('#glossary-title-b')
+  const headingC = color('#glossary-title-c')
+  const primary = await js(color('[data-glossary] header h1'))
+  const idle = await js(headingB)
+  assert.notEqual(idle, primary)
+  const move = (x, y) => c('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  const hover = async selector => {
+    const [x, y] = await js(`(() => {
+      const el = ${q(selector)};
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const r = el.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    })()`)
+    await move(x, y)
+  }
+  await hover(`${term('b')} > span`)
+  await wait(`${headingB} === ${JSON.stringify(primary)}`)
+  assert.equal(await js(headingC), idle)
+  await move(0, 0)
+  await wait(`${headingB} === ${JSON.stringify(idle)}`)
   const reads = api.state.reads.length
   await js(`${q(toggle)}.focus()`)
   assert.equal(await js(`document.activeElement === ${q(toggle)}`), true)
   await key('Enter', 13)
   await wait(`!${q('#glossary-extra-c')}.inert`)
   assert.equal(await js(`document.activeElement === ${q(toggle)}`), true)
+  await key('Tab', 9, 8)
+  await wait(`document.activeElement === ${q(`${term('deep')} a`)} && ${headingC} === ${JSON.stringify(primary)}`)
+  await key('Tab', 9)
+  await wait(`document.activeElement === ${q(toggle)} && ${headingC} === ${JSON.stringify(idle)}`)
   assert.equal(await js(`!!${q(`${term('cbm')} a, ${term('cbm')} button, ${term('cbm')} [tabindex]`)}`), false)
   await click(`${term('cbm')} > span`)
   assert.equal(await js('location.pathname'), '/glossary')
+  await typeSearch('SEA')
+  assert.equal(await js(query), null)
+  assert.ok(await js(has('32 istilah')))
   await search('SEA FREIGHT')
   await wait(has('3 istilah'))
+  assert.ok(await js(`document.activeElement === ${q(input)}`))
+  assert.equal(await js(`!!${q(`${counter} [aria-hidden="true"]`)}`), false)
   assert.equal(await js(`document.querySelectorAll('[data-glossary] section').length`), 3)
-  await click(`${nav} a[href^="/glossary/c?"]`)
-  await wait(`location.pathname === '/glossary/c' && ${has('1 istilah')}`)
+  await js(`window.glossarySearchBeforeFilter = ${q(input)}`)
+  await click(`${nav} a[href^="/glossary?letter=c&"]`)
+  await wait(`${letterIs('c')} && ${has('1 istilah')}`)
+  assert.ok(await js(`window.glossarySearchBeforeFilter === ${q(input)}`), 'letter filter does not remount the page')
   assert.equal(await js(`${q(`${nav} [aria-current="page"]`)}.textContent.trim()`), 'C')
   assert.equal(await js('new URLSearchParams(location.search).get("q")'), 'SEA FREIGHT')
   await click('[data-glossary] header a')
-  await wait(`location.pathname === '/glossary' && ${has('3 istilah')}`)
+  await wait(`${letterIs(null)} && ${has('3 istilah')}`)
   await js('history.back()')
-  await wait(`location.pathname === '/glossary/c' && ${has('1 istilah')}`)
+  await wait(`${letterIs('c')} && ${has('1 istilah')}`)
   await js('history.forward()')
-  await wait(`location.pathname === '/glossary' && ${has('3 istilah')}`)
+  await wait(`${letterIs(null)} && ${has('3 istilah')}`)
   await search('Contoh')
   await wait(`${q(toggle)}?.getAttribute('aria-expanded') === 'false' && ${has('25 istilah')}`)
   assert.equal(api.state.reads.length, reads)
   await c('Page.reload')
   await wait(`${hydrated} && ${q(input)}?.value === 'Contoh' && ${has('25 istilah')}`)
+  await typeSearch('unknown')
   await search('')
+  await wait(`location.pathname === '/glossary' && ${has('32 istilah')} && !!${q('#glossary-title-b')}`)
+  await delay(350)
+  assert.equal(await js(query), null)
+  assert.ok(await js(`document.activeElement === ${q(input)}`))
+
+  await click(`${nav} a[href="/glossary?letter=c"]`)
+  await wait(`${letterIs('c')} && ${has('28 istilah')}`)
+  await search('SEA FREIGHT')
+  await wait(has('1 istilah'))
+  await search('')
+  await wait(`${letterIs(null)} && ${has('32 istilah')} && !!${q('#glossary-title-b')}`)
 
   const artifacts = process.env.GLOSSARY_BROWSER_ARTIFACTS ?? join(tmpdir(), 'web-glossary-artifacts')
   await mkdir(artifacts, { recursive: true })
@@ -212,12 +261,12 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
     assert.ok(await js(`[...document.querySelectorAll(${JSON.stringify(footerLink)})].some(link => { const r = link.getBoundingClientRect(); return link.checkVisibility() && r.width > 0 && r.left >= 0 && r.right <= document.documentElement.clientWidth })`), `${width}: footer link overflow`)
     if (width < 1024)
       assert.ok(await js(`[...document.querySelectorAll('${nav} a,[data-glossary] button')].every(e => e.offsetHeight >= 44 && e.offsetWidth >= 44)`), `${width}: touch controls`)
-    await click(`${nav} a[href="/glossary/c"]`)
-    await wait(`location.pathname === '/glossary/c' && ${has('28 istilah')}`)
+    await click(`${nav} a[href="/glossary?letter=c"]`)
+    await wait(`${letterIs('c')} && ${has('28 istilah')}`)
     assert.ok(await js('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), `${width} letter overflow`)
     if (width === 390 || width === 1440) { await js('window.scrollTo(0,0)'); await shot(`glossary-letter-${width}.png`) }
     await click('[data-glossary] header a')
-    await wait(`location.pathname === '/glossary' && ${q(toggle)}?.getAttribute('aria-expanded') === 'false'`)
+    await wait(`${letterIs(null)} && ${q(toggle)}?.getAttribute('aria-expanded') === 'false'`)
     t.diagnostic(`${width}×${height}: root, letter, long term, controls and navbar OK`)
   }
 
@@ -234,7 +283,7 @@ test('glossary browser: menus, loading, retry, URL history, nullable links and r
     }
   }
   api.state.mode = 503
-  await open(web.origin, '/glossary/c', has('Coba lagi'))
+  await open(web.origin, '/glossary?letter=c', has('Coba lagi'))
   api.state.mode = 200
   await click('[data-glossary] [role="alert"] + button')
   await wait(`!!${q(term('same'))} && ${has('1 istilah')}`)

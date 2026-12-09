@@ -258,15 +258,19 @@ async function testTransferInputs(tab, page) {
   const { url, windowName, userGesture } = tab.openedWindows.at(-1)
   const draft = new URL(url)
   assert.equal(`${draft.origin}${draft.pathname}`, 'https://wa.me/6281323459722')
+  const [date, time] = new Date(Date.parse(fixture.state.sourceFetchedAt) + 7 * 60 * 60 * 1000).toISOString().split('T')
+  const update = `${date.slice(2).split('-').reverse().join('-')}. ${time.slice(0, 2)}. ${time.slice(3, 5)}`
   assert.equal(draft.searchParams.get('text'), [
-    'Halo tim ETH Cargo, saya ingin konfirmasi estimasi transfer RMB:',
-    'Akun tujuan: WeChat Pay',
-    'Nominal diterima: ¥ 340.00',
-    'Kurs estimasi per ¥ 1: Rp 2,941.15',
-    'Biaya admin: Rp 147,058',
-    'Total estimasi pembayaran: Rp 1,147,049',
-    'Mohon konfirmasi kurs final dan langkah transfernya. Terima kasih.',
-    'ETH-WB',
+    'Halo, saya ingin mengajukan Transfer RMB dengan rincian simulasi berikut:',
+    '',
+    '•⁠  ⁠Nilai Konversi: Rp 1,000,000',
+    '•⁠  ⁠Nominal Diterima: ¥ 340.00',
+    '•⁠  ⁠Akun Tujuan: WeChat Pay',
+    `•⁠  ⁠Kurs Referensi: Rp 2,941.15 / ¥1 (${update})`,
+    '•⁠  ⁠Biaya Admin: Rp 147,058',
+    '•⁠  ⁠Total Pembayaran: Rp 1,147,049',
+    '',
+    'Mohon konfirmasi kurs berlaku dan instruksi pembayarannya. Terima kasih. ETH-WB',
   ].join('\n'))
   assert.equal(windowName, '_blank')
   assert.equal(userGesture, true)
