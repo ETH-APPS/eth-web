@@ -13,6 +13,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     apiBaseUrl: 'http://localhost:3001',
     cmsOrigin: 'http://localhost:3002',
+    public: { guidePublicUrl: 'https://ethcargoindo.com/cara-import-barang-dari-china' },
     session: {
       name: 'eth-cms-session',
       maxAge: 60 * 60 * 24 * 30,

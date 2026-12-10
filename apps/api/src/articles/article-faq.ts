@@ -5,7 +5,7 @@ import type { ArticleFaqDto } from './dto/article-faq.dto.js';
 const allowedTags = ['p', 'strong', 'em', 'br', 'a', 'ul', 'ol', 'li'];
 const linkAttributes = ['href', 'target', 'rel'];
 
-function isFaqHref(href: string | undefined) {
+export function isFaqHref(href: string | undefined) {
   if (!href || /[\\\s\p{Cc}]/u.test(href)) return false;
   if (href.startsWith('/')) return !href.startsWith('//');
   if (!/^https?:\/\/[^/]/i.test(href)) return false;
