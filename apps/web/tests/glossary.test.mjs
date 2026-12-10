@@ -20,6 +20,12 @@ function assertParentCanonical(html) {
   assert.deepEqual([...html.matchAll(/rel="canonical" href="([^"]+)"/g)].map(match => match[1]), [`${site}/glossary`])
 }
 
+function glossarySitemapLocations(xml) {
+  return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)]
+    .map(match => match[1])
+    .filter(url => /^\/glossary(?:$|\/)/.test(new URL(url).pathname))
+}
+
 test('SSR renders full nullable catalog, filters locally, and distinguishes valid letter, 404 and empty', async t => {
   const { state, html } = await setup(t, true)
   const root = await html('/glossary')
@@ -93,20 +99,22 @@ test('upstream outage and invalid response are not an empty catalog or a letter 
     const page = await html('/glossary?letter=c', 502)
     assert.match(page, /Coba lagi/)
     assert.doesNotMatch(page, /Belum ada istilah|rel="canonical"/)
-    await get('/sitemap-glossary.xml', status)
-    assert.doesNotMatch(await (await get('/sitemap-page.xml', 200)).text(), /\/glossary(?:<|\/)/)
   }
 })
 
-test('glossary sitemap lists only the canonical parent and the index does not fetch the glossary', async t => {
+test('page sitemap lists only the canonical glossary and does not depend on its API', async t => {
   const { state, get } = await setup(t, true)
   const index = await (await get('/sitemap.xml', 200)).text()
-  assert.ok(index.includes(`${site}/sitemap-glossary.xml`))
+  assert.ok(index.includes(`${site}/sitemap-page.xml`))
+  assert.doesNotMatch(index, /sitemap-glossary/)
+  const legacy = await get('/sitemap-glossary.xml', 301, { redirect: 'manual' })
+  assert.equal(legacy.headers.get('location'), '/sitemap-page.xml')
+  const sitemap = await get('/sitemap-page.xml', 200)
+  assert.match(sitemap.headers.get('content-type'), /application\/xml/)
+  assert.deepEqual(glossarySitemapLocations(await sitemap.text()), [`${site}/glossary`])
+  state.mode = 503
+  assert.deepEqual(glossarySitemapLocations(await (await get('/sitemap-page.xml', 200)).text()), [`${site}/glossary`])
   assert.deepEqual(state.reads, [])
-  const xml = await (await get('/sitemap-glossary.xml', 200)).text()
-  assert.deepEqual([...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map(match => match[1]), [`${site}/glossary`])
-  state.entries = []
-  assert.equal([...(await (await get('/sitemap-glossary.xml', 200)).text()).matchAll(/<loc>/g)].length, 1)
 })
 
 test('disabled feature cannot be enabled by query and never fetches glossary or advertises sitemap', async t => {
@@ -116,5 +124,6 @@ test('disabled feature cannot be enabled by query and never fetches glossary or 
   await get('/api/glossary?enabled=true', 404)
   await get('/sitemap-glossary.xml', 404)
   assert.doesNotMatch(await (await get('/sitemap.xml', 200)).text(), /sitemap-glossary/)
+  assert.deepEqual(glossarySitemapLocations(await (await get('/sitemap-page.xml', 200)).text()), [])
   assert.deepEqual(state.reads, [])
 })
