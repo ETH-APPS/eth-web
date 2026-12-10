@@ -21,6 +21,7 @@ export const cmsNavigation: CmsNavigationGroup[] = [
     label: 'Konten',
     items: [
       { label: 'Artikel', to: '/articles', icon: 'article' },
+      { label: 'Halaman panduan', to: '/halaman-panduan', icon: 'glossary' },
       { label: 'Banner', to: '/articles/banners', icon: 'banner' },
       { label: 'Kategori & Tag', to: '/articles/categories', icon: 'category' },
       { label: 'Glosarium', to: '/glossary', icon: 'glossary' },

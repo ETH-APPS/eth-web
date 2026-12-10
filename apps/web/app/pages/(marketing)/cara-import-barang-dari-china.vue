@@ -1,87 +1,55 @@
 <script setup lang="ts">
-import articleImage from '~/assets/images/marketing/article.png'
-import { faqContentByPath, homeFaqContent } from '~/constants/faq'
-import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
+import type { ApiEnvelope } from '#shared/types/api'
+import type { PublishedImportGuide } from '#shared/types/import-guide'
 
-definePageMeta({
-  layout: 'marketing',
-})
+definePageMeta({ layout: 'marketing' })
 
-const pageDescription = 'Panduan lengkap proses impor, pemilihan metode pengiriman, dokumen, dan pemantauan kargo bersama ETH Cargo.'
-const siteUrl = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useRequestURL().origin : '')
-
-if (siteUrl) {
-  const homepage = new URL('/', siteUrl).href
-  const articleUrl = new URL('/cara-import-barang-dari-china', homepage).href
-
-  useHead({
-    script: [{
-      key: 'complete-guide-article-schema',
-      type: 'application/ld+json',
-      innerHTML: JSON.stringify({
-        '@context': 'https://schema.org',
-        '@type': 'Article',
-        '@id': articleUrl + '#article',
-        url: articleUrl,
-        mainEntityOfPage: articleUrl,
-        headline: 'Panduan Lengkap Cara Import Barang dari China',
-        description: pageDescription,
-        image: new URL(articleImage, homepage).href,
-        publisher: {
-          '@type': 'Organization',
-          '@id': homepage + '#organization',
-          name: 'ETH Cargo',
-          url: homepage,
-        },
-      }).replace(/</g, '\\u003c'),
-    }],
-  })
+const event = useRequestEvent()
+if (event) useResponseHeader('cache-control').value = 'no-store'
+const { data, error } = await useFetch<ApiEnvelope<PublishedImportGuide>>('/api/pages/import-china-guide')
+if (error.value || !data.value?.data) {
+  const missing = error.value?.statusCode === 404
+  throw createError({ statusCode: missing ? 404 : 502, statusMessage: missing ? 'Import guide not published' : 'Import guide unavailable', fatal: true })
 }
 
+const guide = data.value.data
+const path = '/cara-import-barang-dari-china'
+const siteUrl = useRuntimeConfig().public.siteUrl || (import.meta.dev ? useRequestURL().origin : 'https://ethcargoindo.com')
+const homepage = new URL('/', siteUrl).href
+const articleUrl = new URL(path, homepage).href
+
 useHead({
-  meta: [
-    { name: 'keywords', content: 'cara import barang dari china' }
-  ]
+  link: [{ key: 'canonical', rel: 'canonical', href: articleUrl }],
+  meta: guide.seoKeywords.length ? [{ name: 'keywords', content: guide.seoKeywords.join(', ') }] : [],
 })
 
 useSeoMeta({
-  title: 'Cara Import Barang dari China: Langkah Lengkap | ETH Cargo',
-  description: 'Langkah impor barang dari China ke Indonesia: pilih supplier, kode marking, kirim ke gudang, kargo, hingga dokumen impor. Baca panduannya.',
-  ogTitle: 'Cara Import Barang dari China: Langkah Lengkap | ETH Cargo',
-  ogDescription: 'Langkah impor barang dari China ke Indonesia: pilih supplier, kode marking, kirim ke gudang, kargo, hingga dokumen impor. Baca panduannya.',
+  title: guide.seoTitle,
+  description: guide.seoDescription,
+  ogTitle: guide.seoTitle,
+  ogDescription: guide.seoDescription,
   ogType: 'article',
 })
-
-const faqContent = faqContentByPath['/cara-import-barang-dari-china'] ?? homeFaqContent
-const completeGuideBanner = illustratedCtaBanners.completeGuide
 </script>
 
 <template>
-  <MarketingSectionsCompleteGuideContent />
+  <MarketingSectionsCompleteGuideContent :guide="guide" />
   <MarketingSectionsFaq
-    :content="faqContent"
+    v-if="guide.faq"
+    :title="guide.faq.title"
+    :content="guide.faq"
     section-id="complete-guide-faq"
-    :default-open-index="1"
-  />
-  <!-- <div id="complete-guide-quote" class="pb-8 lg:pb-16">
-    <UiContainer wide>
-      <MarketingIllustratedCtaBanner
-        v-bind="completeGuideBanner"
-        variant="standard"
-        image-alt="Ilustrasi panduan strategi impor B2B dari China"
-      />
-    </UiContainer>
-    <MarketingSectionsQuoteBanner
-      class="lg:hidden"
-      section-id="complete-guide-mobile-quote"
-      compact
-      :title="completeGuideBanner.title"
-      :description="completeGuideBanner.description"
-      email-label="Atau hubungi kami via email:"
-      :email="completeGuideBanner.email"
-      :cta-label="completeGuideBanner.ctaLabel"
-      :cta-to="completeGuideBanner.ctaTo"
-      :show-image="false"
-    />
-  </div> -->
+    :default-open-index="guide.faq.items.length > 1 ? 1 : 0"
+  >
+    <template #answer="{ index }">
+      <div class="guide-faq-answer min-w-0 wrap-anywhere text-[16px] font-normal leading-[1.55] text-text-secondary" v-html="guide.faq.items[index]?.answerHtml" />
+    </template>
+  </MarketingSectionsFaq>
 </template>
+
+<style scoped>
+.guide-faq-answer :deep(ul) { list-style: disc; padding-inline-start: 1.25rem; }
+.guide-faq-answer :deep(ol) { list-style: decimal; padding-inline-start: 1.25rem; }
+.guide-faq-answer :deep(a) { color: var(--color-primary-500); text-decoration: underline; }
+.guide-faq-answer :deep(* + *) { margin-block-start: .5rem; }
+</style>

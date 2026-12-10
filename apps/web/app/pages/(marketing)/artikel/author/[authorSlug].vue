@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import linkedinIcon from '~/assets/images/marketing/linkedin.png'
 import { articleCard } from '~/utils/articlePresentation'
+import type { ApiEnvelope } from '#shared/types/api'
+import type { PublishedImportGuide } from '#shared/types/import-guide'
 
 definePageMeta({
   layout: 'marketing',
@@ -20,22 +22,34 @@ catch (cause) {
 const route = useRoute()
 const authorSlug = computed(() => String(route.params.authorSlug ?? ''))
 const authorArticles = computed(() => (catalog.data.value ?? []).filter(article => article.author.slug === authorSlug.value))
-if (!authorArticles.value.length)
-  throw createError({ statusCode: 404, statusMessage: 'Penulis tidak ditemukan' })
+let guideAuthor: PublishedImportGuide['author'] = null
+if (!authorArticles.value.length) {
+  // The guide is not an Article and must not appear in this author's article list.
+  const { data, error: guideError } = await useFetch<ApiEnvelope<PublishedImportGuide>>('/api/pages/import-china-guide')
+  if (guideError.value && guideError.value.statusCode !== 404)
+    throw createError({ statusCode: 502, statusMessage: 'Profil penulis belum dapat dimuat' })
+  const author = data.value?.data.author
+  if (!author || author.slug !== authorSlug.value)
+    throw createError({ statusCode: 404, statusMessage: 'Penulis tidak ditemukan' })
+  guideAuthor = author
+}
 const detail = usePublishedArticle(() => authorArticles.value[0]?.slug ?? '')
-try {
-  await detail.suspense()
-  if (detail.error.value)
-    throw detail.error.value
+if (!guideAuthor) {
+  try {
+    await detail.suspense()
+    if (detail.error.value)
+      throw detail.error.value
+  }
+  catch (cause) {
+    throw createError({ statusCode: 502, statusMessage: 'Profil penulis belum dapat dimuat', cause })
+  }
 }
-catch (cause) {
-  throw createError({ statusCode: 502, statusMessage: 'Profil penulis belum dapat dimuat', cause })
-}
+const profile = computed(() => detail.data.value?.author ?? guideAuthor)
 const blogAuthor = computed(() => ({
-  name: detail.data.value?.author.name ?? '',
-  jobTitle: detail.data.value?.author.jobTitle ?? '',
-  description: detail.data.value?.author.bio ?? '',
-  linkedinUrl: detail.data.value?.author.linkedinUrl ?? '',
+  name: profile.value?.name ?? '',
+  jobTitle: profile.value?.jobTitle ?? '',
+  description: profile.value?.bio ?? '',
+  linkedinUrl: profile.value?.linkedinUrl ?? '',
   to: `/artikel/author/${encodeURIComponent(authorSlug.value)}`,
   searchTo: `/artikel/author/${encodeURIComponent(authorSlug.value)}/search`,
 }))
@@ -77,6 +91,7 @@ useSeoMeta({
               </div>
 
               <a
+                v-if="blogAuthor.linkedinUrl"
                 :href="blogAuthor.linkedinUrl"
                 :aria-label="`LinkedIn ${blogAuthor.name}`"
                 target="_blank"
@@ -104,7 +119,7 @@ useSeoMeta({
     <NuxtPage v-if="isAuthorSearchPage" />
 
     <MarketingBlogAllArticles
-      v-else-if="!isPending && !error"
+      v-else-if="!isPending && !error && allArticles.length"
       variant="author"
       :author-name="blogAuthor.name"
       :author-search-to="blogAuthor.searchTo"

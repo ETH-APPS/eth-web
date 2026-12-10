@@ -51,6 +51,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [article-cms/03-faq-api-plan.md](article-cms/03-faq-api-plan.md) | Rencana, verifikasi API lokal, dan handoff FAQ per artikel. CMS/web dan deployment menyusul. |
 | [article-cms/04-faq-cms-plan.md](article-cms/04-faq-cms-plan.md) | Form/editor FAQ CMS, hasil verifikasi lokal, dan handoff ke web. Belum dirilis. |
 | [article-cms/05-faq-web-plan.md](article-cms/05-faq-web-plan.md) | Implementasi dan verifikasi lokal render FAQ publik, SSR, aksesibilitas, responsive, dan regresi layanan. Belum dirilis. |
+| [article-cms/09-import-guide-cms-plan.md](article-cms/09-import-guide-cms-plan.md) | Implementasi dan verifikasi lokal API → CMS → web untuk panduan impor tanpa perubahan URL atau kewajiban cover. Belum dirilis. |
 | [cms/00-phases.md](cms/00-phases.md) | Fase UI, sesi, create, dan rilis dashboard CMS; beberapa catatan branch lama bersifat riwayat. |
 | [cms/01-frontend-plan.md](cms/01-frontend-plan.md) | Struktur halaman CMS, integrasi form, HTTP, dan sesi. |
 | [cms/02-deployment-plan.md](cms/02-deployment-plan.md) | Checklist serta catatan rinci bootstrap CMS/API/database. Baca status terbaru di bagian atas. |

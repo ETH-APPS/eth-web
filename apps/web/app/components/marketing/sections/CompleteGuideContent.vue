@@ -11,54 +11,15 @@ import threadsDark from '~/assets/images/marketing/Threads-dark.png'
 import tiktokDark from '~/assets/images/marketing/Tiktok-dark.png'
 import whatsappImage from '@eth/ui/whatsapp.png'
 import xDark from '~/assets/images/marketing/X-dark.png'
+import type { PublishedImportGuide } from '#shared/types/import-guide'
+import { formatImportGuideBody } from '~/utils/importGuideBody'
 
-const tableOfContents = [
-  {
-    id: 'persiapan-impor', title: 'Apa yang Perlu Disiapkan Sebelum Import dari China?',
-    children: [
-      { id: 'barang-boleh-diimpor', title: 'Pastikan Barang Boleh Diimpor' },
-      { id: 'data-pesanan', title: 'Siapkan Data Dasar Pesanan' },
-      { id: 'peran-tiap-pihak', title: 'Pahami Peran Tiap Pihak' },
-    ],
-  },
-  {
-    id: 'langkah-impor', title: '7 Langkah Cara Import Barang dari China',
-    children: [
-      { id: 'tentukan-produk', title: 'Tentukan Produk dan Cek Ketentuannya' },
-      { id: 'nilai-supplier', title: 'Cari dan Nilai Supplier' },
-      { id: 'sepakat-supplier', title: 'Sepakati Harga, MOQ, dan Syarat dengan Supplier' },
-      { id: 'bayar-supplier', title: 'Bayar Supplier dalam RMB' },
-      { id: 'gudang-china', title: 'Kirim Barang ke Gudang Transit di China' },
-      { id: 'pilih-moda', title: 'Pilih Moda: Udara atau Laut' },
-      { id: 'dokumen-dan-terima', title: 'Urus Dokumen Impor dan Terima Barang' },
-    ],
-  },
-  {
-    id: 'pilih-kargo', title: 'Kargo Udara atau Kargo Laut: Mana yang Cocok?',
-    children: [
-      { id: 'kargo-laut', title: 'Kargo Laut untuk Volume Besar' },
-      { id: 'kargo-udara', title: 'Kargo Udara untuk Barang Mendesak' },
-    ],
-  },
-  {
-    id: 'biaya-impor', title: 'Komponen Biaya Import dari China yang Perlu Dihitung',
-    children: [{ id: 'hitung-cbm', title: 'Cara Menghitung Volume (CBM)' }],
-  },
-  { id: 'kesalahan-impor', title: 'Kesalahan Umum Saat Import dari China', children: [] },
-  { id: 'jasa-forwarder', title: 'Kapan Sebaiknya Memakai Jasa Forwarder?', children: [] },
-  { id: 'impor-satu-pintu', title: 'Impor dari China Lebih Terkendali dengan Satu Pintu di ETH Cargo', children: [] },
-] as const
-
-const keyPoints = [
-  'Cara import barang dari China terdiri dari menentukan produk, memilih supplier, menyepakati harga, mengirim ke gudang transit, memilih kargo udara atau laut, lalu mengurus dokumen impor sampai barang tiba.',
-  'Kargo udara dihitung berdasarkan berat (kg), sedangkan kargo laut berdasarkan volume (CBM = P × L × T dalam cm / 1.000.000). Estimasi waktu dapat berubah sesuai jadwal dan proses pengiriman.',
-  'Barang larangan atau pembatasan (lartas) perlu dicek izin dan ketentuan resminya sebelum dipesan, bukan setelah barang dikirim.',
-  'Biaya impor mencakup harga barang, ongkir lokal China, biaya transfer, ongkos kirim, serta pajak dan bea yang perlu diverifikasi ke sumber resmi.',
-  'Layanan forwarder dapat membantu mengurus pembelian, pembayaran RMB, pengiriman, dan dokumen dalam satu pintu.',
-]
+const props = defineProps<{ guide: PublishedImportGuide }>()
+const body = computed(() => formatImportGuideBody(props.guide.bodyHtml))
+const tableOfContents = computed(() => body.value.toc)
 
 const expandedSections = ref<string[]>([])
-const activeSection = ref('persiapan-impor')
+const activeSection = ref(tableOfContents.value[0]?.id ?? '')
 const isMobileTocOpen = ref(false)
 const shareUrl = ref('')
 const copied = ref(false)
@@ -151,7 +112,7 @@ async function copyGuideLink() {
 
 onMounted(() => {
   shareUrl.value = window.location.href
-  headingElements = tableOfContents.flatMap(section => [
+  headingElements = tableOfContents.value.flatMap(section => [
     document.getElementById(section.id),
     ...section.children.map(child => document.getElementById(child.id)),
   ]).filter((heading): heading is HTMLElement => Boolean(heading))
@@ -251,13 +212,13 @@ onBeforeUnmount(() => {
     <UiContainer class="pt-5 lg:pt-0">
       <header class="lg:text-center">
         <p class="text-[18px] font-normal text-primary-700 lg:text-[22px] lg:uppercase">
-          Dokumentasi Impor
+          {{ guide.eyebrow }}
         </p>
         <h1 class="mt-1 text-[34px] font-semibold leading-tight text-primary-500 lg:mx-auto lg:mt-2 lg:max-w-[850px] lg:text-[50px]">
-          Cara Import Barang dari China ke Indonesia untuk Bisnis
+          {{ guide.title }}
         </h1>
         <p class="mt-5 text-[18px] font-normal leading-[1.55] text-text-secondary lg:mx-auto lg:mt-4 lg:max-w-[900px] lg:text-[22px] lg:leading-[1.4]">
-          Pelajari tahapan mudah dan transparan proses pengiriman kargo All-In Door-to-Door bersama ETH Cargo. Mulai dari pemilihan supplier, pengiriman gudang transit China, pengurusan bea cukai, hingga barang tiba di alamat Anda di Indonesia.
+          {{ guide.intro }}
         </p>
         <div class="mt-4 flex justify-center lg:hidden">
           <NuxtLink
@@ -352,24 +313,21 @@ onBeforeUnmount(() => {
               Key Points
             </h2>
             <ul class="divide-y divide-border-200 text-[16px]">
-              <li v-for="(point, index) in keyPoints" :key="point" class="flex gap-3 px-4 py-3" :class="index % 2 ? 'bg-bg-100' : ''">
+              <li v-for="(point, index) in guide.keyPoints" :key="index" class="flex gap-3 px-4 py-3" :class="index % 2 ? 'bg-bg-100' : ''">
                 <span class="text-primary-500" aria-hidden="true">–</span>
                 <span>{{ point }}</span>
               </li>
             </ul>
           </section>
 
-          <MarketingSectionsCompleteGuideArticleBody />
+          <MarketingSectionsCompleteGuideArticleBody :html="body.html" :author="guide.author" />
 
           <div class="mt-10 border-y border-border-200 py-5">
-            <div class="flex items-center gap-3">
+            <div v-if="guide.tags.length" class="flex flex-wrap items-center gap-3">
               <span class="text-[14px] font-normal text-text-tertiary">Tag</span>
               <span aria-hidden="true" class="h-px w-6 bg-border-200" />
-              <NuxtLink to="/artikel/tags?tag=FCL%20Cargo" class="rounded-md bg-primary-500 px-2.5 py-1 text-[14px] font-normal text-white hover:bg-primary-600">
-                FCL Cargo
-              </NuxtLink>
-              <NuxtLink to="/artikel/tags?tag=Sea%20Freight" class="rounded-md bg-primary-500 px-2.5 py-1 text-[14px] font-normal text-white hover:bg-primary-600">
-                Sea Freight
+              <NuxtLink v-for="tag in guide.tags" :key="tag.id" :to="{ path: '/artikel/tags', query: { tag: tag.name } }" class="wrap-anywhere rounded-md bg-primary-500 px-2.5 py-1 text-[14px] font-normal text-white hover:bg-primary-600">
+                {{ tag.name }}
               </NuxtLink>
             </div>
 
