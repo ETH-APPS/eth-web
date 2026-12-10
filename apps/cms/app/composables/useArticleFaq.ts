@@ -2,19 +2,20 @@ import type { ArticleDraft, DraftArticleFaq, PublishedArticle } from '#shared/ty
 import { getArticle } from '~/services/api/articles'
 import { faqLimits, inspectFaqAnswer } from '~/utils/article-faq'
 
-export function useArticleFaq(initial?: PublishedArticle, draft?: ArticleDraft) {
+export function useArticleFaq(initial?: PublishedArticle, draft?: ArticleDraft, options?: { defaultTitle: string }) {
   const { $api } = useNuxtApp()
   const original = draft ? draft.payload?.faq : initial?.faq
   const state = ref<'enabled' | 'disabled' | 'unknown'>(original ? 'enabled' : original === undefined && (draft?.articleId || initial) ? 'unknown' : 'disabled')
-  const content = reactive({ subtitle: '', description: '', items: [] as { uiKey: number; question: string; answerHtml: string }[] })
+  const content = reactive({ title: options?.defaultTitle ?? '', subtitle: '', description: '', items: [] as { uiKey: number; question: string; answerHtml: string }[] })
   const errors = ref<Record<string, string>>({})
   const loading = ref(false)
   const panel = ref<HTMLElement>()
   let nextKey = 0
   let edited = false
   const newItem = (item?: NonNullable<DraftArticleFaq['items']>[number]) => ({ uiKey: ++nextKey, question: item?.question ?? '', answerHtml: item?.answerHtml ?? '' })
-  function fill(faq: DraftArticleFaq | null) {
+  function fill(faq: (DraftArticleFaq & { title?: string }) | null) {
     state.value = faq ? 'enabled' : 'disabled'
+    content.title = faq?.title ?? options?.defaultTitle ?? ''
     content.subtitle = faq?.subtitle ?? ''
     content.description = faq?.description ?? ''
     content.items = faq?.items?.map(newItem) ?? []
@@ -88,7 +89,7 @@ export function useArticleFaq(initial?: PublishedArticle, draft?: ArticleDraft) 
       if (path !== 'faq' && !path.startsWith('faq.')) continue
       const item = /^faq\.items\.(\d+)\.(question|answerHtml)$/.exec(path)
       const key = item && keys[Number(item[1])] !== undefined ? `${keys[Number(item[1])]}.${item[2]}`
-        : ['faq.subtitle', 'faq.description', 'faq.items'].includes(path) ? path.slice(4) : 'faq'
+        : (options && path === 'faq.title') || ['faq.subtitle', 'faq.description', 'faq.items'].includes(path) ? path.slice(4) : 'faq'
       const message = codes.includes('UNSUPPORTED_HTML') ? 'Format HTML atau tautan tidak didukung.'
         : codes.includes('REQUIRED') ? 'Wajib diisi.' : `${path}: ${codes.join(', ')}`
       result[key] = result[key] ? `${result[key]} ${message}` : message
@@ -99,5 +100,5 @@ export function useArticleFaq(initial?: PublishedArticle, draft?: ArticleDraft) 
     }
   }
 
-  return { state, content, errors, panel, loading, loadLive, toggle, newItem, snapshot, validate, applyErrors }
+  return { state, content, errors, panel, loading, fill, loadLive, toggle, newItem, snapshot, validate, applyErrors }
 }

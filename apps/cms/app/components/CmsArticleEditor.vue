@@ -11,6 +11,7 @@ import type { ArticleBodyImageDraft } from '~/types/article'
 const props = defineProps<{
   modelValue: string
   images: ArticleBodyImageDraft[]
+  guide?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -54,6 +55,32 @@ const TextAlignment = Extension.create({
     }]
   },
 })
+
+const GuideAttributes = Extension.create({
+  name: 'guideAttributes',
+  addGlobalAttributes() {
+    return [
+      { types: ['heading'], attributes: { id: { default: null }, 'data-toc-label': { default: null } } },
+      { types: ['tableHeader'], attributes: { scope: { default: null } } },
+    ]
+  },
+})
+
+function serializeGuide(html: string) {
+  const { body } = new DOMParser().parseFromString(html, 'text/html')
+  for (const table of body.querySelectorAll('table')) {
+    const header = table.tBodies[0]?.rows[0]
+    if (header?.cells.length && Array.from(header.cells).every(cell => cell.tagName === 'TH' && cell.scope !== 'row')) {
+      table.createTHead().append(header)
+      for (const cell of header.cells) if (!cell.scope) cell.scope = 'col'
+    }
+    for (const cell of table.querySelectorAll('th, td')) {
+      if (cell.childNodes.length === 1 && cell.firstElementChild?.matches('p:not([style])'))
+        cell.replaceChildren(...cell.firstElementChild.childNodes)
+    }
+  }
+  return body.innerHTML
+}
 
 const textAlignments = [
   { value: 'left', label: 'Rata kiri', icon: AlignLeft },
@@ -211,13 +238,13 @@ const editor = useEditor({
     }),
     TableKit.configure({ table: false }),
     BodyTable,
-    BodyImage.configure({ allowBase64: false }),
+    ...(props.guide ? [GuideAttributes] : [BodyImage.configure({ allowBase64: false })]),
     TextAlignment,
-    Placeholder.configure({ placeholder: 'Mulai tulis artikel di sini...' }),
+    Placeholder.configure({ placeholder: props.guide ? 'Mulai tulis panduan di sini...' : 'Mulai tulis artikel di sini...' }),
   ],
   editorProps: {
     attributes: {
-      'aria-label': 'Isi artikel',
+      'aria-label': props.guide ? 'Isi panduan' : 'Isi artikel',
       'aria-multiline': 'true',
       'role': 'textbox',
     },
@@ -230,11 +257,22 @@ const editor = useEditor({
     },
   },
   onUpdate: ({ editor }) => {
-    const html = editor.getHTML()
+    const html = props.guide ? serializeGuide(editor.getHTML()) : editor.getHTML()
     emit('update:modelValue', html)
     syncImages(html)
   },
 })
+
+function editGuideAnchor() {
+  const instance = editor.value
+  if (!instance?.isActive('heading')) return
+  const attrs = instance.getAttributes('heading')
+  const id = window.prompt('ID anchor (contoh: persiapan-impor). Mengubahnya dapat memutus tautan lama.', attrs.id ?? '')
+  if (id === null) return
+  const label = window.prompt('Label di daftar isi. Kosongkan untuk memakai teks heading.', attrs['data-toc-label'] ?? '')
+  if (label === null) return
+  instance.chain().focus().updateAttributes('heading', { id: id.trim() || null, 'data-toc-label': label.trim() || null }).run()
+}
 
 function syncFullscreen() {
   isFullscreen.value = document.fullscreenElement === editorRoot.value
@@ -429,8 +467,11 @@ function insertImage() {
 }
 
 watch(() => props.modelValue, (value) => {
-  if (editor.value && editor.value.getHTML() !== value)
-    editor.value.commands.setContent(value, { emitUpdate: false })
+  const instance = editor.value
+  if (!instance) return
+  const html = instance.getHTML()
+  if ((props.guide ? serializeGuide(html) : html) !== value)
+    instance.commands.setContent(value, { emitUpdate: false })
 })
 
 watch(() => props.images, (value) => {
@@ -465,19 +506,21 @@ onBeforeUnmount(() => {
         <CmsArticleFormatButtons :editor="editor" group="list" />
         <button type="button" title="Sisipkan tabel 3 × 3" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()">Tabel</button>
         <button type="button" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="editor?.chain().focus().setHardBreak().run()">Baris baru</button>
-        <button type="button" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="openImagePicker">Gambar</button>
+        <button v-if="guide" type="button" :disabled="!editor?.isActive('heading')" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50" @click="editGuideAnchor">Anchor H2/H3</button>
+        <button v-else type="button" class="min-h-9 shrink-0 rounded px-2 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="openImagePicker">Gambar</button>
       </div>
       <button type="button" :aria-label="isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'" :aria-pressed="isFullscreen" :title="isFullscreen ? 'Keluar layar penuh (Esc)' : 'Layar penuh'" class="flex size-9 shrink-0 items-center justify-center rounded text-primary-500 hover:bg-bg-100 focus-visible:outline-2 focus-visible:outline-primary-500" @click="toggleFullscreen">
         <Minimize2 v-if="isFullscreen" :size="16" aria-hidden="true" />
         <Maximize2 v-else :size="16" aria-hidden="true" />
       </button>
-      <input ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" @change="selectImage">
+      <input v-if="!guide" ref="imageInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" @change="selectImage">
     </div>
     <p v-if="fullscreenError" role="alert" class="border-b border-border-200 px-5 py-2 text-[11px] text-error-600">{{ fullscreenError }}</p>
     <p v-if="imageError" role="alert" class="border-b border-border-200 px-5 py-2 text-[11px] text-error-600">{{ imageError }}</p>
     <EditorContent :editor="editor" class="article-editor min-h-[300px] px-5 py-5 text-[13px] leading-[1.75] text-text-secondary lg:min-h-[410px]" />
 
     <dialog
+      v-if="!guide"
       ref="imageDialog"
       aria-labelledby="body-image-title"
       class="m-auto w-[min(92vw,460px)] rounded-xl border border-border-200 bg-bg-0 p-0 shadow-xl backdrop:bg-black/40"

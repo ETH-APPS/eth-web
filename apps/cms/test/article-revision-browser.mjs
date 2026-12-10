@@ -375,6 +375,24 @@ try {
   await c('Page.navigate', { url: `${fixture.origin}/articles/${articleId}/edit?cms=1` })
   await editor(original.title)
   assert.equal(await js(`${q(slugInput)}.readOnly`), false)
+  const editLayout = {}
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    await setViewport(width, height)
+    await js('scrollTo(0, 0)')
+    const { data } = await c('Page.captureScreenshot', { format: 'png' })
+    await writeFile(join(artifacts, `edit-article-${width}.png`), Buffer.from(data, 'base64'))
+    editLayout[width] = await js(`(() => {
+      const form = document.querySelector('#article-create-form'), grid = form.querySelector('.grid.items-start'),
+        panel = document.querySelector('[aria-labelledby="article-information-title"]'), button = form.querySelector('button[aria-label="Simpan perubahan"]'),
+        style = (el, names) => names.map(name => getComputedStyle(el)[name]);
+      return { form: style(form, ['maxWidth','width']), grid: style(grid, ['gridTemplateColumns','gap']),
+        h1: style(form.querySelector('h1'), ['fontSize','fontWeight','lineHeight','letterSpacing']),
+        panel: style(panel, ['borderRadius','borderWidth']), heading: style(panel.querySelector('div'), ['paddingInlineStart','paddingBlockStart']),
+        input: style(panel.querySelector('input'), ['fontSize','minHeight','borderRadius']),
+        button: style(button, ['height','right','bottom','backgroundColor','borderRadius']) };
+    })()`)
+  }
+  await writeFile(join(artifacts, 'edit-article-layout.json'), JSON.stringify(editLayout, null, 2))
   await typeSuffix(slug, 'jadwal')
   await click('button[aria-label="Simpan perubahan"]')
   await wait(`!!${q('dialog[open]')}`)

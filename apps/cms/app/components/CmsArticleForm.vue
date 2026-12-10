@@ -4,12 +4,13 @@ import type { ArticleDraft as ArticleDraftRecord, CreatedArticle, PublishedArtic
 import { createArticleDraft, createArticleRevisionDraft, getCmsArticle, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
 import type { ApiErrorDetail, ApiErrorResponse } from '#shared/types/api'
 import { articleDeleteMessage } from '~/utils/api-error'
-import { Send } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { formatArticleSchedule, resolveScheduleChange, toWibScheduleInput } from '~/utils/article-schedule'
 import { useQueryClient } from '@tanstack/vue-query'
-import { articleJsonError, faqLimits } from '~/utils/article-faq'
+import { articleJsonError } from '~/utils/article-faq'
 import { articleJsonLimit } from '#shared/utils/article-json'
+
+import { inputClass, labelClass } from '~/constants/article-form'
 
 const props = defineProps<{
   mode: 'create' | 'edit' | 'draft'
@@ -33,7 +34,7 @@ function articleSnapshotSignature(article: PublishedArticle) {
   ])
 }
 const faq = useArticleFaq(initial, props.draft)
-const { state: faqState, content: faqContent, errors: faqErrors, panel: faqPanel, loading: faqLoading } = faq
+const { state: faqState, content: faqContent, loading: faqLoading } = faq
 const queryClient = useQueryClient()
 let faqRequestKeys: number[] = []
 const title = ref(initial?.title ?? draftPayload?.title ?? '')
@@ -60,9 +61,7 @@ const categoryId = ref(initial?.category.id ?? draftPayload?.categoryId ?? '')
 const newCategory = ref('')
 const addingCategory = ref(false)
 const selectedTagIds = ref<string[]>(initial?.tags.map(tag => tag.id) ?? draftPayload?.tagIds ?? [])
-const tagToAdd = ref('')
-const newTag = ref('')
-const addingTag = ref(false)
+
 const bannerId = ref(initial?.banner.id ?? draftPayload?.bannerId ?? '')
 const bannerDialog = ref<HTMLDialogElement | null>(null)
 const bannerTitle = ref('')
@@ -73,7 +72,7 @@ const bannerInput = ref<HTMLInputElement | null>(null)
 const bannerErrors = reactive({ title: '', description: '', image: '' })
 const initialPoints = initial?.keyPoints.length ? initial.keyPoints : draftPayload?.keyPoints?.length ? draftPayload.keyPoints : ['', '', '']
 const keyPoints = ref(initialPoints.map((value, index) => ({ id: index + 1, value })))
-let nextPointId = initialPoints.length + 1
+
 const coverInput = ref<HTMLInputElement | null>(null)
 const previewDialog = ref<HTMLDialogElement | null>(null)
 const notice = ref('')
@@ -139,37 +138,6 @@ const savedFaqSignature = ref(faqSignature.value)
 watch(faqSignature, () => {
   if (faqLoading.value && faqState.value !== 'unknown') savedFaqSignature.value = faqSignature.value
 }, { flush: 'sync' })
-function toggleFaq(enabled: boolean) {
-  faqErrors.value = {}
-  faq.toggle(enabled)
-}
-function moveFaq(index: number, direction: number) {
-  const items = faqContent.items
-  const target = index + direction
-  if (faqBusy.value || target < 0 || target >= items.length) return
-  const active = document.activeElement as HTMLElement | null
-  const [item] = items.splice(index, 1)
-  if (item) items.splice(target, 0, item)
-  void nextTick(() => {
-    if (active?.isConnected && !active.matches(':disabled')) active.focus()
-    else document.getElementById(`faq-${item?.uiKey}-question`)?.focus()
-  })
-}
-function removeFaq(index: number) {
-  const item = faqContent.items[index]
-  if (!item || faqBusy.value) return
-  if ((item.question.trim() || item.answerHtml.replace(/<p><\/p>/g, '').trim()) && !window.confirm('Hapus pertanyaan beserta jawabannya?')) return
-  faqContent.items.splice(index, 1)
-  delete faqErrors.value[`${item.uiKey}.question`]
-  delete faqErrors.value[`${item.uiKey}.answerHtml`]
-  void nextTick(() => document.getElementById('faq-add')?.focus())
-}
-function addFaq() {
-  if (faqBusy.value || faqContent.items.length >= faqLimits.items) return
-  const item = faq.newItem()
-  faqContent.items.push(item)
-  void nextTick(() => document.getElementById(`faq-${item.uiKey}-question`)?.focus())
-}
 let allowLeave = false
 
 function isApiError(error: unknown): ApiErrorDetail | undefined {
@@ -178,13 +146,11 @@ function isApiError(error: unknown): ApiErrorDetail | undefined {
   return response?.data?.data?.error ?? response?.data?.error
 }
 
-const inputClass = 'mt-2 w-full rounded-lg border border-border-200 bg-bg-0 px-3 py-2.5 text-[12px] text-text-secondary outline-none transition-colors placeholder:text-text-disable focus:border-primary-500 focus:ring-2 focus:ring-primary-100'
-const labelClass = 'block text-[11px] font-semibold text-text-tertiary'
 const bodyText = computed(() => bodyHtml.value.replace(/<br\s*\/?\s*>/gi, '\n').replace(/<\/(?:p|h2|h3|div)>/gi, '\n\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim())
 const previewTitle = computed(() => title.value.trim() || 'Judul artikel')
 const seoKeywords = computed(() => seoKeywordsInput.value.split(',').map(keyword => keyword.trim()).filter(Boolean))
 const selectedCategory = computed(() => categories.value.find(item => item.id === categoryId.value))
-const selectedTags = computed(() => availableTags.value.filter(item => selectedTagIds.value.includes(item.id)))
+
 const formSignature = computed(() => JSON.stringify([
   title.value, slug.value, metaDescription.value, seoTitle.value, seoDescription.value, seoKeywordsInput.value,
   coverMediaId.value, coverPreview.value, coverAlt.value, bodyHtml.value,
@@ -275,30 +241,6 @@ async function addCategory() {
   }
 }
 
-function selectTag() {
-  if (tagToAdd.value && !selectedTagIds.value.includes(tagToAdd.value))
-    selectedTagIds.value.push(tagToAdd.value)
-  tagToAdd.value = ''
-}
-
-function removeTag(id: string) {
-  selectedTagIds.value = selectedTagIds.value.filter(value => value !== id)
-}
-
-async function addTag() {
-  const value = newTag.value.trim()
-  if (!value) return
-  try {
-    const tag = await createTag(value)
-    if (!selectedTagIds.value.includes(tag.id))
-      selectedTagIds.value.push(tag.id)
-    newTag.value = ''
-    addingTag.value = false
-  } catch {
-    // Pesan kegagalan berasal dari mutation state.
-  }
-}
-
 function openBannerDialog() {
   bannerErrors.title = ''
   bannerErrors.description = ''
@@ -357,15 +299,6 @@ async function addBanner() {
   } catch {
     // Pesan kegagalan berasal dari mutation state.
   }
-}
-
-function addKeyPoint() {
-  keyPoints.value.push({ id: nextPointId++, value: '' })
-}
-
-function removeKeyPoint(id: number) {
-  if (keyPoints.value.length > 1)
-    keyPoints.value = keyPoints.value.filter(point => point.id !== id)
 }
 
 function openPreview() {
@@ -745,28 +678,26 @@ function notifyPublication() {
 </script>
 
 <template>
-  <form id="article-create-form" class="mx-auto w-full max-w-[1400px]" novalidate @submit.prevent="handlePublish">
-    <div class="mb-7 flex flex-wrap items-end justify-between gap-5">
-      <div>
-        <p class="text-[10px] font-semibold uppercase tracking-[0.17em] text-primary-500">{{ mode === 'edit' ? 'ARTIKEL / EDIT' : mode === 'draft' ? 'ARTIKEL / DRAFT' : 'ARTIKEL / BARU' }}</p>
-        <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.04em] text-black sm:text-[32px]">{{ mode === 'edit' ? 'Edit artikel' : isRevision ? 'Edit draft revisi' : mode === 'draft' ? 'Edit draft artikel' : 'Tulis artikel' }}</h1>
-        <p class="mt-1 text-[12px] text-text-disable">Susun konten dan periksa tampilannya sebelum dipublikasikan.</p>
-      </div>
-      <div class="flex w-full flex-wrap gap-2 sm:w-auto">
+  <CmsArticleFormLayout
+    id="article-create-form"
+    :label="mode === 'edit' ? 'ARTIKEL / EDIT' : mode === 'draft' ? 'ARTIKEL / DRAFT' : 'ARTIKEL / BARU'"
+    :title="mode === 'edit' ? 'Edit artikel' : isRevision ? 'Edit draft revisi' : mode === 'draft' ? 'Edit draft artikel' : 'Tulis artikel'"
+    @submit="handlePublish"
+  >
+    <template #toolbar>
         <button v-if="mode !== 'edit' && !publishResult" type="button" :disabled="isPublishing || saveState === 'saving' || saveState === 'saved' || saveState === 'conflict'" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] font-medium text-primary-600 hover:border-primary-500 disabled:opacity-60" @click="saveDraftAndExit">{{ saveState === 'saving' ? 'Menyimpan…' : 'Simpan sebagai draft' }}</button>
         <button v-if="saveState === 'conflict'" type="button" class="min-h-11 rounded-lg border border-error-600 px-3 text-[11px] text-error-700" @click="reloadServerDraft">Muat ulang versi server</button>
         <button type="button" class="min-h-11 rounded-lg border border-primary-500 px-4 text-[12px] font-semibold text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openPreview">Pratinjau</button>
         <button v-if="(mode === 'edit' && initial) || (mode === 'draft' && draftId && !publishResult)" type="button" :disabled="isDeleting || isPublishing || saveState === 'saving'" class="min-h-11 rounded-lg border border-error-600 px-4 text-[12px] font-semibold text-error-700 transition-colors hover:bg-primary-50 disabled:cursor-wait disabled:opacity-60" @click="handleDelete">{{ isDeleting ? 'Menghapus...' : mode === 'draft' ? 'Hapus draft' : 'Hapus artikel' }}</button>
-      </div>
-    </div>
+    </template>
 
+    <template #feedback>
     <p v-if="notice" role="alert" class="mb-5 rounded-lg border border-primary-100 bg-primary-50 px-4 py-3 text-[12px] text-primary-600">{{ notice }}</p>
-    <div v-if="publishResult" role="status" class="mb-5 rounded-lg border border-[#b9e4cc] bg-[#effaf4] px-4 py-3 text-[12px] text-[#187548]">
-      <p class="font-semibold">{{ savedSchedule ? 'Jadwal tayang tersimpan.' : mode === 'edit' ? 'Perubahan artikel tersimpan.' : isRevision ? 'Revisi berhasil diterbitkan.' : 'Artikel berhasil diterbitkan.' }}</p>
+    <CmsArticleFormSuccess v-if="publishResult" :message="savedSchedule ? 'Jadwal tayang tersimpan.' : mode === 'edit' ? 'Perubahan artikel tersimpan.' : isRevision ? 'Revisi berhasil diterbitkan.' : 'Artikel berhasil diterbitkan.'">
       <p v-if="savedSchedule" class="mt-1">Waktu tayang: {{ formatArticleSchedule(savedSchedule) }}.</p>
       <p class="mt-1">{{ publishResult.title }} · ID {{ publishResult.id }} · /artikel/{{ publishResult.slug }}</p>
       <NuxtLink v-if="savedSchedule || (mode === 'draft' && verificationWarning)" to="/articles" class="mt-2 inline-block font-semibold underline">Lihat daftar artikel</NuxtLink>
-    </div>
+    </CmsArticleFormSuccess>
     <p v-if="scheduleNotice" role="alert" class="mb-5 rounded-lg border border-warning-400 bg-[#fffbeb] px-4 py-3 text-[12px] text-warning-700">{{ scheduleNotice }}</p>
     <div v-if="liveRevisionConflict" role="alert" class="mb-5 rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">
       <p>Artikel publik sudah berubah sejak draft ini dibuat. Draft tetap tersimpan dan revisi ini tidak dapat diterbitkan. Tinjau versi publik terbaru dan salin pekerjaan Anda sebelum menghapus draft lama dan memulai revisi baru.</p>
@@ -801,14 +732,9 @@ function notifyPublication() {
       </div>
     </fieldset>
 
-    <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_315px]">
-      <div class="min-w-0 space-y-4">
-        <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="article-information-title">
-          <div class="border-b border-border-200 px-5 py-5 sm:px-6">
-            <h2 id="article-information-title" class="text-[16px] font-semibold text-primary-500">Informasi artikel</h2>
-            <p class="mt-1 text-[11px] text-text-disable">Informasi utama yang muncul di halaman artikel</p>
-          </div>
-          <div class="space-y-5 px-5 py-5 sm:px-6">
+    </template>
+    <template #main>
+        <CmsArticleFormPanel heading-id="article-information-title" title="Informasi artikel" description="Informasi utama yang muncul di halaman artikel" wide>
             <div>
               <label for="article-title" :class="labelClass">Judul artikel <span class="text-primary-500">*</span></label>
               <input id="article-title" v-model="title" type="text" maxlength="180" autocomplete="off" placeholder="Contoh: Panduan Memahami Dokumen Impor dari China" :class="inputClass" :aria-invalid="!!errors.title" :aria-describedby="errors.title ? 'article-title-error' : undefined">
@@ -843,90 +769,26 @@ function notifyPublication() {
               <input id="article-cover-alt" v-model="coverAlt" type="text" maxlength="300" placeholder="Jelaskan gambar sampul untuk aksesibilitas" :class="inputClass" :aria-invalid="!!errors.coverAlt">
               <p v-if="errors.coverAlt" class="mt-1 text-[11px] text-error-600">{{ errors.coverAlt }}</p>
             </div>
-          </div>
-        </section>
+        </CmsArticleFormPanel>
 
-        <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="article-body-title">
-          <div class="border-b border-border-200 px-5 py-5 sm:px-6">
-            <h2 id="article-body-title" class="text-[16px] font-semibold text-primary-500">Isi artikel</h2>
-            <p class="mt-1 text-[11px] text-text-disable">Gunakan paragraf, heading, tautan, dan tombol perataan untuk menyusun isi artikel.</p>
-          </div>
-          <CmsArticleEditor v-model="bodyHtml" v-model:images="bodyImages" />
-          <p v-if="errors.body" class="border-t border-border-200 px-5 py-2 text-[11px] text-error-600">{{ errors.body }}</p>
-        </section>
+        <CmsArticleBodyField v-model="bodyHtml" v-model:images="bodyImages" :error="errors.body" />
 
-        <section ref="faqPanel" tabindex="-1" class="min-w-0 rounded-lg border border-border-200 bg-bg-0" aria-labelledby="faq-title">
-          <header class="border-b border-border-200 px-4 py-5 sm:px-6">
-            <h2 id="faq-title" class="text-[16px] font-semibold text-primary-500">FAQ Artikel</h2>
-            <p class="mt-1 text-[11px] text-text-tertiary">Opsional. Tambahkan pertanyaan dan jawaban khusus artikel ini.</p>
-          </header>
-          <fieldset :disabled="faqBusy" class="min-w-0 space-y-4 px-4 py-4 sm:px-6">
-            <div v-if="faqState === 'unknown'" class="space-y-2 text-xs text-text-secondary">
-              <p>{{ faqLoading ? 'Memuat FAQ artikel asal…' : 'FAQ artikel asal belum diketahui. Simpan draft untuk mempertahankannya, atau pilih pengganti sebelum menerbitkan.' }}</p>
-              <div class="flex flex-wrap gap-2">
-                <button v-if="draft?.articleId && draftPayload?.slug" type="button" :disabled="faqLoading" class="faq-button" @click="faq.loadLive">Muat FAQ asal</button>
-                <button type="button" class="faq-button" @click="toggleFaq(true)">Buat FAQ pengganti</button>
-                <button type="button" class="faq-button" @click="toggleFaq(false)">Tetapkan tanpa FAQ</button>
-              </div>
-            </div>
-            <label v-else class="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-xs font-semibold text-text-secondary">
-              <input type="checkbox" class="size-4 accent-primary-500" :checked="faqState === 'enabled'" @change="toggleFaq(($event.target as HTMLInputElement).checked)">
-              Tampilkan FAQ
-            </label>
-            <p v-if="faqErrors.faq" role="alert" class="text-xs wrap-anywhere text-error-700">{{ faqErrors.faq }}</p>
-            <div v-if="faqState === 'enabled'" class="min-w-0 space-y-4">
-              <div>
-                <label for="faq-subtitle" :class="labelClass">Subjudul FAQ (maks. 180 karakter)</label>
-                <input id="faq-subtitle" v-model="faqContent.subtitle" type="text" :class="[inputClass, 'min-h-11 min-w-0']" :aria-invalid="!!faqErrors.subtitle" :aria-describedby="faqErrors.subtitle ? 'faq-subtitle-error' : undefined">
-                <p v-if="faqErrors.subtitle" id="faq-subtitle-error" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors.subtitle }}</p>
-              </div>
-              <div>
-                <label for="faq-description" :class="labelClass">Deskripsi FAQ (opsional, maks. 1.000 karakter)</label>
-                <textarea id="faq-description" v-model="faqContent.description" rows="3" :class="[inputClass, 'min-w-0 resize-y']" :aria-invalid="!!faqErrors.description" :aria-describedby="faqErrors.description ? 'faq-description-error' : undefined" />
-                <p v-if="faqErrors.description" id="faq-description-error" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors.description }}</p>
-              </div>
-              <ol class="min-w-0 space-y-3">
-                <li v-for="(item, index) in faqContent.items" :key="item.uiKey" class="min-w-0 space-y-3 rounded-lg border border-border-200 p-3 sm:p-4">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h3 class="text-xs font-semibold text-text-secondary">Pertanyaan {{ index + 1 }}</h3>
-                    <div class="flex flex-wrap gap-1">
-                      <button type="button" class="faq-button" :aria-label="`Naikkan pertanyaan ${index + 1}`" :disabled="index === 0" @click="moveFaq(index, -1)">Naik</button>
-                      <button type="button" class="faq-button" :aria-label="`Turunkan pertanyaan ${index + 1}`" :disabled="index === faqContent.items.length - 1" @click="moveFaq(index, 1)">Turun</button>
-                      <button type="button" class="faq-button text-error-700" :aria-label="`Hapus pertanyaan ${index + 1}`" @click="removeFaq(index)">Hapus</button>
-                    </div>
-                  </div>
-                  <div>
-                    <label :for="`faq-${item.uiKey}-question`" :class="labelClass">Pertanyaan (maks. 300 karakter)</label>
-                    <input :id="`faq-${item.uiKey}-question`" v-model="item.question" type="text" :class="[inputClass, 'min-h-11 min-w-0']" :aria-invalid="!!faqErrors[`${item.uiKey}.question`]" :aria-describedby="faqErrors[`${item.uiKey}.question`] ? `faq-${item.uiKey}-question-error` : undefined">
-                    <p v-if="faqErrors[`${item.uiKey}.question`]" :id="`faq-${item.uiKey}-question-error`" class="mt-1 text-xs wrap-anywhere text-error-700">{{ faqErrors[`${item.uiKey}.question`] }}</p>
-                  </div>
-                  <CmsArticleFaqAnswerEditor :id="`faq-${item.uiKey}-answer`" v-model="item.answerHtml" :disabled="faqBusy" :error="faqErrors[`${item.uiKey}.answerHtml`]" />
-                </li>
-              </ol>
-              <div tabindex="-1" :aria-invalid="!!faqErrors.items" :aria-describedby="faqErrors.items ? 'faq-items-error' : undefined" class="flex flex-wrap items-center gap-2">
-                  <button id="faq-add" type="button" class="faq-button text-primary-600" :disabled="faqContent.items.length >= faqLimits.items" @click="addFaq">Tambah pertanyaan</button>
-                <span class="text-xs text-text-tertiary">{{ faqContent.items.length }} / {{ faqLimits.items }}</span>
-              </div>
-              <p v-if="faqErrors.items" id="faq-items-error" class="text-xs wrap-anywhere text-error-700">{{ faqErrors.items }}</p>
-            </div>
-          </fieldset>
-        </section>
-      </div>
+        <CmsArticleFaqFields :faq="faq" :busy="faqBusy" :can-load-live="!!(draft?.articleId && draftPayload?.slug)" />
 
-      <div class="min-w-0 space-y-4">
-        <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="publication-title">
-          <h2 id="publication-title" class="border-b border-border-200 px-5 py-5 text-[16px] font-semibold text-primary-500">Publikasi</h2>
+    </template>
+    <template #aside>
+        <CmsArticleFormPanel heading-id="publication-title" title="Publikasi">
+          <template #full>
           <dl class="space-y-3 px-5 py-5 text-[11px]">
             <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Status</dt><dd class="text-right font-medium text-text-secondary">{{ currentSchedule ? 'Terjadwal' : publicationTime ? 'Terbit' : 'Belum diterbitkan' }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Penulis</dt><dd class="text-right font-medium text-text-secondary">{{ user ? [user.firstName, user.lastName].filter(Boolean).join(' ') : 'Dari akun CMS' }}</dd></div>
             <div class="flex justify-between gap-3"><dt class="text-text-tertiary">{{ currentSchedule ? 'Waktu tayang' : 'Tanggal terbit' }}</dt><dd class="text-right font-medium text-text-secondary"><time v-if="publicationTime" :datetime="publicationTime">{{ formatArticleSchedule(publicationTime) }}</time><template v-else>Setelah dipublikasikan</template></dd></div>
             <div class="flex justify-between gap-3"><dt class="text-text-tertiary">Visibilitas</dt><dd class="text-right font-medium text-text-secondary">{{ publicationTime && !currentSchedule ? 'Publik' : 'Publik saat terbit' }}</dd></div>
           </dl>
-        </section>
+          </template>
+        </CmsArticleFormPanel>
 
-        <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="grouping-title">
-          <h2 id="grouping-title" class="border-b border-border-200 px-5 py-5 text-[16px] font-semibold text-primary-500">Pengelompokan</h2>
-          <div class="space-y-5 px-5 py-5">
+        <CmsArticleFormPanel heading-id="grouping-title" title="Pengelompokan">
             <p v-if="optionsError" role="alert" class="rounded-lg border border-error-600 bg-primary-50 px-3 py-2 text-[11px] text-error-700">
               Kategori, tag, atau banner belum dapat dimuat. Muat ulang halaman untuk mencoba lagi.
             </p>
@@ -944,25 +806,11 @@ function notifyPublication() {
               <p v-if="categoryError" class="mt-1 text-[11px] text-error-600">Kategori gagal ditambahkan. Periksa nama lalu coba kembali.</p>
               <p v-if="errors.category" class="mt-1 text-[11px] text-error-600">{{ errors.category }}</p>
             </div>
-            <div>
-              <label for="article-tag" :class="labelClass">Tag artikel</label>
-              <select id="article-tag" v-model="tagToAdd" :disabled="isLoadingOptions" :class="[inputClass, 'min-h-10 disabled:cursor-wait disabled:text-text-disable']" @change="selectTag">
-                <option value="">{{ isLoadingOptions ? 'Memuat tag...' : 'Pilih tag untuk ditambahkan' }}</option>
-                <option v-for="tag in availableTags.filter(item => !selectedTagIds.includes(item.id))" :key="tag.id" :value="tag.id">{{ tag.name }}</option>
-              </select>
-              <div v-if="selectedTags.length" class="mt-2 flex flex-wrap gap-1.5">
-                <span v-for="tag in selectedTags" :key="tag.id" class="inline-flex min-h-8 items-center gap-1 rounded border border-border-200 bg-bg-100 px-2 text-[10px] text-text-tertiary">
-                  {{ tag.name }}
-                  <button type="button" :aria-label="`Hapus tag ${tag.name}`" class="flex size-6 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-primary-500" @click="removeTag(tag.id)">×</button>
-                </span>
-              </div>
-              <button type="button" class="mt-2 min-h-8 rounded border border-primary-200 px-2 text-[11px] text-primary-500 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-primary-500" @click="addingTag = !addingTag">+ Tambah tag</button>
-              <div v-if="addingTag" class="mt-2 flex gap-2">
-                <input v-model="newTag" type="text" maxlength="100" aria-label="Nama tag baru" placeholder="Nama tag" :class="[inputClass, '!mt-0 min-w-0 flex-1']" @keydown.enter.prevent="addTag">
-                <button type="button" :disabled="isCreatingTag" class="min-h-10 rounded-lg border border-primary-200 px-3 text-[11px] text-primary-500 disabled:cursor-wait disabled:opacity-60" @click="addTag">{{ isCreatingTag ? 'Menyimpan...' : 'Tambah' }}</button>
-              </div>
-              <p v-if="tagError" class="mt-1 text-[11px] text-error-600">Tag gagal ditambahkan. Periksa nama lalu coba kembali.</p>
-            </div>
+            <CmsArticleTagFields
+              v-model="selectedTagIds" :available-tags="availableTags" :is-loading-options="isLoadingOptions"
+              :is-creating-tag="isCreatingTag" :tag-error="tagError" :create-tag="createTag"
+            />
+
             <div>
               <label for="article-banner" :class="labelClass">Banner CTA</label>
               <select id="article-banner" v-model="bannerId" :disabled="isLoadingOptions" :class="[inputClass, 'min-h-10 disabled:cursor-wait disabled:text-text-disable']">
@@ -972,51 +820,15 @@ function notifyPublication() {
               <button type="button" class="mt-2 min-h-8 text-[11px] font-medium text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-primary-500" @click="openBannerDialog">+ Tambah banner</button>
             </div>
             <p class="text-[10px] leading-relaxed text-text-disable">Kategori, tag, dan banner baru langsung disimpan ke API.</p>
-          </div>
-        </section>
+        </CmsArticleFormPanel>
 
-        <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="key-points-title">
-          <div class="border-b border-border-200 px-5 py-5">
-            <h2 id="key-points-title" class="text-[16px] font-semibold text-primary-500">Poin utama</h2>
-            <p class="mt-1 text-[11px] text-text-disable">Tampil sebagai Key Points</p>
-          </div>
-          <div class="space-y-4 px-5 py-5">
-            <div v-for="(point, index) in keyPoints" :key="point.id">
-              <div class="flex items-center justify-between">
-                <label :for="`key-point-${point.id}`" :class="labelClass">Poin {{ index + 1 }}</label>
-                <button v-if="keyPoints.length > 1" type="button" :aria-label="`Hapus poin ${index + 1}`" class="min-h-8 text-[11px] text-text-disable hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-primary-500" @click="removeKeyPoint(point.id)">Hapus</button>
-              </div>
-              <input :id="`key-point-${point.id}`" v-model="point.value" type="text" maxlength="500" :placeholder="`Tulis poin ${index + 1}...`" :class="inputClass">
-            </div>
-            <button type="button" class="min-h-9 text-[11px] font-medium text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-primary-500" @click="addKeyPoint">+ Tambah poin</button>
-            <p v-if="errors.keyPoints" class="text-[11px] text-error-600">{{ errors.keyPoints }}</p>
-          </div>
-        </section>
+        <CmsArticleKeyPoints v-model="keyPoints" :error="errors.keyPoints" />
 
-        <section class="overflow-hidden rounded-lg border border-border-200 bg-bg-0" aria-labelledby="article-seo-title-heading">
-          <h2 id="article-seo-title-heading" class="border-b border-border-200 px-5 py-5 text-[16px] font-semibold text-primary-500">SEO</h2>
-          <div class="space-y-4 px-5 py-5">
-            <p class="text-[11px] leading-relaxed text-text-disable">Optional metadata for search results. Leave blank to use the article title and summary.</p>
-            <div>
-              <label for="article-seo-title" :class="labelClass">SEO Title</label>
-              <input id="article-seo-title" v-model="seoTitle" type="text" maxlength="180" placeholder="Article title" :class="inputClass" :aria-invalid="!!errors.seoTitle" :aria-describedby="errors.seoTitle ? 'article-seo-title-error' : undefined">
-              <p v-if="errors.seoTitle" id="article-seo-title-error" class="mt-1 text-[11px] text-error-600">{{ errors.seoTitle }}</p>
-            </div>
-            <div>
-              <label for="article-seo-description" :class="labelClass">SEO Description</label>
-              <textarea id="article-seo-description" v-model="seoDescription" rows="3" maxlength="320" placeholder="Article summary" :class="[inputClass, 'resize-y']" :aria-invalid="!!errors.seoDescription" :aria-describedby="errors.seoDescription ? 'article-seo-description-error' : undefined" />
-              <p v-if="errors.seoDescription" id="article-seo-description-error" class="mt-1 text-[11px] text-error-600">{{ errors.seoDescription }}</p>
-            </div>
-            <div>
-              <label for="article-seo-keywords" :class="labelClass">SEO Keywords</label>
-              <textarea id="article-seo-keywords" v-model="seoKeywordsInput" rows="2" placeholder="cargo manifest, export documents" :class="[inputClass, 'resize-y']" :aria-invalid="!!errors.seoKeywords" :aria-describedby="errors.seoKeywords ? 'article-seo-keywords-help article-seo-keywords-error' : 'article-seo-keywords-help'" />
-              <p id="article-seo-keywords-help" class="mt-1 text-[10px] text-text-disable">Separate keywords with commas. Up to 20 keywords, 100 characters each. Separate from article tags.</p>
-              <p v-if="errors.seoKeywords" id="article-seo-keywords-error" class="mt-1 text-[11px] text-error-600">{{ errors.seoKeywords }}</p>
-            </div>
-          </div>
-        </section>
-      </div>
-    </div>
+        <CmsArticleSeoFields
+          v-model:title="seoTitle" v-model:description="seoDescription" v-model:keywords="seoKeywordsInput" :errors="errors"
+        />
+
+    </template>
 
     <dialog ref="previewDialog" aria-labelledby="article-preview-title" class="m-auto max-h-[90vh] w-[min(92vw,760px)] overflow-y-auto rounded-xl border border-border-200 bg-bg-0 p-0 shadow-xl backdrop:bg-black/40">
       <div class="sticky top-0 flex items-center justify-between gap-4 border-b border-border-200 bg-bg-0 px-5 py-4">
@@ -1092,33 +904,16 @@ function notifyPublication() {
         <button type="button" :disabled="isPublishing" class="min-h-11 rounded-lg bg-primary-500 px-4 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:opacity-60" @click="confirmPublication">{{ currentSchedule ? 'Simpan, tetap terjadwal' : reviewTime ? 'Ya, jadwalkan' : 'Ya, terbitkan sekarang' }}</button>
       </div>
     </dialog>
-    <button
+    <CmsArticleFormSubmit
       v-if="!publishResult"
-      type="submit"
       :disabled="isPublishing || publicationUncertain || saveState === 'saving' || saveState === 'conflict' || liveRevisionConflict"
-      :title="submitLabel"
-      :aria-label="submitLabel"
-      :class="isRevision || currentSchedule || (canSchedule && publicationMode !== 'now') ? 'h-14 gap-2 px-5 text-[12px] font-semibold' : 'size-14'"
-      class="fixed right-6 bottom-6 z-30 flex items-center justify-center rounded-full bg-primary-500 text-white shadow-lg transition-colors hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:opacity-60"
-    >
-      <Send :size="22" :stroke-width="1.9" aria-hidden="true" />
-      <span v-if="isRevision || currentSchedule || (canSchedule && publicationMode !== 'now')">{{ submitLabel }}</span>
-    </button>
-  </form>
+      :label="submitLabel"
+      :expanded="isRevision || !!currentSchedule || (canSchedule && publicationMode !== 'now')"
+    />
+  </CmsArticleFormLayout>
 </template>
 
 <style scoped>
-.faq-button {
-  min-height: 44px;
-  min-width: 44px;
-  padding-inline: 0.625rem;
-  border: 1px solid var(--color-border-200);
-  border-radius: 0.375rem;
-  background: var(--color-bg-0);
-  font-size: 0.75rem;
-}
-.faq-button:disabled { opacity: 0.5; }
-.faq-button:focus-visible { outline: 2px solid var(--color-primary-500); }
 @media (forced-colors: active) {
   .publication-radio { appearance: auto; }
 }
