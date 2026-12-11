@@ -179,6 +179,14 @@ disposable dan env setelah tes. API/CMS lama belum tentu aman setelah ada row
 null. Lihat [handoff nullable](../../docs/glossary/02-cms-plan.md#handoff-cms-nullable-8-desember-2026)
 untuk hasil dan batas verifikasi.
 
+## Tarif pengiriman kargo
+
+Menu **Konten → Tarif kargo** (`/tarif-kargo`) mengatur mode harga pengiriman
+FCL, LCL, dan Air Cargo secara terpisah. Editor dapat memilih input pengunjung,
+satu harga tetap, atau dropdown berisi nama pilihan dan harga. Simpan langsung
+berlaku pada pembacaan publik berikutnya. Lihat
+[kontrak dan rilis tarif kargo](../../docs/cargo-shipping-rates.md).
+
 ## Pengaturan margin kurs RMB
 
 Buka menu **Kurs** (`/kurs`) dengan akun berizin `CMS_ACCESS`. Form

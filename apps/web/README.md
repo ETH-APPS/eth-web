@@ -1,5 +1,13 @@
 # Nuxt Minimal Starter
 
+## Tarif pengiriman kargo
+
+Form estimasi kargo di `/` dan `/calculator` membaca `GET /cargo-rates` melalui
+BFF publik `/api/cargo-rates`. Mode harga per layanan berasal dari CMS: input
+manual, satu harga tetap, atau dropdown opsi tarif. Jika konfigurasi tidak
+tersedia, perhitungan dinonaktifkan dan pengunjung diarahkan untuk mencoba lagi
+atau menghubungi CS. Lihat [pengaturan tarif kargo](../../docs/cargo-shipping-rates.md).
+
 ## Kurs estimasi RMB
 
 `/`, `/transfer-rmb`, dan `/calculator-transfer-rmb` membaca public `GET /rmb-rate`

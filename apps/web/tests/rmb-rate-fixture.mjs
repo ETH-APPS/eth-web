@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 export const pages = [
   { path: '/', form: '#home-rmb-estimator-form', amount: '#home-rmb-amount', idr: '#home-rmb-idr-amount', heading: 'H3', title: 'Solusi Logistik Import Terpadu', section: '#home-logistics-estimator' },
   { path: '/transfer-rmb', form: '#rmb-calculator', amount: '#rmb-amount', idr: '#rmb-idr-amount', heading: 'H2', title: 'Jasa Transfer RMB', section: '#rmb-calculator' },
-  { path: '/calculator-transfer-rmb', form: '#rmb-rate-estimator form', amount: '#rmb-transfer-amount', title: 'Kalkulator Transfer RMB', section: '#rmb-rate-estimator' },
+  { path: '/calculator-transfer-rmb', form: '#rmb-rate-estimator-form', amount: '#rmb-transfer-amount', idr: '#rmb-transfer-idr-amount', heading: 'H1', title: 'Kalkulator Transfer RMB', section: '#rmb-rate-estimator' },
 ]
 
 export async function startWeb(backendOrigin, runtime = {}) {
@@ -42,6 +42,12 @@ export async function startRateFixture() {
   const now = Date.now()
   const state = { estimatedRate: '2931.15', version: 'fixture:1', mode: 'ok', wait: 0, reads: [], sourceFetchedAt: new Date(now - 300_000).toISOString(), validUntil: new Date(now + 259_200_000 - 300_000).toISOString() }
   const backend = createServer(async (req, res) => {
+    if (req.url === '/cargo-rates' && req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      return res.end(JSON.stringify({ request_id: 'cargo-fixture', data: ['FCL', 'LCL', 'AIR'].map(service => ({
+        service, mode: 'MANUAL', fixedPrice: null, options: [], version: 1, updatedAt: state.sourceFetchedAt,
+      })) }))
+    }
     if (req.url !== '/rmb-rate' || req.method !== 'GET') { res.writeHead(404); return res.end() }
     state.reads.push({ authorization: Boolean(req.headers.authorization), cookie: Boolean(req.headers.cookie), key: Boolean(req.headers['x-api-key'] || req.headers['x-api-co-id']) })
     const { mode, wait, estimatedRate, version, sourceFetchedAt, validUntil } = state

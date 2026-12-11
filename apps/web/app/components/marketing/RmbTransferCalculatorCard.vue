@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ChevronDown } from 'lucide-vue-next'
 import chinaFlag from '~/assets/images/flag/china.png'
+import HeightReveal from '~/components/ui/HeightReveal.vue'
 import { rmbTransferWhatsappUrl } from '~/constants/whatsapp'
 import { calculateRmbTransferTotal, convertIdrToRmb, convertRmbToIdr, formatGroupedRmbInput, formatRmb, formatRmbRate, formatRmbTotal, parseRmbDecimal, RMB_DECIMAL_INPUT_LENGTH } from '~/utils/rmbTransfer'
 
-const { formId, idPrefix, headingTag, headingVariant = 'default', shadowOnFocus = false } = defineProps<{
+const { formId, idPrefix, headingTag = 'h2', headingVariant = 'default', labelledBy, shadowOnFocus = false } = defineProps<{
   formId: string
   idPrefix: string
-  headingTag: 'h2' | 'h3'
+  headingTag?: 'h2' | 'h3'
+  labelledBy?: string
   headingVariant?: 'default' | 'compact'
   shadowOnFocus?: boolean
 }>()
@@ -100,13 +102,14 @@ function openWhatsapp() {
 <template>
   <form
     :id="formId"
-    :aria-labelledby="`${formId}-title`"
+    :aria-labelledby="labelledBy ?? `${formId}-title`"
     class="rmb-calculator-card flex flex-col overflow-hidden rounded-[20px] border border-border-200"
     :class="[headingVariant === 'compact' ? 'bg-white' : 'bg-bg-0', shadowOnFocus ? 'focus-within:shadow-md' : 'shadow-md']"
     novalidate
     @submit.prevent="openWhatsapp"
   >
     <component
+      v-if="!labelledBy"
       :is="headingTag"
       :id="`${formId}-title`"
       class="bg-primary-500 font-semibold"
@@ -167,39 +170,45 @@ function openWhatsapp() {
         />
       </div>
 
-      <dl class="mt-4 border-y border-border-200 py-4 text-[16px] font-normal text-text-secondary">
-        <div v-if="previewTotal !== null" class="flex flex-wrap items-center justify-between gap-x-3">
-          <dt>Nominal RMB</dt>
-          <dd class="min-w-0 wrap-anywhere">{{ formatRmb(nominalRmb) }}</dd>
-        </div>
-        <div class="flex flex-wrap items-start justify-between gap-x-3" :class="{ 'mt-3': previewTotal !== null }">
+      <div class="mt-4 border-y border-border-200 py-4 text-[16px] font-normal text-text-secondary">
+        <HeightReveal :open="previewTotal !== null">
+          <dl class="flex flex-wrap items-center justify-between gap-x-3 pb-3">
+            <dt>Nominal RMB</dt>
+            <dd class="min-w-0 wrap-anywhere">{{ formatRmb(nominalRmb) }}</dd>
+          </dl>
+        </HeightReveal>
+        <dl class="flex flex-wrap items-start justify-between gap-x-3">
           <dt>
             <span class="block">Kurs Referensi</span>
             <span class="mt-0.5 block text-[11px] italic text-text-tertiary">Kurs acuan BCA per ¥ 1</span>
           </dt>
           <dd class="min-w-0 wrap-anywhere">{{ pageRate ? formatRmbRate(pageRate.estimatedRate, true) : '—' }}</dd>
           <dd v-if="sourceUpdate" class="w-full text-[11px] italic text-text-tertiary">Update terakhir: <time :datetime="pageRate?.sourceFetchedAt">{{ sourceUpdate }}</time></dd>
-        </div>
-        <div v-if="previewTotal !== null" class="mt-3 flex items-center justify-between">
-          <dt>Biaya Admin</dt>
-          <dd>{{ adminIdr ? formatRmbTotal(adminIdr, true) : '—' }}</dd>
-        </div>
-      </dl>
+        </dl>
+        <HeightReveal :open="previewTotal !== null">
+          <dl class="flex items-center justify-between pt-3">
+            <dt>Biaya Admin</dt>
+            <dd>{{ adminIdr ? formatRmbTotal(adminIdr, true) : '—' }}</dd>
+          </dl>
+        </HeightReveal>
+      </div>
       <MarketingSectionsRmbRateStatus />
 
-      <div v-if="previewTotal !== null" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-5">
-        <p :id="`${idPrefix}-total-label`" class="text-[16px] font-normal text-text-secondary">
-          Total Pembayaran
-        </p>
-        <output
-          :for="fields.map(field => field.id).join(' ')"
-          aria-live="off"
-          :aria-labelledby="`${idPrefix}-total-label`"
-          class="min-w-0 max-w-full wrap-anywhere text-[24px] font-semibold text-primary-500 lg:text-[22px]"
-        >
-          {{ formatRmbTotal(previewTotal, true) }}
-        </output>
-      </div>
+      <HeightReveal :open="previewTotal !== null">
+        <div v-if="previewTotal !== null" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-5">
+          <p :id="`${idPrefix}-total-label`" class="text-[16px] font-normal text-text-secondary">
+            Total Pembayaran
+          </p>
+          <output
+            :for="fields.map(field => field.id).join(' ')"
+            aria-live="off"
+            :aria-labelledby="`${idPrefix}-total-label`"
+            class="min-w-0 max-w-full wrap-anywhere text-[24px] font-semibold text-primary-500 lg:text-[22px]"
+          >
+            {{ formatRmbTotal(previewTotal, true) }}
+          </output>
+        </div>
+      </HeightReveal>
 
       <div class="mt-auto flex flex-wrap items-center justify-between gap-4 pt-7 lg:justify-end lg:gap-7">
         <UiAnimatedArrowButton
