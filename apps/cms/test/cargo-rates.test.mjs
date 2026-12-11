@@ -143,8 +143,10 @@ test('CMS editor can save a dropdown and remains usable on mobile and desktop', 
   const out = '/tmp/eth-cargo-rate-artifacts'
   await mkdir(out, { recursive: true })
   const cargoLink = `document.querySelector('nav[aria-label="Navigasi CMS"] a[href="/tarif-kargo"]')`
+  const navigationScroll = `${cargoLink}.closest('nav').parentElement`
   for (const width of [320, 390, 768, 1023, 1024, 1280, 1440]) {
-    await c('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+    const height = [390, 1280].includes(width) ? 480 : 900
+    await c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
     if (width < 1024)
       await js(`document.querySelector('button[aria-label="Buka navigasi"]').click()`)
     await wait(`getComputedStyle(${cargoLink}).visibility === 'visible' && ${cargoLink}.getBoundingClientRect().left >= -1`)
@@ -153,6 +155,22 @@ test('CMS editor can save a dropdown and remains usable on mobile and desktop', 
     assert.equal(await js(`!!${cargoLink}.querySelector('svg.lucide-cuboid')`), true)
     assert.equal(await js(`${cargoLink}.getAttribute('aria-current')`), 'page')
     assert.equal(await js(`${cargoLink}.getBoundingClientRect().right <= innerWidth && ${cargoLink}.scrollWidth <= ${cargoLink}.clientWidth`), true, `Tarif kargo menu overflows at ${width}px`)
+    assert.equal(await js(`getComputedStyle(${navigationScroll}).scrollbarWidth`), 'none')
+    assert.equal(await js(`getComputedStyle(${navigationScroll}).overflowY`), 'auto')
+    assert.ok(await js(`${navigationScroll}.scrollWidth - ${navigationScroll}.clientWidth <= 1`), `Sidebar overflows horizontally at ${width}px`)
+    if (height === 480) {
+      const { x, y } = await js(`(() => {
+        const box = ${navigationScroll}.getBoundingClientRect()
+        return { x: Math.floor(box.left + box.width / 2), y: Math.floor(box.top + box.height / 2) }
+      })()`)
+      await c('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 1000 })
+      await wait(`(() => {
+        const area = ${navigationScroll}
+        const last = area.querySelector('nav > button').getBoundingClientRect()
+        return area.scrollTop > 0 && last.bottom <= area.getBoundingClientRect().bottom
+      })()`)
+      await js(`${navigationScroll}.scrollTop = 0`)
+    }
     if (width === 390 || width === 1440) {
       const overflow = await js('document.documentElement.scrollWidth - document.documentElement.clientWidth')
       assert.ok(overflow <= 1, `CMS ${width}px horizontal overflow: ${overflow}`)
