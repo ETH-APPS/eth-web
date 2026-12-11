@@ -30,6 +30,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [docs/README.md](README.md) | Indeks seluruh dokumen Markdown repository dan titik awal handoff. |
 | [AGENTS.md](../AGENTS.md) | Instruksi wajib agent untuk perubahan repository. |
 | [development.md](development.md) | Command dev dari root, port aplikasi, arti log, dan pemulihan dependency lokal. |
+| [cargo-shipping-rates.md](cargo-shipping-rates.md) | Pengaturan tiga mode harga pengiriman kalkulator kargo dari CMS. |
 | [CONTEXT.md](../CONTEXT.md) | Istilah dan model domain cargo shipment serta kurs estimasi Transfer RMB. |
 | [backend-guidelines.md](backend-guidelines.md) | Konvensi NestJS, validasi, pengujian API, dan verifikasi. |
 | [frontend-architecture.md](frontend-architecture.md) | Struktur dan keputusan arsitektur frontend Nuxt. |

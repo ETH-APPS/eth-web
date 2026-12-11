@@ -134,6 +134,15 @@ nullable atau perbaikan maju; jangan menghapus keyword tanpa tujuan, memasang
 artikel rekaan, atau memulihkan NOT NULL secara otomatis. Tes lokal tidak
 membuktikan migration sudah terpasang di environment rilis.
 
+## Tarif pengiriman kargo
+
+Pengaturan tarif kalkulator kargo terpisah dari kurs RMB. `GET /cargo-rates`
+publik mengembalikan konfigurasi FCL, LCL, dan AIR. `GET /cms/cargo-rates` dan
+`PUT /cms/cargo-rates/:service` memerlukan `CMS_ACCESS`; update memakai
+`expectedVersion` agar edit yang usang ditolak. Mode per layanan adalah input
+manual, harga tetap, atau dropdown opsi tarif. Kontrak dan migration ada di
+[pengaturan harga pengiriman](../../docs/cargo-shipping-rates.md).
+
 ## Kurs estimasi RMB
 
 `GET /rmb-rate` publik; `GET /cms/rmb-rate` dan `PATCH /cms/rmb-rate`

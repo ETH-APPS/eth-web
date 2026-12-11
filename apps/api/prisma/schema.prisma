@@ -98,6 +98,15 @@ model RmbRateSettings {
   currentSnapshot   RmbRateSnapshot? @relation(fields: [currentSnapshotId], references: [id], onDelete: Restrict)
 }
 
+model CargoShippingRate {
+  service    ShippingMethod @id
+  mode       String         @default("MANUAL")
+  fixedPrice Int?
+  options    Json           @default("[]")
+  version    Int            @default(1)
+  updatedAt  DateTime       @default(now()) @db.Timestamptz(6)
+}
+
 model RmbRateBudgetPeriod {
   id           String                @id @default(uuid()) @db.Uuid
   startsAt     DateTime              @unique @db.Timestamptz(6)

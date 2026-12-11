@@ -2,6 +2,8 @@
 import { ChevronDown } from 'lucide-vue-next'
 import { CARGO_DELIVERY_ESTIMATES } from '~/constants/cargoDelivery'
 import { shippingPriceWhatsappUrl } from '~/constants/whatsapp'
+import type { ApiEnvelope } from '#shared/types/api'
+import type { CargoRateConfig } from '#shared/types/cargo-rates'
 import {
   calculateAirCargoEstimate,
   calculateSeaCargoEstimate,
@@ -54,6 +56,7 @@ const titleId = computed(() => `${props.sectionId}-title`)
 const itemName = ref('')
 const cargoService = ref(props.defaultCargoService ?? (props.showShippingPriceField ? 'LCL Cargo' : ''))
 const shippingPrice = ref('')
+const selectedRateOptionId = ref('')
 const lengthCm = ref('')
 const widthCm = ref('')
 const heightCm = ref('')
@@ -61,6 +64,24 @@ const weightPerBoxKg = ref('')
 const boxCount = ref('')
 const estimate = ref<CargoEstimate | null>(null)
 const detailsOpen = ref(true)
+const request = useRequestFetch()
+if (import.meta.server && props.showShippingPriceField)
+  useResponseHeader('Cache-Control').value = 'no-store'
+const rates = props.showShippingPriceField
+  ? await useAsyncData('cargo-shipping-rates', () => request<ApiEnvelope<CargoRateConfig[]>>('/api/cargo-rates', { cache: 'no-store' }))
+  : null
+const serviceCode = computed(() => cargoService.value === 'Air Cargo' ? 'AIR' : cargoService.value === 'FCL Cargo' ? 'FCL' : cargoService.value === 'LCL Cargo' ? 'LCL' : null)
+const currentRateConfig = computed(() => rates?.data.value?.data.find(rate => rate.service === serviceCode.value) ?? null)
+const selectedRateOption = computed(() => currentRateConfig.value?.options.find(option => option.id === selectedRateOptionId.value) ?? null)
+const enteredRate = computed(() => {
+  if (!props.showShippingPriceField) return undefined
+  const config = currentRateConfig.value
+  if (!config) return undefined
+  if (config.mode === 'FIXED') return config.fixedPrice ?? undefined
+  if (config.mode === 'DROPDOWN') return selectedRateOption.value?.price
+  return /^[1-9]\d*$/.test(shippingPrice.value) ? Number(shippingPrice.value) : undefined
+})
+const rateReady = computed(() => !props.showShippingPriceField || (enteredRate.value !== undefined && Number.isSafeInteger(enteredRate.value) && enteredRate.value > 0))
 
 function isPositiveTenth(value: string) {
   const number = Number(value)
@@ -72,7 +93,7 @@ const cardSubmitDisabled = computed(() => {
   const quantity = Number(boxCount.value)
   return !props.calculatorEnabled
     || !props.cargoServices.includes(cargoService.value)
-    || (props.showShippingPriceField && !/^[1-9]\d*$/.test(shippingPrice.value))
+    || !rateReady.value
     || !Number.isInteger(quantity) || quantity < 1
     || !isPositiveTenth(weightPerBoxKg.value)
     || (cargoService.value !== 'Air Cargo' && ![lengthCm.value, widthCm.value, heightCm.value].every(isPositiveTenth))
@@ -115,19 +136,18 @@ function handleShippingPriceInput(event: Event) {
 }
 
 function handleSubmit() {
-  if (!props.calculatorEnabled || cardSubmitDisabled.value)
+  if (!props.calculatorEnabled || cardSubmitDisabled.value || !rateReady.value)
     return
 
   if (props.variant === 'card')
     emit('layoutChange')
 
   const quantity = Number(boxCount.value)
-  const enteredRate = props.showShippingPriceField ? Number(shippingPrice.value) : undefined
   detailsOpen.value = cargoService.value === 'Air Cargo'
 
   if (cargoService.value === 'Air Cargo') {
     const totalWeight = Number(weightPerBoxKg.value) * quantity
-    estimate.value = calculateAirCargoEstimate(totalWeight, enteredRate)
+    estimate.value = calculateAirCargoEstimate(totalWeight, enteredRate.value)
     return
   }
 
@@ -136,17 +156,18 @@ function handleSubmit() {
     widthCm: Number(widthCm.value),
     heightCm: Number(heightCm.value),
     boxCount: quantity,
-  }, enteredRate)
+  }, enteredRate.value)
 }
 
 watch(
-  [itemName, cargoService, shippingPrice, lengthCm, widthCm, heightCm, weightPerBoxKg, boxCount],
+  [itemName, cargoService, shippingPrice, selectedRateOptionId, currentRateConfig, lengthCm, widthCm, heightCm, weightPerBoxKg, boxCount],
   () => {
     estimate.value = null
   },
 )
 
 watch(cargoService, () => {
+  selectedRateOptionId.value = ''
   if (props.variant === 'card')
     emit('layoutChange')
 })
@@ -264,7 +285,10 @@ watch(cargoService, () => {
             Harga Pengiriman
             <span v-if="cargoService" class="text-text-tertiary">{{ cargoService === 'Air Cargo' ? '(Rp/kg)' : '(Rp/m³)' }}</span>
           </label>
+          <p v-if="rates?.pending.value" role="status" class="text-[13px] text-text-tertiary">Memuat tarif pengiriman…</p>
+          <p v-else-if="rates?.error.value || !currentRateConfig" role="alert" class="text-[13px] text-text-tertiary">Tarif pengiriman belum tersedia. Coba muat ulang halaman atau hubungi CS.</p>
           <input
+            v-if="currentRateConfig?.mode === 'MANUAL'"
             :id="`${sectionId}-shipping-price`"
             :value="formatShippingPriceInput(shippingPrice)"
             name="shipping-price"
@@ -277,13 +301,36 @@ watch(cargoService, () => {
             class="h-12 w-full rounded-lg border border-border-200 bg-bg-0 px-3 text-[16px] font-normal text-text-secondary outline-none transition-[border-color,box-shadow] placeholder:text-text-disable focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
             @input="handleShippingPriceInput"
           >
+          <input
+            v-else-if="currentRateConfig?.mode === 'FIXED'"
+            :id="`${sectionId}-shipping-price`"
+            :value="formatCurrency(currentRateConfig.fixedPrice ?? 0)"
+            type="text"
+            readonly
+            class="h-12 w-full rounded-lg border border-border-200 bg-bg-100 px-3 text-[16px] text-text-secondary"
+          >
+          <div v-else-if="currentRateConfig?.mode === 'DROPDOWN'" class="relative">
+            <select
+              :id="`${sectionId}-shipping-price`"
+              v-model="selectedRateOptionId"
+              name="shipping-price-option"
+              required
+              class="h-12 w-full appearance-none rounded-lg border border-border-200 bg-bg-0 px-3 pr-10 text-[16px] text-text-secondary focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+            >
+              <option value="" disabled>Pilih kategori barang</option>
+              <option v-for="option in currentRateConfig.options" :key="option.id" :value="option.id">
+                {{ option.label }} — {{ formatCurrency(option.price) }}
+              </option>
+            </select>
+            <ChevronDown :size="20" aria-hidden="true" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-tertiary" />
+          </div>
           <p class="mt-2 text-[13px] leading-relaxed text-text-tertiary">
             <a
               :href="shippingPriceWhatsappUrl(cargoService)"
               target="_blank"
               rel="noopener noreferrer"
               class="font-semibold text-primary-500 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
-            >Hubungi CS</a> untuk mengetahui tarif yang berlaku saat ini
+            >Hubungi CS</a> {{ currentRateConfig?.mode === 'MANUAL' ? 'untuk mengetahui tarif yang berlaku saat ini' : 'untuk mengonfirmasi tarif final' }}
           </p>
         </div>
 
@@ -392,6 +439,7 @@ watch(cargoService, () => {
             type="submit"
             variant="plain"
             :show-arrow="false"
+            :disabled="showShippingPriceField && !rateReady"
             class="inline-flex h-14 w-full items-center justify-center rounded-xl bg-primary-500 px-6 text-[16px] font-semibold text-bg-0 transition-[background-color,color,box-shadow] duration-200 hover:bg-primary-100 hover:text-primary-500 hover:ring-2 hover:ring-inset hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 sm:w-auto lg:text-[15px]"
           >
             {{ submitLabel }}
@@ -400,6 +448,7 @@ watch(cargoService, () => {
           <button
             v-else
             type="submit"
+            :disabled="showShippingPriceField && !rateReady"
             class="inline-flex h-14 w-full items-center justify-center rounded-xl bg-primary-500 px-6 text-[16px] font-semibold text-bg-0 transition-[background-color,transform] duration-200 hover:-translate-y-0.5 hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 sm:w-auto lg:text-[15px]"
           >
             {{ submitLabel }}
@@ -453,6 +502,10 @@ watch(cargoService, () => {
           <div class="min-w-0">
             <dt class="text-[13px] text-text-tertiary sm:text-[15px]">Estimasi Waktu Sampai</dt>
             <dd class="mt-2 text-[16px] font-medium text-text-secondary">{{ deliveryEstimates?.[cargoService] ?? CARGO_DELIVERY_ESTIMATES[cargoService] ?? '-' }}</dd>
+          </div>
+          <div v-if="selectedRateOption" class="col-span-2 min-w-0">
+            <dt class="text-[13px] text-text-tertiary sm:text-[15px]">Kategori Tarif</dt>
+            <dd class="mt-2 text-[16px] font-medium text-text-secondary">{{ selectedRateOption.label }}</dd>
           </div>
         </dl>
 

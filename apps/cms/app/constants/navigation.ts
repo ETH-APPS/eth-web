@@ -25,6 +25,7 @@ export const cmsNavigation: CmsNavigationGroup[] = [
       { label: 'Banner', to: '/articles/banners', icon: 'banner' },
       { label: 'Kategori & Tag', to: '/articles/categories', icon: 'category' },
       { label: 'Glosarium', to: '/glossary', icon: 'glossary' },
+      { label: 'Tarif kargo', to: '/tarif-kargo', icon: 'exchange' },
       { label: 'Media', to: '/media', icon: 'media' },
     ],
   },

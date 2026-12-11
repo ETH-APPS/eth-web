@@ -9,7 +9,8 @@
     "typecheck": "nuxt typecheck",
     "test:auth": "node --test test/auth-session.test.mjs",
     "test:glossary": "node --test test/glossary.test.mjs",
-    "test:rmb-rate": "node --test test/rmb-rate-settings.test.mjs"
+    "test:rmb-rate": "node --test test/rmb-rate-settings.test.mjs",
+    "test:cargo-rates": "node --test test/cargo-rates.test.mjs"
   },
   "dependencies": {
     "@eth/ui": "workspace:*",
