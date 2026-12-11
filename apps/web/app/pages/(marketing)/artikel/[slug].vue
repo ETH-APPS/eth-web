@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
+import { articleDetailLayoutKey } from '~/utils/articleDetailLayout'
 import { articleCard, formatArticleDate, formatArticleUpdateDate, prepareArticleContent } from '~/utils/articlePresentation'
 
 definePageMeta({
@@ -28,6 +29,17 @@ onServerPrefetch(async () => {
 })
 
 if (import.meta.client) {
+  // SSR already waits for the article. Only client navigation needs a light navbar for the fallback.
+  const layoutDetail = inject(articleDetailLayoutKey)
+  if (layoutDetail) {
+    const state = { slug, hasArticle: computed(() => Boolean(article.value)) }
+    layoutDetail.value = state
+    onScopeDispose(() => {
+      if (layoutDetail.value === state)
+        layoutDetail.value = undefined
+    })
+  }
+
   const nuxtApp = useNuxtApp()
   watch([error, isFetching], ([cause, fetching]) => {
     if (!fetching && isMissing(cause)) {
@@ -115,10 +127,14 @@ if (siteUrl) {
 </script>
 
 <template>
-  <div v-if="isPending || error" class="bg-slate-900">
-    <MarketingBlogDataState class="lg:pt-[110px]" :pending="isFetching || isPending" :error="isFetching ? null : error" @retry="refetch()" />
+  <!-- The light header is in flow: subtract its 64px/70px height from the viewport. -->
+  <div v-if="!article" class="grid min-h-[calc(100dvh-4rem)] place-items-center bg-white py-6 lg:min-h-[calc(100dvh-70px)]">
+    <p v-if="isFetching || isPending" role="status" class="px-4 text-center text-[14px] text-text-secondary">
+      Memuat artikel…
+    </p>
+    <MarketingBlogDataState v-else :pending="false" :error="error" @retry="refetch()" />
   </div>
-  <div v-else-if="article" :key="article.slug">
+  <div v-else :key="article.slug">
     <MarketingBlogMobileArticleToc :table-of-contents="content.toc" />
 
     <MarketingBlogArticleHero

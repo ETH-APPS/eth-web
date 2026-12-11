@@ -54,11 +54,12 @@ async function start(t, command, args, stream, pattern, env = process.env) {
   }, `No listening address from ${command}`)
 }
 
-test('cold article navigation renders a visible status before the API responds', { timeout: 60_000 }, async (t) => {
+test('article navigation keeps the loading shell stable and cached content visible', { timeout: 60_000 }, async (t) => {
   assert.ok(process.env.CHROME_BIN, 'Set CHROME_BIN to Chrome/Chromium and build web first')
   const gates = new Map()
   const requests = []
   let fail = true
+  let failPrimary = false
   const api = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://fixture.test')
     const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
@@ -69,6 +70,7 @@ test('cold article navigation renders a visible status before the API responds',
     await gates.get(slug)?.promise
     if (slug === 'hilang') return send(null, 404)
     if (slug === 'api-error' && fail) return send(null, 503)
+    if (slug === primary && failPrimary) return send(null, 503)
     const card = cards.find(card => card.slug === slug)
     if (!card) return send(null, 404)
     send({
@@ -165,12 +167,18 @@ test('cold article navigation renders a visible status before the API responds',
     }
   }
 
-  async function checkLayout(width, height, state) {
+  async function checkLayout(width, height, state, capture = true) {
     const layout = await js(`(() => {
       const main = document.querySelector('main')
       const header = document.querySelector('header')
       const status = main.querySelector('[role="status"]')
-      const rect = status?.getBoundingClientRect()
+      const state = status || main.querySelector('[role="alert"]')
+      const rect = state?.getBoundingClientRect()
+      const panel = state?.closest('main > div')
+      const footer = document.querySelector('#footer')
+      const navButton = header.querySelector('nav button')
+      const headerColor = getComputedStyle(header).backgroundColor
+      const navColor = getComputedStyle(navButton).color
       const viewport = document.documentElement.clientWidth
       return {
         scroll: document.documentElement.scrollWidth - viewport,
@@ -180,17 +188,45 @@ test('cold article navigation renders a visible status before the API responds',
         }).map(el => el.tagName),
         nav: header.querySelector('nav').checkVisibility(),
         hamburger: header.querySelector('[aria-label="Buka menu navigasi"]').checkVisibility(),
-        statusInView: rect ? rect.top >= header.getBoundingClientRect().bottom && rect.bottom <= innerHeight : false,
+        stateInView: rect ? rect.top >= header.getBoundingClientRect().bottom && rect.bottom <= innerHeight : false,
+        background: panel && getComputedStyle(panel).backgroundColor,
+        headerMargin: parseFloat(getComputedStyle(header).marginBottom),
+        headerColor,
+        navColor,
+        overlayNav: navButton.classList.contains('text-white'),
+        footerTop: footer?.getBoundingClientRect().top,
+        footerInFlow: footer && !['absolute', 'fixed'].includes(getComputedStyle(footer).position),
+        scrollY,
       }
     })()`)
     assert.equal(layout.scroll, 0, `${width}×${height} ${state}: document overflow`)
     assert.deepEqual(layout.overflow, [], `${width}×${height} ${state}: main overflow`)
     assert.equal(layout.nav, width >= 1024)
     assert.equal(layout.hamburger, width < 1024)
-    if (state === 'loading') assert.ok(layout.statusInView, `${width}×${height}: status must clear the sticky header`)
+    if (state === 'loading' || state === 'error') {
+      assert.equal(layout.scrollY, 0, `${width}×${height} ${state}: expect initial scroll position`)
+      assert.equal(layout.background, 'rgb(255, 255, 255)')
+      assert.equal(layout.headerMargin, 0, 'Light navbar must reserve its own space')
+      assert.equal(layout.headerColor, 'rgb(255, 255, 255)', 'Navbar must have a white background')
+      if (width >= 1024) assert.match(layout.navColor, /^oklch\(0\.[0-4]\d* /, 'Desktop navigation must use dark text on white')
+      assert.ok(layout.stateInView, `${width}×${height} ${state}: status must clear the sticky header`)
+      assert.ok(layout.footerInFlow && layout.footerTop >= height - 1, `${width}×${height} ${state}: footer starts at ${layout.footerTop}px`)
+    }
+    else if (state === 'success') {
+      assert.equal(layout.headerMargin, width >= 1024 ? -70 : 0, 'Restore the original header placement when ready')
+      if (width >= 1024) assert.ok(layout.overlayNav, 'Restore the white desktop navigation text at the top')
+    }
     const artifacts = process.env.ARTICLE_BROWSER_ARTIFACTS
-    if (artifacts && [390, 1440].includes(width)) {
+    if (capture && artifacts && [390, 1440].includes(width)) {
       await mkdir(artifacts, { recursive: true })
+      // Capture the final navbar colors, not an intermediate CSS transition.
+      await cdp('Runtime.evaluate', {
+        expression: `document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => {
+          const animations = document.querySelector('header').getAnimations({ subtree: true })
+          Promise.allSettled(animations.map(animation => animation.finished)).then(resolve)
+        })))`,
+        awaitPromise: true,
+      })
       const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
       await writeFile(join(artifacts, `${state}-${width}.png`), Buffer.from(data, 'base64'))
     }
@@ -199,7 +235,7 @@ test('cold article navigation renders a visible status before the API responds',
   // A held upstream response makes the regression deterministic (no sleep to
   // guess whether it is still pending). Full reload clears the in-memory cache.
   for (const width of [320, 390, 768, 1023, 1024, 1280, 1440]) {
-    const height = width === 1280 ? 600 : 900
+    const height = width === 1280 ? 480 : width === 320 ? 400 : 900
     await cdp('Emulation.setDeviceMetricsOverride', { width, height, mobile: false, deviceScaleFactor: 1 })
     await open('/artikel', visible(articleLink(primary)))
     const release = await holdDetail(primary)
@@ -218,11 +254,12 @@ test('cold article navigation renders a visible status before the API responds',
       await js(`${q('.article-body > p:last-child')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
       await checkLayout(width, height, 'cta-spacing')
     }
-    t.diagnostic(`${width}×${height}: loading and success visible, no horizontal overflow`)
+    t.diagnostic(`${width}×${height}: white loading, readable navbar, footer below fold, no horizontal overflow`)
   }
 
   const doc = await js('performance.timeOrigin')
   const releaseSecond = await holdDetail('kedua')
+  await checkLayout(1440, 900, 'loading', false)
   releaseSecond()
   await wait(heading('kedua'))
   assert.deepEqual(await dates(), [['Diterbitkan', '1 Januari 2025']])
@@ -238,11 +275,40 @@ test('cold article navigation renders a visible status before the API responds',
   assert.equal(count(primary), 7)
   assert.equal(count('kedua'), 1)
 
+  await js('history.back()')
+  await wait(`${path(route(primary))} && ${heading(primary)}`)
+  // Invalidate the real Vue Query entry without altering production cache timings.
+  const queryClient = `${q('#__nuxt')}.__vue_app__._context.provides.VUE_QUERY_CLIENT`
+  const queryKey = JSON.stringify(['articles', 'detail', primary])
+  const refetch = async () => {
+    const before = count(primary)
+    const gate = Promise.withResolvers()
+    gates.set(primary, gate)
+    try {
+      await js(`void ${queryClient}.invalidateQueries({ queryKey: ${queryKey}, exact: true })`)
+      await until(() => count(primary) > before, 'Expected a background detail request')
+      assert.ok(await js(`${heading(primary)} && ${gone(loading)}`), 'Cached article must stay visible while refetching')
+    }
+    finally {
+      gates.delete(primary)
+      gate.resolve()
+    }
+    await wait(`${queryClient}.getQueryState(${queryKey}).fetchStatus === 'idle'`)
+    assert.ok(await js(`${heading(primary)} && ${gone('main [role="alert"]')}`), 'Cached article must stay visible after refetch')
+  }
+  failPrimary = true
+  await refetch()
+  assert.equal(await js(`${queryClient}.getQueryState(${queryKey}).status`), 'error')
+  failPrimary = false
+  await refetch()
+  assert.equal(await js(`${queryClient}.getQueryState(${queryKey}).status`), 'success')
+
   const releaseError = await holdDetail('api-error')
   releaseError()
   const retryButton = 'main [role="alert"] button'
   await wait(visible(retryButton))
   assert.ok(await js(`${q('main [role="alert"]')}.innerText.includes('Artikel belum dapat dimuat')`))
+  await checkLayout(1440, 900, 'error')
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, mobile: false, deviceScaleFactor: 1 })
   await checkLayout(390, 900, 'error')
   await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
@@ -266,10 +332,33 @@ test('cold article navigation renders a visible status before the API responds',
   assert.equal(count('hilang'), 1)
 
   const before = count(primary)
+  const ssrGate = Promise.withResolvers()
+  gates.set(primary, ssrGate)
+  let ssrResponded = false
+  const ssr = fetch(origin + route(primary)).then((response) => {
+    ssrResponded = true
+    return response
+  })
+  try {
+    await until(() => count(primary) > before, 'SSR must fetch the detail')
+    assert.equal(ssrResponded, false, 'SSR must not send a loading shell while the response is held')
+  }
+  finally {
+    gates.delete(primary)
+    ssrGate.resolve()
+  }
+  const response = await ssr
+  assert.equal(response.status, 200)
+  const html = await response.text()
+  assert.match(html, /id="article-detail-title"/)
+  assert.match(html, /<title>SEO delivery-order-artinya<\/title>/)
+  assert.ok(html.includes(`rel="canonical" href="${site}${route(primary)}"`))
+  assert.ok(!html.includes('Memuat artikel…'))
+  assert.equal((await fetch(origin + route('hilang'))).status, 404)
   await open(route(primary), heading(primary))
   const direct = await js('performance.timeOrigin')
   await cdp('Page.reload')
   await wait(`performance.timeOrigin !== ${direct} && ${hydrated} && ${heading(primary)}`)
-  assert.equal(count(primary), before + 2, 'Hydration must not repeat the fresh SSR detail query')
+  assert.equal(count(primary), before + 3, 'Hydration must not repeat the fresh SSR detail query')
   assert.deepEqual(hydrationWarnings, [])
 })
