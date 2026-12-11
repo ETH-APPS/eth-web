@@ -97,6 +97,7 @@ const transferBanner = illustratedCtaBanners.transfer
   <MarketingSectionsRmbTransferBenefits />
   <MarketingSectionsShippingWorkflow
     section-id="rmb-transfer-workflow"
+    class="scroll-mt-16 lg:scroll-mt-[70px]"
     title="Cara Kerja Layanan Transfer RMB di ETH Cargo"
     description="Alur pembayaran kilat dan terstruktur untuk pengiriman dana ke supplier China dengan aman, transparan, dan dapat dilacak."
     :steps="transferWorkflowSteps"
@@ -131,3 +132,11 @@ const transferBanner = illustratedCtaBanners.transfer
     />
   </div>
 </template>
+
+<style>
+@media (prefers-reduced-motion: no-preference) {
+  html:has(#rmb-transfer-workflow) {
+    scroll-behavior: smooth;
+  }
+}
+</style>

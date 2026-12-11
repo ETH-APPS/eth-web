@@ -7,7 +7,7 @@ const messages = {
   available: '',
   unavailable: 'Kurs estimasi belum tersedia.',
   expired: 'Kurs estimasi belum diperbarui.',
-  error: 'Kurs estimasi gagal dimuat. Tekan Hitung untuk mencoba lagi.',
+  error: 'Kurs estimasi gagal dimuat. Muat ulang halaman untuk mencoba lagi.',
 }
 </script>
 

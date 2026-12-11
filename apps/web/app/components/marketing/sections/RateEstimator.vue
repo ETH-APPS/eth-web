@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ChevronDown } from 'lucide-vue-next'
+import HeightReveal from '~/components/ui/HeightReveal.vue'
 import { CARGO_DELIVERY_ESTIMATES } from '~/constants/cargoDelivery'
-import { shippingPriceWhatsappUrl } from '~/constants/whatsapp'
+import { cargoEstimateWhatsappUrl, shippingPriceWhatsappUrl } from '~/constants/whatsapp'
 import type { ApiEnvelope } from '#shared/types/api'
 import type { CargoRateConfig } from '#shared/types/cargo-rates'
 import {
@@ -54,7 +55,8 @@ const emit = defineEmits<{ layoutChange: [] }>()
 
 const titleId = computed(() => `${props.sectionId}-title`)
 const itemName = ref('')
-const cargoService = ref(props.defaultCargoService ?? (props.showShippingPriceField ? 'LCL Cargo' : ''))
+const initialCargoService = props.defaultCargoService ?? (props.showShippingPriceField ? 'LCL Cargo' : '')
+const cargoService = ref(initialCargoService)
 const shippingPrice = ref('')
 const selectedRateOptionId = ref('')
 const lengthCm = ref('')
@@ -62,8 +64,8 @@ const widthCm = ref('')
 const heightCm = ref('')
 const weightPerBoxKg = ref('')
 const boxCount = ref('')
-const estimate = ref<CargoEstimate | null>(null)
-const detailsOpen = ref(true)
+const submittedEstimate = ref<CargoEstimate | null>(null)
+const detailsOpen = ref(initialCargoService === 'Air Cargo')
 const request = useRequestFetch()
 if (import.meta.server && props.showShippingPriceField)
   useResponseHeader('Cache-Control').value = 'no-store'
@@ -88,16 +90,29 @@ function isPositiveTenth(value: string) {
   return Number.isFinite(number) && number > 0 && Math.round(number * 10) / 10 === number
 }
 
-const cardSubmitDisabled = computed(() => {
-  if (props.variant !== 'card') return false
+const inputsReady = computed(() => {
   const quantity = Number(boxCount.value)
-  return !props.calculatorEnabled
-    || !props.cargoServices.includes(cargoService.value)
-    || !rateReady.value
-    || !Number.isInteger(quantity) || quantity < 1
-    || !isPositiveTenth(weightPerBoxKg.value)
-    || (cargoService.value !== 'Air Cargo' && ![lengthCm.value, widthCm.value, heightCm.value].every(isPositiveTenth))
+  return props.calculatorEnabled
+    && props.cargoServices.includes(cargoService.value)
+    && rateReady.value
+    && Number.isSafeInteger(quantity) && quantity > 0
+    && isPositiveTenth(weightPerBoxKg.value)
+    && (cargoService.value === 'Air Cargo' || [lengthCm.value, widthCm.value, heightCm.value].every(isPositiveTenth))
 })
+
+const estimate = computed(() => {
+  if (!props.showShippingPriceField) return submittedEstimate.value
+  if (!inputsReady.value || rates?.pending.value || rates?.error.value) return null
+  const preview = calculateEstimate()
+  return Number.isFinite(preview.totalPrice) && preview.totalPrice > 0 ? preview : null
+})
+const estimateWhatsappUrl = computed(() => estimate.value ? cargoEstimateWhatsappUrl({
+  service: cargoService.value,
+  category: selectedRateOption.value?.label,
+  boxCount: Number(boxCount.value),
+  weightPerBoxKg: Number(weightPerBoxKg.value),
+  estimate: estimate.value,
+}) : undefined)
 
 const currencyFormatter = new Intl.NumberFormat('id-ID', {
   style: 'currency',
@@ -135,23 +150,14 @@ function handleShippingPriceInput(event: Event) {
   input.setSelectionRange(caret, caret)
 }
 
-function handleSubmit() {
-  if (!props.calculatorEnabled || cardSubmitDisabled.value || !rateReady.value)
-    return
-
-  if (props.variant === 'card')
-    emit('layoutChange')
-
+function calculateEstimate(): CargoEstimate {
   const quantity = Number(boxCount.value)
-  detailsOpen.value = cargoService.value === 'Air Cargo'
-
   if (cargoService.value === 'Air Cargo') {
     const totalWeight = Number(weightPerBoxKg.value) * quantity
-    estimate.value = calculateAirCargoEstimate(totalWeight, enteredRate.value)
-    return
+    return calculateAirCargoEstimate(totalWeight, enteredRate.value)
   }
 
-  estimate.value = calculateSeaCargoEstimate({
+  return calculateSeaCargoEstimate({
     lengthCm: Number(lengthCm.value),
     widthCm: Number(widthCm.value),
     heightCm: Number(heightCm.value),
@@ -159,15 +165,39 @@ function handleSubmit() {
   }, enteredRate.value)
 }
 
+function handleSubmit() {
+  if (props.showShippingPriceField) {
+    if (estimateWhatsappUrl.value)
+      window.open(estimateWhatsappUrl.value, '_blank', 'noopener,noreferrer')
+    return
+  }
+  if (!props.calculatorEnabled || (props.variant === 'card' && !inputsReady.value)) return
+  if (props.variant === 'card') emit('layoutChange')
+  submittedEstimate.value = calculateEstimate()
+}
+
+function resetEstimate() {
+  itemName.value = ''
+  shippingPrice.value = ''
+  selectedRateOptionId.value = ''
+  lengthCm.value = ''
+  widthCm.value = ''
+  heightCm.value = ''
+  weightPerBoxKg.value = ''
+  boxCount.value = ''
+  detailsOpen.value = cargoService.value === 'Air Cargo'
+}
+
 watch(
   [itemName, cargoService, shippingPrice, selectedRateOptionId, currentRateConfig, lengthCm, widthCm, heightCm, weightPerBoxKg, boxCount],
   () => {
-    estimate.value = null
+    submittedEstimate.value = null
   },
 )
 
 watch(cargoService, () => {
   selectedRateOptionId.value = ''
+  detailsOpen.value = cargoService.value === 'Air Cargo'
   if (props.variant === 'card')
     emit('layoutChange')
 })
@@ -215,7 +245,6 @@ watch(cargoService, () => {
         </div>
 
       <form
-        v-if="!showShippingPriceField || !estimate"
         :aria-labelledby="titleId"
         class="mx-auto w-full rounded-[20px] border border-border-200 bg-bg-0 p-5 shadow-md sm:p-7"
         :class="variant === 'card' ? 'card-form !mx-0 !flex !flex-1 !max-w-none !flex-col !rounded-none !border-0 !p-4 !shadow-none sm:!p-6' : variant === 'split' ? 'split-form max-w-[435px]' : 'mt-8 max-w-[600px]'"
@@ -248,33 +277,23 @@ watch(cargoService, () => {
             Jenis Layanan Kargo
           </label>
 
-          <div class="relative">
-            <select
-              :id="`${sectionId}-cargo-service`"
-              v-model="cargoService"
-              name="cargo-service"
-              required
-              class="h-12 w-full appearance-none rounded-lg border border-border-200 bg-bg-0 px-3 pr-10 text-[16px] font-normal text-text-secondary outline-none transition-[border-color,box-shadow] invalid:text-text-disable focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+          <UiSelect
+            :id="`${sectionId}-cargo-service`"
+            v-model="cargoService"
+            name="cargo-service"
+            required
+          >
+            <option value="" disabled>
+              Pilih jenis layanan
+            </option>
+            <option
+              v-for="service in cargoServices"
+              :key="service"
+              :value="service"
             >
-              <option value="" disabled>
-                Pilih jenis layanan
-              </option>
-              <option
-                v-for="service in cargoServices"
-                :key="service"
-                :value="service"
-              >
-                {{ service }}
-              </option>
-            </select>
-
-            <ChevronDown
-              :size="20"
-              :stroke-width="1.8"
-              aria-hidden="true"
-              class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-tertiary"
-            />
-          </div>
+              {{ service }}
+            </option>
+          </UiSelect>
         </div>
 
         <div v-if="showShippingPriceField" class="mt-4">
@@ -309,21 +328,18 @@ watch(cargoService, () => {
             readonly
             class="h-12 w-full rounded-lg border border-border-200 bg-bg-100 px-3 text-[16px] text-text-secondary"
           >
-          <div v-else-if="currentRateConfig?.mode === 'DROPDOWN'" class="relative">
-            <select
-              :id="`${sectionId}-shipping-price`"
-              v-model="selectedRateOptionId"
-              name="shipping-price-option"
-              required
-              class="h-12 w-full appearance-none rounded-lg border border-border-200 bg-bg-0 px-3 pr-10 text-[16px] text-text-secondary focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
-            >
-              <option value="" disabled>Pilih kategori barang</option>
-              <option v-for="option in currentRateConfig.options" :key="option.id" :value="option.id">
-                {{ option.label }} — {{ formatCurrency(option.price) }}
-              </option>
-            </select>
-            <ChevronDown :size="20" aria-hidden="true" class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-tertiary" />
-          </div>
+          <UiSelect
+            v-else-if="currentRateConfig?.mode === 'DROPDOWN'"
+            :id="`${sectionId}-shipping-price`"
+            v-model="selectedRateOptionId"
+            name="shipping-price-option"
+            required
+          >
+            <option value="" disabled>Pilih kategori barang</option>
+            <option v-for="option in currentRateConfig.options" :key="option.id" :value="option.id">
+              {{ option.label }} — {{ formatCurrency(option.price) }}
+            </option>
+          </UiSelect>
           <p class="mt-2 text-[13px] leading-relaxed text-text-tertiary">
             <a
               :href="shippingPriceWhatsappUrl(cargoService)"
@@ -422,13 +438,13 @@ watch(cargoService, () => {
           </label>
         </div>
 
-        <div class="mt-8 flex justify-end" :class="variant === 'card' ? '!mt-auto pt-7' : ''">
+        <div v-if="!showShippingPriceField" class="mt-8 flex justify-end" :class="variant === 'card' ? '!mt-auto pt-7' : ''">
           <UiAnimatedArrowButton
             v-if="variant === 'card'"
             type="submit"
             variant="plain"
             :show-arrow="false"
-            :disabled="cardSubmitDisabled"
+            :disabled="!inputsReady"
             class="inline-flex h-11 min-w-[136px] max-w-full items-center justify-center rounded-lg bg-primary-500 px-5 text-[16px] font-medium text-bg-0 transition-[background-color,color,box-shadow] enabled:hover:bg-primary-100 enabled:hover:text-primary-500 enabled:hover:ring-2 enabled:hover:ring-inset enabled:hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50 lg:min-w-0"
           >
             {{ submitLabel }}
@@ -439,7 +455,6 @@ watch(cargoService, () => {
             type="submit"
             variant="plain"
             :show-arrow="false"
-            :disabled="showShippingPriceField && !rateReady"
             class="inline-flex h-14 w-full items-center justify-center rounded-xl bg-primary-500 px-6 text-[16px] font-semibold text-bg-0 transition-[background-color,color,box-shadow] duration-200 hover:bg-primary-100 hover:text-primary-500 hover:ring-2 hover:ring-inset hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 sm:w-auto lg:text-[15px]"
           >
             {{ submitLabel }}
@@ -448,7 +463,6 @@ watch(cargoService, () => {
           <button
             v-else
             type="submit"
-            :disabled="showShippingPriceField && !rateReady"
             class="inline-flex h-14 w-full items-center justify-center rounded-xl bg-primary-500 px-6 text-[16px] font-semibold text-bg-0 transition-[background-color,transform] duration-200 hover:-translate-y-0.5 hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 sm:w-auto lg:text-[15px]"
           >
             {{ submitLabel }}
@@ -476,12 +490,11 @@ watch(cargoService, () => {
             * Hasil di atas merupakan estimasi awal dan dapat berubah setelah pengecekan barang.
           </p>
         </div>
-      </form>
-
+      <HeightReveal :open="showShippingPriceField && !!estimate">
       <div
-        v-if="showShippingPriceField && estimate"
-        class="mx-auto mt-8 w-full max-w-[600px] rounded-[20px] border border-border-200 bg-bg-0 px-4 py-5 shadow-md sm:px-5 sm:py-6"
-        :class="variant === 'card' ? '!m-0 !max-w-none !rounded-none !border-0 !shadow-none' : variant === 'split' ? 'split-result' : ''"
+        v-if="estimate"
+        class="cargo-estimate-result mt-6 border-t border-border-300 pt-5"
+        :class="variant === 'split' ? 'split-result' : ''"
         aria-live="polite"
       >
         <h2 class="text-center text-[20px] font-semibold leading-tight text-text-secondary sm:text-[23px]">
@@ -567,38 +580,36 @@ watch(cargoService, () => {
           <p class="result-note mt-5 text-[12px] italic text-text-tertiary">* Harga diatas bersifat estimasi</p>
         </div>
 
-        <div class="result-actions mt-8 flex flex-wrap items-center gap-3" :class="estimate.mode === 'sea' ? 'justify-between' : 'justify-end'">
           <button
             v-if="estimate.mode === 'sea'"
             type="button"
             :aria-expanded="detailsOpen"
             :aria-controls="`${sectionId}-estimate-details`"
-            class="inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-[14px] font-medium text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 sm:text-[16px]"
+            class="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-1 text-[14px] font-medium text-text-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 sm:text-[16px]"
             @click="detailsOpen = !detailsOpen"
           >
             {{ detailsOpen ? 'Tutup Detail' : 'Lihat Detail' }}
             <ChevronDown :size="20" :class="detailsOpen ? 'rotate-180' : ''" aria-hidden="true" />
           </button>
-          <UiAnimatedArrowButton
-            v-if="variant === 'card'"
-            type="button"
-            variant="plain"
-            :show-arrow="false"
-            class="inline-flex min-h-12 items-center justify-center rounded-xl bg-primary-500 px-5 text-[14px] font-semibold text-bg-0 transition-[background-color,color,box-shadow] duration-200 hover:bg-primary-100 hover:text-primary-500 hover:ring-2 hover:ring-inset hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500"
-            @click="estimate = null"
-          >
-            Hitung Ulang
-          </UiAnimatedArrowButton>
-          <button
-            v-else
-            type="button"
-            class="inline-flex min-h-12 items-center justify-center rounded-xl bg-primary-500 px-5 text-[15px] font-semibold text-bg-0 transition-colors hover:bg-primary-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 sm:text-[16px]"
-            @click="estimate = null"
-          >
-            Hitung Ulang
-          </button>
-        </div>
       </div>
+      </HeightReveal>
+          <div v-if="showShippingPriceField && calculatorEnabled" class="result-actions mt-auto flex flex-wrap items-center justify-between gap-4 pt-7 lg:justify-end lg:gap-7">
+            <button
+              type="button"
+              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-[16px] font-medium text-primary-500 transition-colors hover:text-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+              @click="resetEstimate"
+            >
+              Reset
+            </button>
+            <button
+              type="submit"
+              :disabled="!estimateWhatsappUrl"
+              class="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-500 px-5 py-2 text-center text-[16px] font-medium text-bg-0 transition-[background-color,color,box-shadow] enabled:hover:bg-primary-100 enabled:hover:text-primary-500 enabled:hover:ring-2 enabled:hover:ring-inset enabled:hover:ring-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Impor Sekarang
+            </button>
+          </div>
+      </form>
       </div>
 
       <div v-if="variant !== 'split' && variant !== 'card'" class="mt-14 flex flex-col items-center justify-center gap-3 text-center sm:flex-row sm:gap-5">
@@ -673,11 +684,6 @@ watch(cargoService, () => {
   font-size: 0.8125rem;
 }
 
-.split-result {
-  max-width: 435px;
-  padding: 1.25rem;
-}
-
 .split-result h2 {
   font-size: 1.125rem;
 }
@@ -717,12 +723,8 @@ watch(cargoService, () => {
   font-size: 2rem;
 }
 
-.split-result .result-note,
-.split-result .result-actions {
+.split-result .result-note {
   margin-top: 1.25rem;
 }
 
-.split-result .result-actions button {
-  font-size: 0.8125rem;
-}
 </style>

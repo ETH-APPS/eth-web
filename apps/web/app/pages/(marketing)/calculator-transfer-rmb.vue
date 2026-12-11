@@ -73,7 +73,27 @@ const transferBanner = illustratedCtaBanners.transfer
 </script>
 
 <template>
-  <MarketingSectionsRmbRateEstimator />
+  <section id="rmb-rate-estimator" aria-labelledby="rmb-rate-estimator-title" class="bg-bg-100 py-16 sm:py-20">
+    <UiContainer>
+      <h1 id="rmb-rate-estimator-title" class="text-center text-[28px] font-semibold leading-tight text-primary-500 lg:text-[32px] lg:font-bold">
+        Kalkulator Transfer RMB
+      </h1>
+      <p class="mx-auto mt-6 max-w-[870px] text-center text-[16px] font-normal leading-[1.5] text-text-tertiary lg:text-[20px]">
+        Hitung estimasi total biaya pembayaran ke supplier China Anda secara instan. Dapatkan jaminan kurs transparan dan kompetitif untuk transaksi ke Alipay, WeChat Pay, maupun Rekening Bank lokal China.
+      </p>
+
+      <MarketingRmbTransferCalculatorCard
+        form-id="rmb-rate-estimator-form"
+        id-prefix="rmb-transfer"
+        labelled-by="rmb-rate-estimator-title"
+        class="mx-auto mt-8 w-full min-w-0 max-w-[500px]"
+      />
+
+      <p class="mx-auto mt-14 text-center text-[16px] font-normal text-text-tertiary lg:text-[20px]">
+        Nilai tukar dapat berfluktuasi sewaktu-waktu mengikuti kondisi pasar. Hubungi tim CS kami untuk mengunci nilai kurs (lock rate) hari ini.
+      </p>
+    </UiContainer>
+  </section>
   <MarketingSectionsRmbTransferReach />
   <MarketingSectionsRmbCalculationBreakdown />
   <MarketingSectionsFaq

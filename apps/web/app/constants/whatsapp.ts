@@ -1,4 +1,5 @@
 import type { ProductSource } from '../../shared/types/products'
+import type { CargoEstimate } from '../utils/cargoEstimate'
 
 const whatsappNumber = '6281323459722'
 const consultationMessage = 'Halo, saya tertarik untuk import barang dari China, boleh tanya-tanya dulu? ETH-WB'
@@ -52,6 +53,45 @@ export function shippingPriceWhatsappUrl(service?: string): string {
   ].join('\n')
 
   return whatsappUrl(message)
+}
+
+interface CargoEstimateInquiry {
+  service: string
+  category?: string
+  boxCount: number
+  weightPerBoxKg: number
+  estimate: CargoEstimate
+}
+
+const cargoDecimal = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 4 })
+const cargoCurrency = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 })
+
+export function cargoEstimateWhatsappUrl({ service, category, boxCount, weightPerBoxKg, estimate }: CargoEstimateInquiry): string {
+  const decimal = (value: number) => cargoDecimal.format(value)
+  const currency = (value: number) => cargoCurrency.format(value)
+  const details = [
+    `Jenis layanan: ${service}`,
+    ...(category ? [`Kategori tarif: ${category}`] : []),
+    `Jumlah koli: ${decimal(boxCount)}`,
+    `Berat per koli: ${decimal(weightPerBoxKg)} kg`,
+    ...(estimate.mode === 'air' ? [
+      `Total berat: ${decimal(estimate.totalWeightKg)} kg`,
+      `Tarif pengiriman: ${currency(estimate.ratePerKg)} / kg`,
+    ] : [
+      `Dimensi per koli (P × L × T): ${decimal(estimate.lengthCm)} × ${decimal(estimate.widthCm)} × ${decimal(estimate.heightCm)} cm`,
+      `Total volume: ${decimal(estimate.totalVolumeCbm)} m³`,
+      `Tarif pengiriman: ${currency(estimate.ratePerCbm)} / m³`,
+    ]),
+    `Total estimasi biaya: ${currency(estimate.totalPrice)}`,
+  ]
+
+  return whatsappUrl([
+    'Halo, saya ingin mengajukan pengiriman kargo dengan rincian simulasi berikut:',
+    '',
+    ...details.map(detail => `•\u2060  \u2060${detail}`),
+    '',
+    'Mohon konfirmasi tarif final dan langkah pengirimannya. Terima kasih. ETH-WB',
+  ].join('\n'))
 }
 
 interface ProductInquiry {

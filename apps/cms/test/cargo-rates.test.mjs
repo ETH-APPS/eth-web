@@ -142,12 +142,24 @@ test('CMS editor can save a dropdown and remains usable on mobile and desktop', 
 
   const out = '/tmp/eth-cargo-rate-artifacts'
   await mkdir(out, { recursive: true })
-  for (const width of [390, 1440]) {
+  const cargoLink = `document.querySelector('nav[aria-label="Navigasi CMS"] a[href="/tarif-kargo"]')`
+  for (const width of [320, 390, 768, 1023, 1024, 1280, 1440]) {
     await c('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
-    await delay(60)
-    const overflow = await js('document.documentElement.scrollWidth - document.documentElement.clientWidth')
-    assert.ok(overflow <= 1, `CMS ${width}px horizontal overflow: ${overflow}`)
-    const shot = await c('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
-    await writeFile(join(out, `cms-${width}.png`), Buffer.from(shot.data, 'base64'))
+    if (width < 1024)
+      await js(`document.querySelector('button[aria-label="Buka navigasi"]').click()`)
+    await wait(`getComputedStyle(${cargoLink}).visibility === 'visible' && ${cargoLink}.getBoundingClientRect().left >= -1`)
+    assert.equal(await js(`${cargoLink}.closest('section').querySelector('h2').textContent.trim()`), 'Utama')
+    assert.equal(await js(`${cargoLink}.closest('li').previousElementSibling.querySelector('a').getAttribute('href')`), '/kurs')
+    assert.equal(await js(`!!${cargoLink}.querySelector('svg.lucide-cuboid')`), true)
+    assert.equal(await js(`${cargoLink}.getAttribute('aria-current')`), 'page')
+    assert.equal(await js(`${cargoLink}.getBoundingClientRect().right <= innerWidth && ${cargoLink}.scrollWidth <= ${cargoLink}.clientWidth`), true, `Tarif kargo menu overflows at ${width}px`)
+    if (width === 390 || width === 1440) {
+      const overflow = await js('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+      assert.ok(overflow <= 1, `CMS ${width}px horizontal overflow: ${overflow}`)
+      const shot = await c('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+      await writeFile(join(out, `cms-${width}.png`), Buffer.from(shot.data, 'base64'))
+    }
+    if (width < 1024)
+      await js(`document.querySelector('button[aria-label="Tutup navigasi"]').click()`)
   }
 })
