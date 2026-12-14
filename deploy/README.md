@@ -84,8 +84,8 @@ rollback ada di [alur rilis terpadu](release-flow.md),
 
 | Workflow | Pemicu |
 | --- | --- |
-| [Release staging](../.github/workflows/deploy-web-staging.yml) | Push `staging` atau dispatch manual |
-| [Release production](../.github/workflows/deploy-web.yml) | Push `main` atau dispatch manual |
+| [Release staging](../.github/workflows/deploy-staging.yml) | Push `staging` atau dispatch manual |
+| [Release production](../.github/workflows/deploy.yml) | Push `main` atau dispatch manual |
 
 Agent tidak push langsung atau merge ke `staging` maupun `main`. Merge kedua PR
 dan penerimaan rilis dilakukan pengguna di GitHub.

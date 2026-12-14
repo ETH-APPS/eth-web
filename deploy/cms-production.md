@@ -224,7 +224,7 @@ melalui `prod` tidak mengganti web, gateway, tunnel, atau database staging. Jang
 
 [`deploy-cms-production.sh`](deploy-cms-production.sh) menerima satu exact commit
 SHA melalui stdin dan menolak argumen. Workflow
-[`Release production to VM`](../.github/workflows/deploy-web.yml)
+[`Release production to VM`](../.github/workflows/deploy.yml)
 hanya menerima branch `prod`; runner hanya diberi akses sudo ke helper root-owned.
 
 1. Memeriksa mode/owner helper, Compose, dan env production serta konfigurasi

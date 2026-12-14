@@ -32,7 +32,7 @@ atau helper root-owned tetap merupakan pekerjaan fase deployment tersendiri.
 ## Riwayat 29 November: kondisi existing dan batas rilis
 
 - `apps/web` berjalan melalui Cloudflare Named Tunnel → Caddy → web Nitro.
-- Workflow `deploy-web.yml` dipicu setiap push `main`; helper existing fetch
+- Workflow `deploy.yml` dipicu setiap push `main`; helper existing fetch
   `origin/main` terbaru, membangun web, lalu mengganti hanya container web.
 - Staging dan production CMS/API sekarang menjalankan exact release
   `9b1e7890550c509ab1bc959987220523197f8c5a` dengan image API/CMS bertag

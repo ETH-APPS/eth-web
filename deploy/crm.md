@@ -160,7 +160,7 @@ Noindex untuk halaman, health, dan aset berasal dari aplikasi; lihat
 | --- | --- |
 | `apps/crm/Dockerfile` | Build/typecheck dan runtime Node non-root |
 | `.github/workflows/ci-crm.yml` | Check CRM pada PR/manual |
-| `.github/workflows/deploy-web-staging.yml`, `deploy-web.yml` | Langkah CRM sesudah web, sebelum maintenance |
+| `.github/workflows/deploy-staging.yml`, `deploy.yml` | Langkah CRM sesudah web, sebelum maintenance |
 | `deploy/deploy-crm.sh` | Payload pinned, build staging, promosi production, probe, rollback |
 | `deploy/release-launcher.sh` | Source launcher; dua entry baru `/usr/local/sbin/deploy-eth-crm-{staging,production}` |
 | `deploy/crm-{staging,production}.compose.yaml` | `/etc/eth-crm/<environment>/crm.compose.yaml` |
