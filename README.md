@@ -5,12 +5,18 @@ di [peta dokumentasi](docs/README.md).
 
 ## Pekerjaan sekarang — 14 Desember 2026
 
-**Refactor deployment v2 sudah direview lokal; siapkan commit sebelum pemasangan VM.**
+**Staging v2 lolos pemeriksaan dasar; promosi main ditahan karena fitur belum disetujui.**
 Rancangan dan kontrak pekerjaan ada di
 [rencana penyederhanaan deployment](docs/deployment-restructure-plan.md).
 Kode dikerjakan agent pelaksana melalui prompt terpisah, lalu direview ulang
 oleh pendamping. Pengguna kemudian meminta pendamping menyelesaikan commit
-lokal karena agent pelaksana terkena limit. Belum ada pemasangan v2 di VM.
+lokal karena agent pelaksana terkena limit. Commit `4ededa34…` tersedia di
+GitHub/VM. Operator memasang launcher/sudoers pada 14 Desember 13:52:20 WIB;
+izin sudo efektif lolos 14:02:45 WIB dan service runner aktif kembali
+14:05:43 WIB. PR #86 merged pada 14:15:09 WIB menjadi `c78baaea…`;
+langkah rilis staging dan maintenance sukses. Pada 14:31:50 WIB, pemeriksaan
+dasar image/health/volume/network/migration/bundle/marker staging selesai.
+Pengujian seluruh fitur dan audit keamanan bukan kesimpulan dari tahap ini.
 Prompt siap salin ada di [handoff agent](docs/deployment-restructure-handoff.md).
 
 Isi paket: kelompok folder yang jelas, satu helper utama rilis stack, satu
@@ -23,17 +29,22 @@ build dikerjakan sebagai paket terpisah; daftarnya tetap tercatat di rencana.
 Urutan kerja:
 
 1. Implementasi dan review ulang lokal selesai; dua temuan awal sudah diperbaiki.
-2. Buat commit lokal lengkap, lalu verifikasi isi commit sebelum push.
-3. Pasang launcher/sudoers kompatibel pada sesi VM terpisah sebelum promosi
-   workflow melalui PR `dev` → `staging` → `main` oleh pengguna.
-4. Periksa hasil rilis bertahap, lalu belajar satu topik per giliran dari
-   struktur yang sudah diterima. Tes fixture belum membuktikan runtime VM.
+2. Commit, pemasangan launcher/sudoers dan verifikasi izin selesai; service
+   runner sudah aktif kembali. Catat kondisi awal sebelum promosi.
+3. PR `dev` → `staging` sudah merged dan mekanismenya lolos. Diff staging →
+   main juga membawa fitur tarif kargo dan perubahan UI; pengguna menyatakan
+   belum disetujui production. Pertahankan fitur di staging sampai disetujui.
+4. Paket [backup 6 jam/7 hari terenkripsi ke bucket](docs/deployment/database-backup-offsite.md)
+   sudah diimplementasikan dan direview lokal, 78 tes lulus; disiapkan sebagai
+   commit kandidat. Recipient root-owned tersedia, identity terlindungi di
+   Mac/Drive, password di Passwords. Instalasi job, privasi bucket dan aktivasi
+   upload masih tahap terpisah; program backup VM saat ini tetap lokal per jam.
 
 | Bagian | Rancangan | Kode | VM / bukti |
 | --- | --- | --- | --- |
-| Struktur deployment baru | Diterima pada lingkup review lokal | Implementasi dan tes fixture selesai; lihat [review ulang](docs/audit/deployment-v2-rereview-2026-12-14.md) | Belum dipasang |
-| Backup lokal dan antrean existing | Diterima | Commit ca986495… | Terpasang; manual lolos checksum; timer enabled 10:19:30 WIB, pemicu otomatis pertama 11:00 WIB belum dibuktikan |
-| Backup off-VM | Menunggu pengelola bucket | Belum | Privasi/restore production belum dibuktikan |
+| Struktur deployment baru | Diterima pada lingkup review lokal dan mekanisme staging | Commit 4ededa34…; staging c78baaea… | Pemeriksaan dasar selesai 14:31:50 WIB; promosi main ditahan atas keputusan pengguna, uji fitur menyeluruh terpisah |
+| Backup lokal dan antrean existing | Diterima pada lingkup instalasi dan eksekusi job | Commit ca986495… | Manual lolos checksum; journal 14:36:31 WIB membuktikan job otomatis sukses pukul 11/12/13/14 WIB, pemicu berikutnya 15 WIB; restore belum diuji |
+| Backup off-VM | Bucket sama; target 6 jam, retensi 7 hari, terenkripsi | Paket kandidat direview, 78 tes lulus; [bukti](docs/audit/backup-offsite-rereview-2026-12-14.md) | age/kunci/recipient tersedia; job baru belum dipasang, privasi/upload/restore DB belum dibuktikan |
 
 Kondisi yang belum diperiksa tetap terbuka. Kualitas deployment, keamanan dan
 kesiapan pemulihan keseluruhan belum disimpulkan. Bukti bertanggal dan catatan

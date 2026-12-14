@@ -1,4 +1,221 @@
-# Rancangan backup database per jam
+# Rancangan backup database lokal dan off-VM
+
+**Checkpoint review ulang sekitar 16:30 WIB:** revisi gate privasi diterima
+pada scope source/fixture, pendamping mengulang 78 tes dan reproduksi P1.
+[Hasil review ulang](../audit/backup-offsite-rereview-2026-12-14.md).
+Kandidat masih lokal; penyiapan commit dan seluruh penerimaan operator terpisah.
+Pembaruan sebelumnya di bawah tetap menjadi riwayat, bukan alasan memasang
+source yang belum ada pada SHA kandidat baru.
+
+**Review implementasi awal 14 Desember sekitar 16:18 WIB:** suite 73 tes
+diulang pendamping dan lulus. Ada revisi wajib pada scope gate privasi; probe
+di subfolder tersendiri belum membuktikan akses pada lokasi backup sebenarnya.
+[Temuan dan instruksi revisi](../audit/backup-offsite-review-2026-12-14.md).
+Source masih lokal dan belum dipasang; job VM tetap paket per jam sebelumnya.
+
+**Status source:** paket 6 jam/7 hari diimplementasikan lokal untuk review.
+Lihat [runbook kandidat](database-backup-offsite.md) untuk kontrak aktual dan
+gate operator. Checkpoint di bawah tetap bukti historis; jadwal VM dan akses
+bucket tidak diubah pada pengerjaan ini.
+
+**Checkpoint 14 Desember, 15:45:17 WIB:** age 1.4.0 tersedia di Mac/VM,
+identity Mac terlindungi password, salinan terenkripsi di Drive lolos readback,
+uji dummy lintas mesin lolos, recipient root-owned sudah dipasang. **Program
+backup belum diintegrasikan dengan age/bucket dan masih berjalan per jam.**
+Selanjutnya [handoff kode/tes lokal](database-backup-offsite-handoff.md).
+Catatan persiapan di bawah bersifat berurutan; status pending pada checkpoint
+awal tidak menggantikan hasil sesudahnya. Privasi bucket dan restore DB belum
+terbukti, main tetap ditahan.
+
+## Keputusan terbaru — 14 Desember 2026
+
+Promosi aplikasi staging→main ditahan atas keputusan pengguna karena fitur
+belum disetujui production. Penyiapan paket backup boleh dilanjutkan secara
+terpisah; bukan alasan mempromosikan fitur atau langsung mengubah job VM.
+Pengguna menyatakan developer hanya dirinya dan untuk sekarang menjadi satu
+pemegang kunci pemulihan; belum ada kebutuhan akses PM/orang lain. Lokasi
+penyimpanan dan salinan pemulihan di luar VM/bucket belum dipilih. Tentukan
+keduanya sebelum pembuatan/aktivasi kunci; keputusan pemegang tidak berarti
+kunci sudah dibuat atau backup terenkripsi sudah tersedia.
+
+Pengguna kemudian mengonfirmasi aplikasi Passwords tersedia dan sudah dipakai
+di Mac. Rancangan penyimpanan: Passwords menyimpan passphrase pelindung file
+kunci privat; file kunci privat sendiri disimpan terenkripsi di Mac dan
+memerlukan salinan cadangan terlindungi di lokasi terpisah yang belum dipilih.
+Tidak menganggap sinkronisasi Passwords sebagai backup file kunci.
+
+Alat yang dipilih untuk diperiksa adalah [age](https://github.com/FiloSottile/age),
+yang mendukung recipient publik dan identity file terlindungi passphrase.
+Versi serta kompatibilitas Mac/VM harus dicocokkan sebelum menentukan format
+recipient atau membuat kunci; belum ada pemasangan/pembuatan kunci. Langkah
+berikutnya hanya inventaris `age`, `age-keygen`, dan Homebrew di Mac. Kunci
+privat/passphrase tidak boleh dicetak ke chat, dimasukkan Git atau dikirim ke VM.
+
+**Pembaruan persiapan Mac:** pengguna mengirim output `brew install age` yang
+selesai memasang age 1.4.0 pada `/opt/homebrew/Cellar/age/1.4.0` (waktu perintah
+tidak tercantum). Homebrew juga melakukan auto-update dan cleanup cache/versi
+lama lokal. Tidak ada bukti kunci dibuat atau perubahan VM dari instalasi Mac
+ini. Inventaris awal VM dari pengguna menyatakan age/age-keygen belum tersedia;
+versi paket VM dan dukungan format recipient perlu diperiksa berikutnya.
+
+Output pengguna `apt-cache policy age` di VM: belum terpasang, kandidat cache
+Ubuntu `1.1.1-1ubuntu0.24.04.3`. Rilis upstream 1.4.0 memakai format kunci
+default baru; jangan mengasumsikan dukungan recipient sama pada VM 1.1.1.
+Rencana persiapan memakai upstream 1.4.0 Linux amd64 pada path terpisah dari
+paket Ubuntu, dengan pemeriksaan archive sebelum instalasi. API GitHub rilis
+resmi v1.4.0 melaporkan asset `age-v1.4.0-linux-amd64.tar.gz`, 19429511 byte,
+digest SHA-256 `63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd`.
+Metadata ini bukan bukti binary di VM sudah diunduh, diverifikasi atau dipasang.
+
+Pengguna kemudian mengunduh archive ke
+`/tmp/eth-age-1.4.0.T5p6rQhC/age.tar.gz` dan checksum yang ditampilkan cocok
+dengan digest di atas. Pada **14 Desember 15:18:46 WIB**, `tar --list --verbose`
+menampilkan directory age/, tujuh program dan LICENSE, seluruhnya regular
+file selain directory; tidak terlihat symlink/path traversal. Tahap berikutnya
+memasang hanya `age` pada `/usr/local/bin/age` dari salinan root yang checksum-nya
+diperiksa ulang. Tidak perlu age-keygen/plugin di VM untuk alur recipient native
+ini; kunci dibuat di Mac. Hasil pemasangan VM belum tersedia pada checkpoint ini.
+
+**Pemasangan VM diterima 14 Desember 15:19:52 WIB:** output pengguna menunjukkan
+salinan root `/root/eth-age-install.Xj0HPPUP/age.tar.gz` checksum OK,
+`/usr/local/bin/age` root:root 755, eksekusi `--version` menghasilkan v1.4.0.
+Hanya program age dipasang; bukan backup job baru atau perubahan timer.
+Kunci privat belum dibuat. Langkah berikutnya pengguna menyiapkan passphrase
+unik di Passwords pada Mac sebelum menjalankan pembuatan identity terenkripsi.
+Nilai passphrase tidak diminta/dicatat pendamping.
+
+Pengguna mengonfirmasi entri Passwords sudah disimpan. Nilainya tidak dibaca
+atau dicatat. Berikutnya pembuatan identity terlindungi passphrase di Mac,
+langsung melalui pipe age-keygen→age --passphrase, tanpa file identity mentah.
+Hasil pembuatan dan pembuktian dekripsi belum tersedia; salinan cadangan di
+lokasi terpisah harus disiapkan sebelum backup terenkripsi diaktifkan.
+
+Pengguna kemudian mengirim hasil pembuatan file di Mac:
+`/Users/_ngrhap/.eth-cargo-backup` owner _ngrhap:staff mode 700,
+`recovery-key.age` mode 600, dengan pesan berhasil. Waktu perintah tidak
+tercantum. Uji buka kunci/dekripsi dan salinan cadangan belum tersedia.
+Ada potongan teks tanpa label pada pesan pengguna; nilainya tidak disalin ke
+dokumentasi. Asalnya perlu diklarifikasi (public recipient vs passphrase)
+sebelum pemakaian kunci; belum menyimpulkan adanya kebocoran credential.
+
+Pengguna mengklarifikasi bahwa potongan tersebut berasal dari output Public
+key age-keygen, bukan passphrase. Klarifikasi ini menutup pertanyaan asal teks;
+tidak ada dasar dari pesan itu untuk mengganti password/kunci. Langkah berikutnya
+uji dekripsi identity ke pipe dan ekstraksi recipient publik ke recipient.txt,
+tanpa mencetak atau menulis identity mentah. Hasil uji belum tersedia.
+
+Hasil pengguna berikutnya: `recipient.txt` pada directory kunci Mac dibuat
+dengan owner _ngrhap:staff, mode 600, SHA-256
+`44c5cb456ff76077c8c4325938db6361a375d394013f26c698feb014cafc21fb`, dan
+KEY_OPEN_OK. Ini bukti dekripsi identity memakai passphrase berhasil serta
+recipient dapat diekstrak. Waktu perintah tidak tercantum. Belum membuktikan
+round-trip enkripsi/dekripsi data dummy atau restore database; recipient belum
+dipasang di VM, salinan cadangan identity belum tersedia.
+
+Pengguna kemudian mengirim ENCRYPT_DECRYPT_OK dari tes Mac: teks dummy
+dienkripsi memakai recipient.txt, didekripsi memakai recovery-key.age dengan
+passphrase, dan cmp berhasil. Waktu/directory test tidak ikut dikirim. Ini
+bukti round-trip dummy di Mac, bukan uji lintas VM, backup database atau restore.
+Sebelum aktivasi backup terenkripsi, salinan recovery-key.age di luar Mac harus
+disiapkan dan diverifikasi; lokasi sedang ditanyakan kepada pengguna. Password
+tetap terpisah di Passwords; isi identity/passphrase tidak diminta pendamping.
+
+Pengguna menyatakan tidak punya flashdisk, iCloud penuh, dan tidak mendapat
+akun kerja; memilih Google Drive pribadi untuk salinan identity terenkripsi.
+Alamat akun tidak diminta/dicatat. Salinan hanya recovery-key.age, akses
+Restricted dan daftar penerima perlu dicek; passphrase tetap di Passwords.
+Pilihan ini bukan bukti upload selesai, akun terlindungi verifikasi dua langkah,
+akses terbatas efektif, atau kepatuhan terhadap aturan perusahaan. File harus
+diunduh kembali ke lokasi lain lalu dibandingkan checksum sebelum salinan
+diterima; dokumentasikan kepemilikan/serah-terima kunci bila tanggung jawab berubah.
+
+Pengguna kemudian menyatakan seluruh langkah upload dan pembatasan akses
+selesai. Dicatat sebagai konfirmasi pengguna, bukan inspeksi Drive independen.
+Berikutnya unduh ulang recovery-key.age ke Mac dengan nama terpisah dan
+bandingkan byte/checksum dengan file asli. Hasil readback belum tersedia;
+pendamping tidak menerima/mengunduh file kunci.
+
+Readback pengguna berhasil: file asli recovery-key.age dan
+`/Users/_ngrhap/Downloads/recovery-key-from-drive.age` sama-sama SHA-256
+`447d09c3569f9a8257d50d1d09fec6c05a8a3d7e396dcec175bce2e86bbbdc60`,
+cmp lolos dan RECOVERY_COPY_OK. Waktu perintah tidak tercantum. Dikombinasikan
+dengan uji dummy sebelumnya, salinan terenkripsi yang diunduh identik dengan
+identity yang dapat dipakai dekripsi. Akses Restricted/penyimpanan Drive tetap
+berdasarkan konfirmasi pengguna; tidak menguji akses akun saat Mac hilang atau
+aturan perusahaan. Berikutnya transfer recipient publik ke VM dan tes lintas
+VM/Mac; tujuan SSH masih diminta. Identity/passphrase tidak dikirim ke VM/chat.
+
+Pengguna memberi dua jalur SSH (LAN dan publik), lalu menjalankan scp dari
+Mac melalui LAN. Output transfer recipient.txt 100%, 1960 byte, tujuan file
+`/home/ethapps/eth-backup-recipient-44c5cb456ff7.txt`. Waktu transfer tidak
+tercantum. Ini bukti transfer menurut scp, belum pembandingan checksum di VM
+atau pemasangan recipient root-owned untuk job. Langkah berikutnya checksum
+VM terhadap digest recipient Mac dan enkripsi dummy sebagai ethapps memakai
+age 1.4.0; private identity/passphrase tetap di luar VM.
+
+**Uji VM 14 Desember 15:42:01 WIB:** checksum recipient yang ditransfer cocok
+dengan digest Mac. age di VM berhasil mengenkripsi teks dummy tanpa kunci
+privat/password, menghasilkan
+`/home/ethapps/eth-backup-encryption-test.ZiuOCAF8/test.age`, SHA-256
+`25ecd758bf86ff23a31bb9d0a7bd3af30aaff7d7059112da43778eacaf73b3a2`,
+VM_ENCRYPT_OK. Berikutnya file dummy diambil ke directory baru pada Mac,
+checksum dicocokkan dan hasil dekripsi dibandingkan teks fixture. Hasil uji
+lintas mesin belum tersedia; job/database/bucket tetap belum diubah.
+
+Pengguna kemudian mengirim hasil scp artifact dummy ke Mac (100%, 1699 byte),
+checksum OK pada `from-vm.770kmuDR/test.age` dan VM_MAC_ROUNDTRIP_OK.
+Artinya age VM mengenkripsi menggunakan recipient tersebut dan identity Mac
+berpassphrase dapat mendekripsi hasil ke teks fixture yang sama (cmp lolos).
+Waktu output Mac tidak tercantum. Ini belum pengujian dump PostgreSQL,
+upload/readback bucket atau pemulihan layanan.
+
+Target konfigurasi recipient job berikutnya:
+`/etc/eth-release/backup-recipient.txt`, root:root 600, checksum recipient sama
+dengan pembuktian Mac/VM. Persiapan operator harus menggunakan salinan root
+yang checksum-nya diperiksa dan tidak menimpa target existing tanpa review.
+Hasil pemasangan recipient belum tersedia; uploader/job belum memakai path ini.
+
+**Pemasangan recipient diterima 14 Desember 15:45:17 WIB:** salinan persiapan
+root `/root/eth-backup-recipient.jV5cuNEi/recipient.txt` checksum OK, tujuan
+`/etc/eth-release/backup-recipient.txt` root:root 600, digest cocok recipient
+yang diuji Mac/VM. Persiapan alat/kunci dan uji dummy lintas mesin selesai.
+Job backup aktif tetap versi lokal per jam; belum membaca recipient ini.
+Berikutnya [handoff revisi program backup](database-backup-offsite-handoff.md)
+untuk kode/tes/runbook lokal, tanpa operasi VM/bucket atau upload database.
+
+Pengguna menyampaikan jawaban pengelola bucket melalui chat: gunakan bucket
+`cargoindo` yang sama, backup **setiap 6 jam**, simpan **7 hari**, dan wajib
+terenkripsi. Ini menggantikan pilihan jadwal per jam dan usulan retensi remote
+bertingkat pada rancangan awal. Pada jadwal normal ada sekitar 28 titik dalam
+seminggu; jumlah 28 saja tidak membuktikan aturan umur 7 hari ketika job gagal.
+
+Target paket berikutnya: enkripsi sebelum upload, objek privat pada prefix
+backup khusus, verifikasi integritas hasil upload, lalu rotasi berdasarkan
+kebijakan umur yang direview. Kunci dekripsi harus tersedia bagi pihak yang
+berwenang di luar VM/bucket; pemegang saat ini pengguna sendiri, sedangkan
+penyimpanan dan cara pemulihannya belum ditetapkan. Enkripsi melindungi isi;
+izin objek/policy membatasi pengambilan
+file. Jawaban pengelola bukan bukti teknis bahwa akses anonim sudah ditolak.
+
+**Belum diterapkan:** source timer masih per jam dan policy lokal `keep_last=24`.
+Bukti VM terakhir juga menunjukkan timer per jam aktif, dump lokal belum
+dienkripsi, tanpa uploader. Penerapan 6 jam/7 hari, retensi lokal yang sesuai,
+enkripsi dan upload perlu paket kode/tes serta penerimaan VM terpisah. Backup
+pradeploy tidak ikut dihapus oleh retensi backup terjadwal. Jangan menghapus
+salinan terakhir saat pengganti gagal; perilaku kedaluwarsa ketika job gagal
+harus dijelaskan pada implementasi dan statusnya terlihat.
+
+Refactor deployment kandidat `4ededa34e6bf44a024ebc15a47e5f418f7e7bb3d` tidak
+memuat perubahan jadwal/enkripsi/upload ini. Bagian awal di bawah menyimpan
+riwayat penyiapan paket lokal per jam; target lanjutan mengikuti keputusan baru.
+
+**Bukti paket lokal per 14:36:31 WIB:** journal yang dikirim pengguna
+menunjukkan empat job terjadwal sukses local-only pukul 11/12/13/14 WIB;
+timer active/waiting, pemicu berikutnya 15 WIB. Ini menutup ketidakpastian
+pemicu otomatis pertama pada checkpoint awal di bawah. Bukti dump/restore
+production, retensi penuh dan off-VM tetap terpisah.
+
+## Konteks rancangan awal dan paket lokal
 
 **Rancangan awal 13 Desember; status diperbarui 14 Desember 2026.**
 Disusun dari hasil inventaris read-only VM pada 13 Desember 2026.
@@ -43,7 +260,7 @@ dalam paket lokal dan bukan prasyarat yang diasumsikan sudah tersedia.
 - Production lebih dahulu, database `eth_apps_production`. Pengguna menyatakan
   pemakaian sekarang konten, tarif dan kurs estimasi, belum transaksi uang/impor
   nyata. Kebutuhan pemulihan dievaluasi ulang sebelum transaksi nyata aktif.
-- Target titik pemulihan sekitar satu jam ketika jadwal dan upload berhasil;
+- Target lanjutan satu titik setiap enam jam ketika jadwal dan upload berhasil;
   bukan jaminan bila job gagal, VM mati atau koneksi/storage bermasalah.
 - Jadwal melalui systemd timer di VM, independen dari merge/GitHub Actions.
   Backup sebelum migration production yang sudah ada tetap dipertahankan.
@@ -56,7 +273,7 @@ dalam paket lokal dan bukan prasyarat yang diasumsikan sudah tersedia.
 ## Alur yang diusulkan
 
 ```text
-Timer per jam → lock & cek kapasitas → pg_dump ke file sementara privat
+Timer tiap 6 jam → lock & cek kapasitas → pg_dump ke file sementara privat
   → cek exit/format/checksum → enkripsi → upload objek privat unik
   → verifikasi objek → catat sukses → rotasi sesuai kebijakan
 ```
@@ -84,19 +301,19 @@ Timer per jam → lock & cek kapasitas → pg_dump ke file sementara privat
    salinan terakhir yang berhasil. Batasi kapasitas spool/retry dan periksa
    free space agar upload gagal berkepanjangan tidak memenuhi disk VM.
 
-## Penyimpanan dan usulan retensi
+## Penyimpanan dan retensi target
 
 | Bagian | Rancangan |
 | --- | --- |
-| Lokal | Subdirectory terpisah, misalnya /var/backups/eth-cms/production/scheduled/; usulan simpan 24 titik per jam terakhir |
-| Off-VM | Bucket/prefix khusus backup, misalnya backups/postgres/production/, dengan objek privat dan terenkripsi |
-| Retensi off-VM | Usulan hingga 24 titik per jam + 7 harian + 4 mingguan; satu titik dapat memenuhi lebih dari satu kategori |
+| Lokal | Directory existing /var/backups/eth-cms/production/scheduled/; masih 24 titik per jam, penyesuaian retensi lokal masuk paket berikutnya |
+| Off-VM | Bucket cargoindo yang sama, prefix khusus misalnya backups/postgres/production/, objek privat dan terenkripsi sebelum upload |
+| Jadwal/retensi target | Setiap 6 jam, umur simpan 7 hari sesuai keputusan pengguna; belum diterapkan, bukan retensi harian/mingguan bertingkat |
 | Backup lama/pradeploy | Jangan dihapus otomatis oleh pemasangan job baru; pertahankan referensi manifest rilis dan pisahkan kebijakan retensinya |
 | Secret | Config sensitif root 600 di luar Git; key backup khusus dengan hak minimum bila tersedia |
 | Status | Metadata sukses lokal yang terlindungi; keberhasilan lokal dan remote dibedakan |
 | Kegagalan | Job exit gagal, status tercatat, notifikasi ke tujuan yang ditentukan; pemantauan umur backup remote diperlukan juga saat VM mati |
 
-Angka retensi adalah usulan awal, bukan nilai yang sudah disetujui/terpasang.
+Jadwal 6 jam dan retensi 7 hari sudah dipilih, tetapi belum terpasang.
 Jangan menerjemahkan permintaan tidak menumpuk menjadi menghapus seluruh titik
 pemulihan lama setiap jam. Rotasi tidak boleh menyasar media, backup pradeploy
 existing atau objek di luar prefix allowlist. Batas spool/minimum disk perlu
@@ -148,7 +365,7 @@ restore dan waktu pemulihan; jadwalkan pengulangan berkala, usulan bulanan,
 dengan pemegang kunci/lingkungan yang berwenang.
 
 Sebelum transfer/impor nyata membesar, nilai ulang RPO/RTO, durasi dump/restore
-dan kebutuhan strategi pemulihan lebih rapat. Rancangan per jam ini tidak
+dan kebutuhan strategi pemulihan lebih rapat. Jadwal enam jam ini tidak
 otomatis memenuhi kebutuhan sistem transaksi di masa depan.
 
 ## Sumber

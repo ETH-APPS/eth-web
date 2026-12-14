@@ -1,8 +1,8 @@
 [Unit]
-Description=Hourly local ETH production database backup
+Description=Six-hourly ETH production database backup
 
 [Timer]
-OnCalendar=*-*-* *:00:00 Asia/Jakarta
+OnCalendar=*-*-* 00,06,12,18:00:00 Asia/Jakarta
 AccuracySec=1min
 Persistent=true
 Unit=eth-postgres-backup.service

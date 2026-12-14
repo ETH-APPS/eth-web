@@ -1,15 +1,41 @@
 # Backup PostgreSQL lokal setiap jam
 
+**Panduan ini merekam paket per jam yang terpasang**, bukan installer terbaru.
+Untuk source kandidat enam-jam terenkripsi, path, aktivasi dan rollback baru,
+gunakan [runbook backup offsite](database-backup-offsite.md). Kandidat belum
+dipasang; jangan ikuti prosedur instalasi historis untuk SHA kandidat.
+
+**Kebutuhan lanjutan, 14 Desember:** pengguna memilih backup setiap 6 jam,
+retensi 7 hari, bucket `cargoindo` yang sama dan enkripsi sebelum upload.
+[Keputusan dan batas verifikasi](database-backup-plan.md#keputusan-terbaru--14-desember-2026).
+Ini belum mengubah source atau VM; runbook berikut menjelaskan paket lokal
+per jam yang sudah dipasang. Uploader/enkripsi belum tersedia.
+
+**Persiapan 15:45 WIB:** age 1.4.0 dan recipient root-owned tersedia di VM;
+identity Mac/salinan terenkripsi dan uji dummy lintas mesin lolos. Itu belum
+integrasi enkripsi pada job. Revisi berikutnya ada di
+[handoff kode backup off-VM](database-backup-offsite-handoff.md), tanpa tindakan
+VM/bucket pada tugas implementasi lokal.
+
+**Bukti otomatis 14 Desember, 14:36:31 WIB:** timer active/waiting; journal
+menunjukkan job sukses local-only pukul 11:00, 12:00, 13:00 dan 14:00 WIB.
+Backup terbaru yang dilaporkan 249318 byte, pemicu berikutnya 15:00 WIB.
+Service Result=success, ExecMainStatus=0 dan inactive/dead setelah oneshot
+selesai adalah kondisi normal. Empat artifact otomatis belum diperiksa ulang
+checksum/permission secara independen atau diuji restore. Bukti rinci ada di
+[catatan operasional](../audit/README.md).
+
 **Pembaruan 14 Desember 2026, sekitar 10:30 WIB:** operator sudah memasang paket
 dari `ca986495…`, memverifikasi backup manual (248799 byte, checksum cocok),
 dan mengaktifkan timer pada 10:19:30 WIB. Timer active/waiting dengan pemicu
-pertama 11:00 WIB; keberhasilan otomatis pertama belum dibuktikan. Bukti di
+pertama 11:00 WIB; pada checkpoint 10:30 keberhasilan otomatis belum dibuktikan,
+kemudian dikonfirmasi lewat journal sebagaimana pembaruan di atas. Bukti di
 [catatan operasional](../audit/README.md). Bagian prosedur pemasangan di
 bawah menjelaskan langkah penerimaan, bukan status bahwa paket masih belum
 terpasang. Restore production, off-VM dan notifikasi belum tersedia/terverifikasi.
 
-Pengguna meminta backup lokal dahulu tanpa upload. Penggunaan bucket
-`cargoindo` menunggu konfirmasi pengelola dan pembuktian akses privat. Desain
+Pengguna meminta backup lokal dahulu tanpa upload. Pengelola dilaporkan
+mengizinkan bucket `cargoindo` yang sama; pembuktian akses privat tetap terbuka. Desain
 off-VM/enkripsi tetap di [rancangan backup](database-backup-plan.md).
 
 ## Apa yang disiapkan
@@ -221,8 +247,9 @@ database fixture terpisah. Container dihapus sesudah tes.
 Sandbox installer adalah Linux sekali pakai, source read-only, tanpa network
 atau Docker socket. `systemctl`, `systemd-analyze` dan fetch source diganti
 stub: membuktikan kontrak installer dan batas file, **bukan** keberhasilan
-unit systemd/aktivasi pada Ubuntu VM. Verifikasi systemd nyata dan penerimaan
-operasional tetap menunggu pemasangan. Restore backup production belum diuji.
+unit systemd/aktivasi pada Ubuntu VM. Bukti systemd nyata dan eksekusi job
+di VM dicatat terpisah pada pembaruan operasional di atas. Restore backup
+production belum diuji.
 
 Referensi: [PostgreSQL 17 pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html),
 [systemd.timer](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html).
