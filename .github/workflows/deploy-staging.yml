@@ -1,0 +1,28 @@
+name: Release staging to VM
+
+on:
+  push:
+    branches:
+      - staging
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: eth-vm-release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  deploy:
+    name: Release staging stack
+    if: github.repository == 'ETH-APPS/eth-web' && github.ref == 'refs/heads/staging'
+    runs-on: [self-hosted, Linux, X64, eth-web-production]
+    timeout-minutes: 120
+    steps:
+      - name: Release staging stack
+        shell: bash
+        run: printf '%s\n' "$GITHUB_SHA" | sudo -n /usr/local/sbin/deploy-eth-staging
+      - name: Review release storage and capacity
+        shell: bash
+        run: sudo -n /usr/local/sbin/maintain-eth-storage

@@ -4,7 +4,7 @@
 melalui Named Tunnel; Caddy sudah dihentikan dan noindex berasal dari aplikasi.
 HTTPS login/health/aset dan 401 tanpa sesi lulus setelah cutover. Bagian Caddy di
 bawah adalah riwayat bootstrap; routing saat ini ada pada
-[catatan cutover](../../deploy/direct-tunnel-cutover-plan.md).
+[catatan cutover](../deployment/direct-tunnel-cutover-plan.md).
 
 **Status terbaru, 1 Desember 2026:** bootstrap launcher VM telah selesai dan
 operator mengonfirmasi promosi `dev` → `staging` → `main` semalam berhasil tanpa
@@ -12,8 +12,8 @@ masalah. Satu workflow per environment menjalankan CMS/API dahulu, lalu web,
 dengan helper dan Compose dari exact SHA rilis. Production bersumber dari `main`
 dan mempromosikan artifact CMS/API yang telah diuji di staging.
 
-Gunakan [arsip deployment](../../deploy/history.md) untuk source rilis PR
-#9/#10, bukti operator, serta snapshot runtime, dan [alur rilis terpadu](../../deploy/release-flow.md)
+Gunakan [arsip deployment](../deployment/history.md) untuk source rilis PR
+#9/#10, bukti operator, serta snapshot runtime, dan [alur rilis terpadu](../deployment/release-flow.md)
 untuk prosedur aktif. Pemasangan launcher tidak diulang pada PR rutin. Backup
 PostgreSQL 17 pernah diuji restore terpisah; penerimaan sesi/konten production,
 migrasi artikel lama, dan backup berkelanjutan tetap mengikuti bukti khususnya.
@@ -32,7 +32,7 @@ atau helper root-owned tetap merupakan pekerjaan fase deployment tersendiri.
 ## Riwayat 29 November: kondisi existing dan batas rilis
 
 - `apps/web` berjalan melalui Cloudflare Named Tunnel → Caddy → web Nitro.
-- Workflow `deploy-web.yml` dipicu setiap push `main`; helper existing fetch
+- Workflow `deploy.yml` dipicu setiap push `main`; helper existing fetch
   `origin/main` terbaru, membangun web, lalu mengganti hanya container web.
 - Staging dan production CMS/API sekarang menjalankan exact release
   `9b1e7890550c509ab1bc959987220523197f8c5a` dengan image API/CMS bertag
@@ -91,7 +91,7 @@ Urutan pekerjaan berikutnya:
 
 Detail source/artifact, env, backup/manifest, Caddy/tunnel, command utility,
 troubleshooting, dan batas verifikasi ada di
-[runbook production](../../deploy/cms-production.md). Operator tetap menjalankan
+[runbook production](../deployment/cms-production.md). Operator tetap menjalankan
 satu operasi VM per giliran; agent tidak mengambil akses SSH.
 
 ## Checkpoint production setelah provisioning — 29 November 2026
@@ -100,7 +100,7 @@ Bootstrap telah memverifikasi file root-owned dan env terpisah, backup sebelum
 migration, penerapan migration, serta API/CMS healthy. Image ID produksi sama
 persis dengan staging. Log helper mengonfirmasi web/gateway/tunnel dan aplikasi
 staging tidak diganti oleh deploy CMS production. Detail backup/manifest serta
-ketiga image ID tersimpan di [runbook](../../deploy/cms-production.md).
+ketiga image ID tersimpan di [runbook](../deployment/cms-production.md).
 
 Caddy aktif di `/opt/eth-web/deploy/Caddyfile` mempunyai route staging dan
 production sebelum catch-all web. Operator menulis kandidat dengan mempertahankan
@@ -179,7 +179,7 @@ tetap aktif karena browser menggunakan HTTPS.
 
 ## Health check CMS dan API
 
-[Docker Compose CMS](../../deploy/cms.compose.yaml) memakai dua pemeriksaan
+[Docker Compose CMS](../../deploy/compose/apps.compose.yaml) memakai dua pemeriksaan
 terpisah untuk setiap environment.
 
 | Service | Pemeriksaan dari dalam container | Arti HTTP 200 |
@@ -505,7 +505,7 @@ hasil recreate API/CMS serta koneksi Spaces diperiksa lagi.
 
 Bagian ini merekam checkpoint historis sebelum bootstrap production. Source
 release dan urutan pekerjaan terbaru mengikuti bagian NEXT serta
-[runbook production](../../deploy/cms-production.md); jangan mengulang bootstrap
+[runbook production](../deployment/cms-production.md); jangan mengulang bootstrap
 berdasarkan daftar historis di bawah.
 
 Deployment, migration, healthcheck, HTTPS, header `noindex`, provisioning, dan

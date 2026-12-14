@@ -84,7 +84,7 @@ tersedia tidak menggantikan kontrak aktif atau source sekarang.
 | [Revisi API](07-published-revision-api-plan.md), [revisi CMS](../cms/04-published-revision-plan.md) | Snapshot draft, version/base revision, publish atomik, dan artikel live tetap aman. |
 | [README web](../../apps/web/README.md), [frontend artikel](02-frontend-plan.md) | Pembaca API, SSR/hydration, cache, body, dan error publik. |
 | [Kontrak FAQ API](03-faq-api-plan.md), [FAQ CMS](04-faq-cms-plan.md), [FAQ web](05-faq-web-plan.md) | Batas sanitizer/editor FAQ yang harus tetap terpisah dari body. |
-| [Status deployment](../../deploy/README.md), [alur rilis](../../deploy/release-flow.md) | Bedakan source lokal, bukti tes, dan runtime; urutan rilis teruji. |
+| [Status deployment](../../deploy/README.md), [alur rilis](../deployment/release-flow.md) | Bedakan source lokal, bukti tes, dan runtime; urutan rilis teruji. |
 
 Periksa `git status --short`, `git diff`, dan `git diff --cached`. Kerjakan rutin
 di `dev` dan pertahankan seluruh perubahan lain beserta staging choices-nya.

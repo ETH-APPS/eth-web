@@ -33,12 +33,12 @@ fs.mkdirSync('/test/bin',{recursive:true})
 fs.writeFileSync('/test/state.json',JSON.stringify(initial))
 const helperPath='/var/lib/eth-release/crm-'+scope+'/'+sha+'/helper.sh'
 fs.mkdirSync(helperPath.slice(0,helperPath.lastIndexOf('/')),{recursive:true})
-let helper=fs.readFileSync('/work/deploy/deploy-crm.sh','utf8')
+let helper=fs.readFileSync('/baseline/deploy-crm.sh','utf8')
 helper=helper.replace("export PATH='/usr/local/sbin:","export PATH='/test/bin:/usr/local/sbin:")
   .replace('PATH=/usr/bin:/bin','PATH=/test/bin:/usr/local/bin:/usr/bin:/bin')
 fs.writeFileSync(helperPath,helper,{mode:0o755})
 fs.mkdirSync('/etc/eth-crm/'+scope,{recursive:true})
-fs.copyFileSync('/work/deploy/crm-'+scope+'.compose.yaml','/etc/eth-crm/'+scope+'/crm.compose.yaml')
+fs.copyFileSync('/baseline/crm-'+scope+'.compose.yaml','/etc/eth-crm/'+scope+'/crm.compose.yaml')
 fs.chmodSync('/etc/eth-crm/'+scope+'/crm.compose.yaml',0o644)
 fs.writeFileSync('/etc/eth-crm/'+scope+'/ready','v1\n',{mode:0o644})
 fs.mkdirSync('/opt/eth-web/.git',{recursive:true})
@@ -62,7 +62,7 @@ if(args[0]==='rev-parse'){
 if(args[0]==='worktree'){
  const dir=args.at(-2);fs.mkdirSync(dir+'/deploy',{recursive:true});fs.writeFileSync(dir+'/.git','fixture');
  fs.copyFileSync('${helperPath}',dir+'/deploy/deploy-crm.sh');
- fs.copyFileSync('/work/deploy/crm-'+s.scope+'.compose.yaml',dir+'/deploy/crm-'+s.scope+'.compose.yaml');
+ fs.copyFileSync('/baseline/crm-'+s.scope+'.compose.yaml',dir+'/deploy/crm-'+s.scope+'.compose.yaml');
  if(s.scenario==='wrong_helper')fs.appendFileSync(dir+'/deploy/deploy-crm.sh','# stale');
  process.exit(0);
 }

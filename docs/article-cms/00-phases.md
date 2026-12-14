@@ -11,7 +11,7 @@ ada di [plan frontend artikel](02-frontend-plan.md).
 artikel. Launcher VM telah di-bootstrap dan operator mengonfirmasi promosi
 `dev` → `staging` → `main` semalam berhasil tanpa masalah. Status/source rilis
 terbaru ada di [ringkasan deployment](../../deploy/README.md); alur operasional
-aktif ada di [runbook rilis terpadu](../../deploy/release-flow.md). Checklist
+aktif ada di [runbook rilis terpadu](../deployment/release-flow.md). Checklist
 lama di bawah belum seluruhnya direkonsiliasi; migrasi tujuh artikel, metadata,
 sesi, dan responsive UI tetap memerlukan bukti masing-masing sebelum fase ditutup.
 
@@ -66,7 +66,7 @@ edit, hapus, draft, penjadwalan, pengaturan akun, atau pengaturan profil melalui
   penulis, `loginApi: OK`, dan `cmsAccess: OK`. Login browser, refresh/logout,
   upload/create production, serta backup sesudah provisioning masih menunggu.
   Rincian source/artifact, bukti dan urutan handoff ada di
-  [runbook production](../../deploy/cms-production.md) dan
+  [runbook production](../deployment/cms-production.md) dan
   [deployment CMS](../cms/02-deployment-plan.md).
 - Setiap lingkungan memakai proses API, konfigurasi, dan database sendiri.
   Staging ditargetkan memakai subdomain baru dengan akses tim internal. Operator

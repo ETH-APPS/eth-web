@@ -1,0 +1,6 @@
+{
+  "keep_last": 24,
+  "min_free_gib": 20,
+  "min_free_inodes": 500000,
+  "max_dump_mib": 1024
+}

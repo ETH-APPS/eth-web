@@ -1,0 +1,83 @@
+"""Resolve dummy configurations only; do not contact the Docker daemon."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+BASELINE = 'ca986495bacf9709ac8afc24260f84301a9c8223'
+
+
+def old_source(name):
+    return subprocess.check_output(['git', 'show', f'{BASELINE}:deploy/{name}'], cwd=ROOT, text=True)
+
+
+class ComposeParity(unittest.TestCase):
+    def test_resolved_projects_and_tunnel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / '.env').write_text('IMAGE_TAG=wrong\nCOMPOSE_PROFILES=*\n')
+            (folder / 'ducking.env').write_text('NUXT_DUCKING_SIGNING_SECRET=fixture-web\n')
+            for name in ('postgres', 'api', 'cms'):
+                (folder / f'{name}.env').write_text(f'DUMMY={name}\n')
+
+            def resolved(project, env, files, profile=None):
+                standalone = shutil.which('docker-compose')
+                args = ([standalone] if standalone else ['docker', 'compose']) + [
+                    '--project-name', project, '--env-file', '/dev/null']
+                if profile:
+                    args += ['--profile', profile]
+                for file in files:
+                    args += ['--file', str(file)]
+                result = subprocess.check_output(args + ['config', '--format', 'json'], cwd=folder,
+                                                 env={'PATH': os.environ['PATH'], 'HOME': os.environ['HOME'], **env})
+                return json.loads(result)
+
+            def effective(model):
+                # Compare only resources attached to active services, not inert top-level declarations.
+                networks, volumes = set(), set()
+                for service in model['services'].values():
+                    service.pop('profiles', None)
+                    networks.update(service.get('networks', {}))
+                    volumes.update(v['source'] for v in service.get('volumes', []) if v['type'] == 'volume')
+                for key, used in [('networks', networks), ('volumes', volumes)]:
+                    model[key] = {k: v for k, v in model.get(key, {}).items() if k in used}
+                return model
+
+            config = ROOT / 'deploy/compose/apps.compose.yaml'
+            for scope in ('staging', 'production'):
+                for app in ('cms', 'web', 'crm'):
+                    with self.subTest(app=app, scope=scope):
+                        profile = app if app == 'cms' else f'{app}-{scope}'
+                        legacy_name = 'web' if profile == 'web-production' else profile
+                        project = f'eth-{legacy_name}' if app != 'cms' else f'eth-cms-{scope}'
+                        legacy = folder / f'{legacy_name}.yaml'
+                        text = old_source(f'{legacy_name}.compose.yaml')
+                        legacy.write_text(text.replace('/etc/eth-web/staging/ducking.env', str(folder / 'ducking.env')))
+                        env = {'IMAGE_TAG': '0123456789ab'}
+                        if app == 'cms':
+                            env.update({f'{name.upper()}_ENV_FILE': str(folder / f'{name}.env') for name in ('postgres', 'api', 'cms')})
+                            env['CMS_NETWORK_ALIAS'] = f'cms-{scope}'
+                        if app == 'web':
+                            env['ARTICLE_NETWORK'] = f'eth-cms-{scope}_egress'
+                            if scope == 'staging':
+                                env['WEB_STAGING_ENV_FILE'] = str(folder / 'ducking.env')
+                            else:
+                                env.update(NUXT_PUBLIC_SITE_URL='https://fixture.example', NUXT_DUCKING_SIGNING_SECRET='dummy')
+                        expected = resolved(project, env, [legacy])
+                        actual = resolved(project, env, [config], profile)
+                        self.assertEqual(effective(actual), effective(expected))
+                        if app == 'cms':
+                            self.assertEqual(actual['volumes']['postgres_data']['name'], f'{project}_postgres_data')
+
+            old = []
+            for name in ('named-tunnel.compose.yaml', 'named-tunnel.http2.compose.yaml'):
+                path = folder / name
+                path.write_text(old_source(name))
+                old.append(path)
+            project = 'eth-web-named-tunnel'
+            self.assertEqual(resolved(project, {}, old),
+                             resolved(project, {}, [ROOT / 'deploy/compose/tunnel.compose.yaml']))

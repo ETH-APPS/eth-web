@@ -4,14 +4,8 @@ import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 
 const scenario = process.env.SCENARIO
-const helpers = ['deploy-cms-staging.sh', 'deploy-web-staging.sh', 'deploy-web.sh', 'deploy-crm.sh']
-const policies = helpers.map(name => {
-  const text = fs.readFileSync('/work/deploy/' + name, 'utf8')
-  assert.equal((text.match(/^\s+docker build\b/gm) ?? []).length, 1, 'all image builds must use the capacity wrapper')
-  return text.slice(text.indexOf('# Self-contained because launchers'), text.indexOf('git_as_ethapps() {'))
-})
-assert(policies[0].includes('build_with_capacity() {'))
-for (const policy of policies) assert.equal(policy, policies[0], 'storage policy drift between standalone payloads')
+const common = fs.readFileSync('/work/deploy/release/lib/common.sh', 'utf8')
+const policy = common.slice(common.indexOf('prune_build_cache()'), common.indexOf('git_as_ethapps()'))
 fs.mkdirSync('/test/bin', { recursive: true })
 fs.mkdirSync('/test/docker', { recursive: true })
 fs.mkdirSync('/test/release', { recursive: true })
@@ -55,7 +49,7 @@ console.log('Filesystem blocks used available capacity mount');
 console.log('sandbox 100000000 100 ' + free + ' 1% /');
 `, { mode: 0o755 })
 const buildArgs = ['--label', 'org.opencontainers.image.revision=test', '--tag', 'eth-cms-api:test', '--file', '/test/release/Dockerfile', '/test/release']
-fs.writeFileSync('/test/policy.sh', 'set -euo pipefail\nexport PATH=/test/bin:/usr/local/bin:/usr/sbin:/usr/bin:/bin\nRELEASE_DIR=/test/release\nlog() { printf "%s\\n" "$*"; }\nfail() { printf "ERROR: %s\\n" "$*" >&2; exit 1; }\n' + policies[0] + '\nbuild_with_capacity "$@"\n')
+fs.writeFileSync('/test/policy.sh', 'set -euo pipefail\nexport PATH=/test/bin:/usr/local/bin:/usr/sbin:/usr/bin:/bin\nRELEASE_DIR=/test/release\nlog() { printf "%s\\n" "$*"; }\nfail() { printf "ERROR: %s\\n" "$*" >&2; exit 1; }\n' + policy + '\nbuild_with_capacity "$@"\n')
 const result = spawnSync('/bin/bash', ['/test/policy.sh', ...buildArgs], { encoding: 'utf8', timeout: 30_000 })
 const output = result.stdout + result.stderr
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
