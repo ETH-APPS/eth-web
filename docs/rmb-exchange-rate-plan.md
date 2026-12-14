@@ -38,7 +38,7 @@ sampai selesai dan periksa instruksi tambahan di direktori yang akan diubah.
 | CMS | [CMS README](../apps/cms/README.md), [rencana frontend CMS](cms/01-frontend-plan.md), [fase CMS](cms/00-phases.md) | Shell dan route existing, sesi, `CMS_ACCESS`, BFF allowlist, mutation, error, serta pola Axios/Vue Query |
 | Web publik | [Arsitektur frontend](frontend-architecture.md), [alur produk Ducking](ducking-product-flow.md) | SSR, pembagian tanggung jawab page/composable/component, state, serta contoh BFF dengan konfigurasi server privat |
 | UI CMS/web dan responsive | [Responsive guidelines](responsive-guidelines.md) | Mobile-first, breakpoint, referensi Figma 390/1440 bila tersedia, matriks viewport, overflow, dan desktop lock untuk tugas mobile/tablet |
-| Persiapan rilis | [Status deployment](../deploy/README.md), [release flow](../deploy/release-flow.md), [web staging](web-staging-plan.md), [runbook CMS production](../deploy/cms-production.md) | Isolasi environment, env server, migration, urutan CMS/API → web, image exact SHA, promosi PR, dan rollback |
+| Persiapan rilis | [Status deployment](../deploy/README.md), [release flow](deployment/release-flow.md), [web staging](web-staging-plan.md), [runbook CMS production](deployment/cms-production.md) | Isolasi environment, env server, migration, urutan CMS/API → web, image exact SHA, promosi PR, dan rollback |
 
 Sebelum setiap tahap, periksa source existing serta **staged dan unstaged diff**.
 Pertahankan perubahan lokal/worktree yang tidak terkait. Pastikan fakta repository

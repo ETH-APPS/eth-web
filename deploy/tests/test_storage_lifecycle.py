@@ -19,7 +19,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-SPEC = importlib.util.spec_from_file_location("eth_storage", Path(__file__).parents[1] / "storage-lifecycle.py")
+SPEC = importlib.util.spec_from_file_location("eth_storage", Path(__file__).parents[1] / "ops/storage/lifecycle.py")
 storage = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = storage
 SPEC.loader.exec_module(storage)

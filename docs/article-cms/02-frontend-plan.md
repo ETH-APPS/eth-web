@@ -4,7 +4,7 @@
 Operator mengonfirmasi promosi `dev` → `staging` → `main` semalam berhasil tanpa
 masalah setelah bootstrap launcher VM. URL API dan network per environment
 ikut disinkronkan dalam rilis. Lihat [status deployment](../../deploy/README.md)
-dan [alur rilis terpadu](../../deploy/release-flow.md). Checklist rinci di bawah
+dan [alur rilis terpadu](../deployment/release-flow.md). Checklist rinci di bawah
 merupakan daftar penerimaan yang masih perlu direkonsiliasi; keberhasilan
 pipeline tidak otomatis membuktikan migrasi tujuh artikel, kesetaraan metadata,
 atau matriks responsive lengkap.

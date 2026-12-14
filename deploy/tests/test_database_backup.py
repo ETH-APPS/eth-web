@@ -16,7 +16,7 @@ from unittest.mock import patch
 import uuid
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "database-backup.py"
+SOURCE = Path(__file__).resolve().parents[1] / "ops/backup/backup.py"
 spec = importlib.util.spec_from_file_location("eth_hourly_backup", SOURCE)
 backup = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = backup
@@ -436,14 +436,14 @@ cat > /usr/local/bin/runuser <<'SH'
 for argument do requested="$argument"; done
 name="${requested#*:deploy/}"
 case "$name" in
-  database-backup.py|database-backup-policy.json|eth-postgres-backup.service|eth-postgres-backup.timer) cat "/source/$name" ;;
+  ops/backup/backup.py|ops/backup/policy.json|systemd/eth-postgres-backup.service|systemd/eth-postgres-backup.timer) cat "/source/$name" ;;
   *) exit 89 ;;
 esac
 SH
 printf '#!/bin/sh\nexit 90\n' > /usr/local/bin/git
 chmod 755 /usr/local/bin/systemctl /usr/local/bin/systemd-analyze /usr/local/bin/runuser /usr/local/bin/git
 revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-bash /source/install-database-backup.sh "$revision"
+bash /source/install/backup.sh "$revision"
 test -f /usr/local/lib/eth-release/database-backup.py
 test -f /etc/systemd/system/eth-postgres-backup.timer
 test -z "$(find /var/backups/eth-cms/production/scheduled -mindepth 1 -print -quit)"
@@ -457,27 +457,27 @@ data = json.loads(p.read_text())
 data['keep_last'] = 3
 p.write_text(json.dumps(data))
 PY
-bash /source/install-database-backup.sh "$revision"
+bash /source/install/backup.sh "$revision"
 python3 -c "import json; assert json.load(open('/etc/eth-release/database-backup-policy.json'))['keep_last'] == 3"
 ! grep -Eq '^(start|enable|restart|stop|disable) ' /tmp/unit-calls
 
 # Refuse an active timer/service before altering the installed package.
 touch /tmp/simulate-active
-if bash /source/install-database-backup.sh "$revision" >/dev/null 2>&1; then exit 91; fi
+if bash /source/install/backup.sh "$revision" >/dev/null 2>&1; then exit 91; fi
 rm /tmp/simulate-active
 
 # A pre-created lock symlink must not truncate its target, even as root.
 printf keep-me > /tmp/must-stay
 rm /run/lock/eth-postgres-backup.lock
 ln -s /tmp/must-stay /run/lock/eth-postgres-backup.lock
-if bash /source/install-database-backup.sh "$revision" >/dev/null 2>&1; then exit 92; fi
+if bash /source/install/backup.sh "$revision" >/dev/null 2>&1; then exit 92; fi
 test "$(cat /tmp/must-stay)" = keep-me
 rm /run/lock/eth-postgres-backup.lock
 
 # Refuse a symlinked destination rather than installing through it.
 mv /etc/eth-release/database-backup-policy.json /tmp/preserved-policy
 ln -s /tmp/preserved-policy /etc/eth-release/database-backup-policy.json
-if bash /source/install-database-backup.sh "$revision" >/dev/null 2>&1; then exit 93; fi
+if bash /source/install/backup.sh "$revision" >/dev/null 2>&1; then exit 93; fi
 python3 -c "import json; assert json.load(open('/tmp/preserved-policy'))['keep_last'] == 3"
 test -z "$(find /var/backups/eth-cms/production/scheduled -mindepth 1 -print -quit)"
 printf 'PASS isolated installer; timer never activated, no database accessed\n'
@@ -485,7 +485,7 @@ printf 'PASS isolated installer; timer never activated, no database accessed\n'
         result = subprocess.run(
             ["docker", "run", "--rm", "--pull", "never", "--network", "none", "--interactive",
              "--memory", "512m", "--cpus", "1", "--pids-limit", "128", "--mount",
-             f"type=bind,source={SOURCE.parent},target=/source,readonly", "python:3.12-slim", "sh", "-s"],
+             f"type=bind,source={SOURCE.parents[2]},target=/source,readonly", "python:3.12-slim", "sh", "-s"],
             input=fixture, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("PASS isolated installer", result.stdout)

@@ -292,7 +292,7 @@ mendapat 401 yang benar, bukan 404 route.
   password; pengulangan dengan prompt tersembunyi berhasil. Tidak ada password
   atau token yang dicatat di Git.
 - [ ] Uji login browser production serta backup sesudah provisioning. Detail dan
-  urutan handoff ada di [runbook production](../../deploy/cms-production.md).
+  urutan handoff ada di [runbook production](../deployment/cms-production.md).
 - [ ] Lengkapi uji refresh/logout dan penolakan akses, lalu upload → create → read API.
   Detail konfigurasi aktif dan handoff ada di
   [checkpoint setelah login](02-deployment-plan.md#handoff-setelah-login-staging-berhasil--29-november-2026).

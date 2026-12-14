@@ -31,13 +31,13 @@ if (['upgrade', 'rollback', 'article_rollback'].includes(scenario)) {
 const initial = { scenario, sha, tag, oldTag, containers, mutations: [], images: {}, probes: [] }
 fs.mkdirSync('/test/bin', { recursive: true })
 fs.writeFileSync('/test/state.json', JSON.stringify(initial))
-let helper = fs.readFileSync('/work/deploy/deploy-web-staging.sh', 'utf8')
+let helper = fs.readFileSync('/baseline/deploy-web-staging.sh', 'utf8')
 helper = helper.replace("export PATH='/usr/local/sbin:", "export PATH='/test/bin:/usr/local/sbin:")
   .replace("PATH='/usr/bin:/bin'", "PATH='/test/bin:/usr/local/bin:/usr/bin:/bin'")
 fs.mkdirSync(helperPath.slice(0, helperPath.lastIndexOf('/')), { recursive: true })
 fs.writeFileSync(helperPath, helper, { mode: 0o755 })
 fs.mkdirSync('/etc/eth-web/staging', { recursive: true })
-fs.copyFileSync('/work/deploy/web-staging.compose.yaml', composePath)
+fs.copyFileSync('/baseline/web-staging.compose.yaml', composePath)
 fs.chmodSync(composePath, 0o644)
 const duckingEnvPath = '/etc/eth-web/staging/ducking.env'
 fs.writeFileSync(duckingEnvPath, 'NUXT_DUCKING_SIGNING_SECRET=sandbox-secret\n', { mode: 0o600 })
@@ -66,7 +66,7 @@ if (args[0] === 'worktree') {
   fs.writeFileSync(directory + '/.git', 'fake worktree');
   fs.copyFileSync('${helperPath}', directory + '/deploy/deploy-web-staging.sh');
   if (state.scenario === 'wrong_helper') fs.appendFileSync(directory + '/deploy/deploy-web-staging.sh', '# candidate differs');
-  fs.copyFileSync('/work/deploy/web-staging.compose.yaml', directory + '/deploy/web-staging.compose.yaml');
+  fs.copyFileSync('/baseline/web-staging.compose.yaml', directory + '/deploy/web-staging.compose.yaml');
   process.exit(0);
 }
 throw new Error('Unexpected Git boundary: ' + args);

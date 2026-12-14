@@ -61,7 +61,7 @@ browser.
 Rilis API dan migration lebih dahulu, lalu CMS dan web. Periksa
 `GET /cargo-rates` menampilkan tiga mode `MANUAL` sebelum mengalihkan web;
 sesudahnya uji satu layanan pada tiap mode di staging. Promosi tetap melalui PR
-`dev` → `staging` → `main` oleh pengguna sesuai [alur rilis](../deploy/release-flow.md).
+`dev` → `staging` → `main` oleh pengguna sesuai [alur rilis](deployment/release-flow.md).
 Rollback aplikasi tidak menghapus tabel pengaturan. Web versi baru memerlukan
 API baru; jika API tidak tersedia, kalkulator menampilkan pesan gagal memuat.
 

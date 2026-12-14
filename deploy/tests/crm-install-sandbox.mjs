@@ -11,8 +11,8 @@ const targets = [
   '/etc/eth-crm/staging/crm.compose.yaml', '/etc/eth-crm/production/crm.compose.yaml',
   '/etc/sudoers.d/github-runner-deploy-eth-crm',
 ]
-const sources = ['release-launcher.sh', 'release-launcher.sh', 'crm-staging.compose.yaml',
-  'crm-production.compose.yaml', 'github-runner-crm.sudoers']
+const sources = ['release/launcher.sh', 'release/launcher.sh', 'compose/apps.compose.yaml',
+  'compose/apps.compose.yaml', 'sudoers/github-runner-crm.sudoers']
 const modes = [0o755, 0o755, 0o644, 0o644, 0o440]
 for (const directory of ['/test/bin', '/etc/sudoers.d', '/usr/local/lib/eth-release',
   '/opt/eth-web/.git', '/etc/eth-crm/staging', '/etc/eth-crm/production']) fs.mkdirSync(directory, {recursive:true})
@@ -20,7 +20,7 @@ for (const [i, target] of targets.entries()) if (existing) fs.writeFileSync(targ
 const legacy = ['deploy-eth-cms-staging', 'deploy-eth-cms-production', 'deploy-eth-web', 'deploy-eth-web-staging']
 for (const entry of legacy) fs.writeFileSync('/usr/local/sbin/'+entry, 'untouched legacy\n', {mode:0o755})
 const storage = '/usr/local/lib/eth-release/storage-lifecycle.py'
-fs.copyFileSync('/work/deploy/storage-lifecycle.py', storage)
+fs.copyFileSync('/work/deploy/ops/storage/lifecycle.py', storage)
 if (scenario === 'storage_mismatch') fs.appendFileSync(storage, '# old version')
 if (scenario === 'ready') fs.writeFileSync('/etc/eth-crm/staging/ready', 'already active\n')
 if (scenario === 'unsafe_target') fs.symlinkSync('/test/missing', targets[0])
@@ -28,13 +28,13 @@ fs.writeFileSync('/test/bin/runuser', '#!/bin/sh\nshift 3\nexec "$@"\n', {mode:0
 fs.writeFileSync('/test/bin/git', `#!/usr/local/bin/node
 const fs=require('node:fs'); const a=process.argv.slice(4);
 if(a[0]!=='show'||!a[1].startsWith('${sha}:deploy/'))throw new Error('Unexpected Git source');
-const name=a[1].split('/').at(-1);
-if(!['release-launcher.sh','crm-staging.compose.yaml','crm-production.compose.yaml','github-runner-crm.sudoers','storage-lifecycle.py'].includes(name))throw new Error('Unexpected source');
+const name=a[1].split(':deploy/')[1];
+if(!['release/launcher.sh','compose/apps.compose.yaml','compose/apps.compose.yaml','sudoers/github-runner-crm.sudoers','ops/storage/lifecycle.py'].includes(name))throw new Error('Unexpected source');
 process.stdout.write(fs.readFileSync('/work/deploy/'+name));
 `, {mode:0o755})
 fs.writeFileSync('/test/bin/visudo', `#!/usr/local/bin/node
 const fs=require('node:fs');const a=process.argv.slice(2);
-if(a[0]!=='-cf'||fs.readFileSync(a[1],'utf8')!==fs.readFileSync('/work/deploy/github-runner-crm.sudoers','utf8'))throw new Error('Wrong sudoers');
+if(a[0]!=='-cf'||fs.readFileSync(a[1],'utf8')!==fs.readFileSync('/work/deploy/sudoers/github-runner-crm.sudoers','utf8'))throw new Error('Wrong sudoers');
 process.exit(process.env.SCENARIO==='invalid_sudoers'?1:0);
 `, {mode:0o755})
 fs.writeFileSync('/test/bin/docker', `#!/usr/local/bin/node
@@ -51,7 +51,7 @@ if(a.at(-1).includes('.install.')){
 }
 const r=spawnSync('/usr/bin/install',a,{stdio:'inherit'});process.exit(r.status??1);
 `, {mode:0o755})
-const installer=fs.readFileSync('/work/deploy/install-crm-deploy.sh','utf8')
+const installer=fs.readFileSync('/work/deploy/install/crm.sh','utf8')
   .replace("export PATH='/usr/local/sbin:","export PATH='/test/bin:/usr/local/sbin:")
   .replace('PATH=/usr/bin:/bin','PATH=/test/bin:/usr/local/bin:/usr/bin:/bin')
 fs.writeFileSync('/test/installer.sh',installer)
@@ -73,5 +73,5 @@ for(const[i,target]of targets.entries()){
 }
 for(const scope of ['staging','production'])
   assert.equal(fs.existsSync('/etc/eth-crm/'+scope+'/ready'),scenario==='ready'&&scope==='staging')
-assert.equal(fs.readFileSync(storage,'utf8'),fs.readFileSync('/work/deploy/storage-lifecycle.py','utf8')+(scenario==='storage_mismatch'?'# old version':''))
+assert.equal(fs.readFileSync(storage,'utf8'),fs.readFileSync('/work/deploy/ops/storage/lifecycle.py','utf8')+(scenario==='storage_mismatch'?'# old version':''))
 console.log('PASS CRM installer '+scenario)
