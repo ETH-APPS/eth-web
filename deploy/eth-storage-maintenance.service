@@ -7,5 +7,6 @@ Requires=docker.service
 Type=oneshot
 User=root
 ExecStart=/usr/local/sbin/maintain-eth-storage
-TimeoutStartSec=15min
+# Allow up to ten minutes of lock contention before maintenance starts.
+TimeoutStartSec=25min
 UMask=0027

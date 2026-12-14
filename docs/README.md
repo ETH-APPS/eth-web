@@ -97,6 +97,7 @@ Review FE, integrasi provider nyata, dan rilis masih terpisah.
 | [deploy/direct-tunnel-cutover-plan.md](../deploy/direct-tunnel-cutover-plan.md) | Hasil cutover tanpa Caddy, tujuh route aktif, SHA rilis, noindex aplikasi, verifikasi, dan cleanup VM. |
 | [deploy/release-flow.md](../deploy/release-flow.md) | Launcher stabil, sinkronisasi payload/Compose exact SHA, workflow CMS → web, dan bootstrap VM satu kali. |
 | [deploy/storage-lifecycle.md](../deploy/storage-lifecycle.md) | Retensi image/source, proteksi promosi dan rollback, dry-run, serta pemeriksaan kapasitas VM. |
+| [deploy/database-backup.md](../deploy/database-backup.md) | Paket backup PostgreSQL lokal per jam, retensi, lock, pemasangan tanpa aktivasi dan batas verifikasi; belum aktif di VM. |
 | [deploy/crm.md](../deploy/crm.md) | CI, deploy/promosi CRM, serta routing Named Tunnel langsung ke CRM staging/production. |
 | [deploy/cms-production.md](../deploy/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
 | [web-staging-plan.md](web-staging-plan.md) | Konfigurasi web staging aktif, aturan branch/PR, helper deployment, dan hasil verifikasi alias serta canonical. |

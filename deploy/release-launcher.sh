@@ -42,7 +42,7 @@ readonly scope app source_helper
 root_file "$0" 755
 IFS= read -r requested_sha || fail 'expected commit SHA on stdin'
 [[ "$requested_sha" =~ ^[0-9a-f]{40}$ ]] || fail 'invalid commit SHA'
-if IFS= read -r _; then fail 'expected exactly one input line'; fi
+if IFS= read -r extra || [[ -n "$extra" ]]; then fail 'expected exactly one input line'; fi
 readonly requested_sha
 branch=staging
 [[ "$scope" == production ]] && branch=main
@@ -69,8 +69,23 @@ root_file "$compose_path" 644
 # The descriptor is inherited by the payload while its existing locks use 7–9.
 # All managed entry points share this lock, so payload/config synchronization and
 # execution cannot overlap with another managed deployment.
-exec 10>/run/lock/eth-release-deploy.lock
-flock -n 10 || fail 'another managed release is running'
+readonly lock_wait_seconds=600
+exec 10>>/run/lock/eth-release-deploy.lock
+if flock -n -E 75 10; then
+  :
+elif [[ "$?" -eq 75 ]]; then
+  log "waiting for global lock (up to ${lock_wait_seconds}s)"
+  if flock -w "$lock_wait_seconds" -E 75 10; then
+    :
+  elif [[ "$?" -eq 75 ]]; then
+    fail "global lock timeout after ${lock_wait_seconds}s"
+  else
+    fail 'could not acquire global lock'
+  fi
+else
+  fail 'could not acquire global lock'
+fi
+log "acquired global lock for ${app}/${scope}"
 log "fetching ${branch} for ${app}/${scope} requested=${requested_sha}"
 git_read fetch --force --no-tags "$REPO_URL" \
   "+refs/heads/${branch}:refs/remotes/origin/${branch}"

@@ -232,12 +232,30 @@ di VM ini sudah `enabled=true`. Periksa hasil eksekusi melalui
 `journalctl -u eth-storage-maintenance.service` dan jadwal melalui
 `systemctl status eth-storage-maintenance.timer` di VM.
 
+**Versi antrean disiapkan di repository, belum diterapkan di VM.** Jika backup
+mulai setelah aplikasi selesai dirilis tetapi sebelum maintenance, maintenance
+mencoba memperoleh semua lock dalam urutan existing (global dulu). Bila satu
+sibuk, lock yang sempat diperoleh dilepas dan percobaan diulang tiap sekitar
+satu detik, dengan **satu batas 600 detik** untuk seluruh set lock. Tidak ada
+inventaris atau cleanup selama menunggu. Tool mencatat saat mulai menunggu,
+saat mendapat semua lock, atau gagal timeout (exit code 1). Jika maintenance
+lebih dahulu memegang lock, backup mengikuti [retry khusus bentrok
+lock](database-backup.md#lock-dan-dampak-operasional).
+
 Tool memeriksa filesystem runner, Docker, repository, dan folder release.
-Kapasitas di bawah ambang menghasilkan peringatan dan exit code 2; lock sibuk,
-inventaris yang tidak dapat dibaca, metadata tidak valid, atau penghapusan gagal
-menghasilkan kegagalan, bukan sukses palsu. Maintenance yang gagal setelah aplikasi
-berhasil dirilis membuat workflow gagal **tanpa membatalkan rilis aplikasi**.
+Kapasitas di bawah ambang tetap menghasilkan peringatan dan exit code 2;
+inventaris tak terbaca, metadata tidak valid, atau penghapusan gagal tetap
+gagal tanpa retry. Maintenance yang gagal setelah aplikasi berhasil dirilis
+membuat workflow gagal **tanpa membatalkan rilis aplikasi**.
 Belum ada pengiriman notifikasi eksternal; peringatan ada di log Actions/systemd.
+
+Unit timer storage memakai timeout start 25 menit: 10 menit untuk lock dan
+anggaran existing 15 menit untuk pekerjaan. Pemanggilan langsung dari workflow
+tetap dibatasi oleh timeout job. Update tool dan unit storage di VM terpisah
+dari merge aplikasi dan pembaruan launcher. Gunakan installer storage hanya
+dalam sesi operasional yang disetujui: installer tersebut mempertahankan policy,
+tetapi menjalankan `systemctl enable --now` untuk **timer storage**, bukan timer
+backup.
 
 Cleanup bukan transaksi: jika terjadi error di tengah, sebagian kandidat mungkin
 sudah dibersihkan. Tool menghentikan operasi, mempertahankan data yang dilindungi,
@@ -259,7 +277,8 @@ git diff --check
 ```
 
 Suite menguji Python asli dengan Docker terisolasi lewat fake command boundary,
-termasuk entry point, lock, kapasitas disk/inode rendah, proteksi aktif/promosi/
+termasuk entry point, backup yang mulai di antara rilis dan maintenance, timeout
+lock, pelepasan lock parsial, kapasitas disk/inode rendah, proteksi aktif/promosi/
 rollback, manifest legacy, symlink, kegagalan inventaris/penghapusan, pengulangan,
 dan perubahan inventaris sebelum apply. Pemeriksaan worktree juga memakai Git
 nyata pada repository sementara. Bukti VM dicatat terpisah di bagian status VM.

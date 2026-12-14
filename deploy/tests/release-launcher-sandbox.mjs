@@ -2,7 +2,8 @@
 // substituted. No network, host socket, production files, or secrets are used.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 
 const scenario = process.env.SCENARIO
 const sha = 'a'.repeat(40)
@@ -42,14 +43,19 @@ for (const scope of ['staging', 'production']) {
 initialConfigs['/etc/eth-web/web.compose.yaml'] = '# previous production web\n'
 initialConfigs['/etc/eth-web/staging/web.compose.yaml'] = '# previous staging web\n'
 for (const [file, content] of Object.entries(initialConfigs)) fs.writeFileSync(file, content, { mode: 0o644 })
+fs.mkdirSync('/etc/sudoers.d', { recursive: true })
+fs.writeFileSync('/etc/sudoers.d/fixture', '# preserved\n', { mode: 0o440 })
 fs.writeFileSync('/etc/eth-web/site-url', 'https://ethcargoindo.com\n', { mode: 0o644 })
 fs.writeFileSync('/etc/eth-web/ducking-signing-secret', secret + '\n', { mode: 0o600 })
 
 let launcher = fs.readFileSync('/work/deploy/release-launcher.sh', 'utf8')
+assert(launcher.includes('readonly lock_wait_seconds=600'))
 launcher = launcher.replace("export PATH='/usr/local/sbin:", "export PATH='/test/bin:/usr/local/sbin:")
   .replace('PATH=/usr/bin:/bin', 'PATH=/test/bin:/usr/local/bin:/usr/bin:/bin')
+  .replace('readonly lock_wait_seconds=600', 'readonly lock_wait_seconds=2')
 fs.writeFileSync('/test/launcher.sh', launcher)
-for (const name of entries) fs.writeFileSync('/usr/local/sbin/' + name, bootstrap ? oldHelper : launcher, { mode: 0o755 })
+const previous = name => oldHelper + `# previous ${name.includes('crm') ? 'CRM' : 'CMS/web'}\n`
+for (const name of entries) fs.writeFileSync('/usr/local/sbin/' + name, bootstrap ? previous(name) : launcher, { mode: 0o755 })
 fs.writeFileSync('/test/bin/runuser', '#!/bin/sh\nshift 3\nexec "$@"\n', { mode: 0o755 })
 fs.writeFileSync('/test/bin/git', `#!/usr/local/bin/node
 const fs = require('node:fs');
@@ -100,14 +106,14 @@ installer = installer.replace("export PATH='/usr/local/sbin:", "export PATH='/te
   .replace('PATH=/usr/bin:/bin', 'PATH=/test/bin:/usr/local/bin:/usr/bin:/bin')
 fs.writeFileSync('/test/installer.sh', installer)
 if (scenario === 'bootstrap_install_failure') {
-  fs.writeFileSync('/test/bin/install', `#!/usr/local/bin/node
+  fs.writeFileSync('/test/bin/mv', `#!/usr/local/bin/node
 const fs = require('node:fs'); const {spawnSync} = require('node:child_process');
 const file='/test/state.json'; const state=JSON.parse(fs.readFileSync(file,'utf8'));
 const args=process.argv.slice(2);
-if(args.at(-1).startsWith('/usr/local/sbin/.eth-release-install.')) {
- state.installCount++; fs.writeFileSync(file,JSON.stringify(state)); if(state.installCount===3)process.exit(1);
+if(args.at(-2).includes('/new-deploy-eth-')) {
+ state.installCount++; fs.writeFileSync(file,JSON.stringify(state)); if(state.installCount===6)process.exit(1);
 }
-const result=spawnSync('/usr/bin/install',args,{stdio:'inherit'}); process.exit(result.status??1);
+const result=spawnSync('/usr/bin/mv',args,{stdio:'inherit'}); process.exit(result.status??1);
 `, { mode: 0o755 })
 }
 if (scenario === 'unsafe_compose') {
@@ -125,15 +131,43 @@ if (scenario === 'tampered_bundle' || scenario === 'unsafe_bundle') {
   }
 }
 const invoke = () => {
-  const lock = scenario === 'lock_busy' || scenario === 'bootstrap_lock_busy'
+  const lock = ['lock_busy', 'bootstrap_lock_busy', 'bootstrap_crm_lock_busy'].includes(scenario)
   const script = bootstrap ? '/test/installer.sh' : '/usr/local/sbin/' + entry
   return spawnSync(lock ? '/usr/bin/flock' : '/bin/bash',
-    [...(lock ? ['--exclusive', '/run/lock/eth-release-deploy.lock', '/bin/bash'] : []), script,
+    [...(lock ? ['--exclusive', scenario === 'bootstrap_crm_lock_busy' ? '/run/lock/eth-crm-production-deploy.lock' : '/run/lock/eth-release-deploy.lock', '/bin/bash'] : []), script,
       ...(bootstrap ? [sha] : scenario === 'arguments' ? ['unexpected'] : [])],
-    { input: scenario === 'invalid_sha' ? 'main\n' : scenario === 'extra_input' ? sha + '\nextra\n' : (JSON.parse(fs.readFileSync('/test/state.json', 'utf8')).head + '\n'), encoding: 'utf8', timeout: 30_000 })
+    { input: scenario === 'invalid_sha' ? 'main\n' : scenario === 'extra_input' ? sha + '\nextra' : (JSON.parse(fs.readFileSync('/test/state.json', 'utf8')).head + '\n'), encoding: 'utf8', timeout: 30_000 })
+}
+async function queued() {
+  const stateFile = '/test/state.json'
+  const holder = spawn('/usr/bin/flock', ['/run/lock/eth-release-deploy.lock', '/bin/sh', '-c', 'echo held; read release'])
+  const holderExit = once(holder, 'close')
+  await once(holder.stdout, 'data')
+  const child = spawn('/bin/bash', ['/usr/local/sbin/' + entry], { timeout: 10_000 })
+  const childExit = once(child, 'close')
+  let stdout = '', stderr = '', released = false
+  child.stdout.setEncoding('utf8').on('data', chunk => {
+    stdout += chunk
+    if (!released && stdout.includes('waiting for global lock')) {
+      if (scenario === 'queued_moved_head') {
+        const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+        state.head = nextSha
+        fs.writeFileSync(stateFile, JSON.stringify(state))
+      }
+      holder.stdin.end('\n')
+      released = true
+    }
+  })
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+  child.stdin.end(sha + '\n')
+  const [status] = await childExit
+  if (!released) holder.stdin.end('\n')
+  await holderExit
+  assert(released, stdout + stderr)
+  return { status, stdout, stderr }
 }
 const outputs = []
-let result = invoke()
+let result = scenario.startsWith('queued_') ? await queued() : invoke()
 outputs.push(result.stdout + result.stderr)
 if (scenario === 'second_release' || scenario === 'rerun') {
   assert.equal(result.status, 0, outputs.join('\n'))
@@ -144,12 +178,41 @@ if (scenario === 'second_release' || scenario === 'rerun') {
 }
 const output = outputs.join('\n')
 assert(!output.includes(secret), 'runtime secret leaked to output')
-const success = ['staging_web', 'production_web', 'staging_cms', 'production_cms', 'staging_crm', 'production_crm', 'second_release', 'rerun', 'bootstrap_success'].includes(scenario)
+const success = ['staging_web', 'production_web', 'staging_cms', 'production_cms', 'staging_crm', 'production_crm', 'second_release', 'rerun', 'queued_release', 'bootstrap_success'].includes(scenario)
 assert.equal(result.status === 0, success, output)
+if (scenario === 'lock_busy') {
+  assert.match(output, /waiting for global lock/)
+  assert.match(output, /global lock timeout after 2s/)
+  assert.doesNotMatch(output, /fetching|acquired/)
+} else if (scenario === 'queued_moved_head') {
+  assert.match(output, /acquired global lock/)
+  assert.match(output, /branch head moved/)
+} else if (scenario === 'payload_failure') assert.equal(result.status, 17)
+if (scenario === 'staging_web') {
+  assert.match(output, /acquired global lock/)
+  assert.doesNotMatch(output, /waiting for global lock/)
+}
 if (bootstrap) {
-  // The legacy installer manages its four original entries only. CRM is
-  // provisioned separately and must remain untouched by that installer.
-  for (const name of entries) assert.equal(fs.readFileSync('/usr/local/sbin/' + name, 'utf8'), success && !name.includes('crm') ? launcher : oldHelper)
+  for (const name of entries) assert.equal(fs.readFileSync('/usr/local/sbin/' + name, 'utf8'), success ? launcher : previous(name))
+  if (scenario === 'bootstrap_install_failure') {
+    assert.match(output, /all previous entry points restored/)
+    assert.equal(JSON.parse(fs.readFileSync('/test/state.json', 'utf8')).installCount, 6)
+  }
+  if (success) {
+    const snapshot = output.match(/Pre-update snapshot: ([^\n]+)/)[1]
+    const id = snapshot.split('/').at(-1)
+    const file = `${snapshot}/${entries[0]}`
+    fs.appendFileSync(file, '# damaged\n')
+    const rejected = spawnSync('/bin/bash', ['/test/installer.sh', '--restore', id], { encoding: 'utf8' })
+    assert.notEqual(rejected.status, 0)
+    assert.match(rejected.stderr, /snapshot checksum mismatch/)
+    for (const name of entries) assert.equal(fs.readFileSync('/usr/local/sbin/' + name, 'utf8'), launcher)
+    fs.writeFileSync(file, previous(entries[0]))
+    const restore = spawnSync('/bin/bash', ['/test/installer.sh', '--restore', id], { encoding: 'utf8' })
+    assert.equal(restore.status, 0, restore.stdout + restore.stderr)
+    for (const name of entries) assert.equal(fs.readFileSync('/usr/local/sbin/' + name, 'utf8'), previous(name))
+  }
+  assert.equal(fs.readFileSync('/etc/sudoers.d/fixture', 'utf8'), '# preserved\n')
   assert(!fs.existsSync('/test/payload-calls'), 'bootstrap deployed an application')
   for (const [file, content] of Object.entries(initialConfigs)) assert.equal(fs.readFileSync(file, 'utf8'), content)
 } else {

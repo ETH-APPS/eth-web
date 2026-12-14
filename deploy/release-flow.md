@@ -86,6 +86,8 @@ Nama entry point menentukan target, sehingga caller tidak memasok branch,
 destination path, atau shell command bebas. Launcher:
 
 1. Mengambil global lock `/run/lock/eth-release-deploy.lock` sampai payload selesai.
+   Versi antrean mencatat lock didapat; jika sibuk, mencatat bahwa launcher
+   menunggu maksimal 600 detik. Jika timeout, exit 1 sebelum fetch/payload.
 2. Fetch branch tetap lewat deploy key read-only SSH 443 sebagai `ethapps`,
    kemudian memastikan head branch sama dengan SHA pemicu. Run lama yang
    tertinggal ditolak; dispatch workflow pada head terbaru.
@@ -111,27 +113,58 @@ root. Review perubahan `deploy/` dan workflow sebelum merge; pertahankan akses
 write/approval branch rilis pada pengelola yang dipercaya. Launcher hanya
 mengambil source dari branch rilis tetap, bukan branch PR atau path pilihan runner.
 
-## Bootstrap satu kali oleh operator
+## Pembaruan enam launcher oleh operator
 
-**Sudah selesai pada VM existing.** Prosedur berikut disimpan untuk provisioning
-VM baru atau migrasi infrastruktur, bukan langkah yang diulang pada setiap PR.
-Pada migrasi pertama, lakukan sebelum merge kandidat yang memperkenalkan
-workflow baru. Tidak ada deployment aplikasi pada langkah bootstrap.
+**Disiapkan di repository, belum diterapkan.** Snapshot audit 12 Desember 2026
+mencocokkan empat launcher CMS/web dengan `02bcd512…` dan dua CRM dengan
+`f5d9dc72…`; ukur ulang checksum, owner, dan mode keenam path di atas sebelum
+operasi. Installer lama hanya memperbarui empat path; installer CRM adalah
+provisioning dan bukan jalur pembaruan ini. Installer revisi ini mensyaratkan
+keenam entry point sudah ada; tidak mengubah sudoers, Compose, marker CRM,
+storage policy, atau jadwal backup.
 
-1. Pastikan run deployment selesai. Fetch `dev` menggunakan deploy key existing
-   tanpa pull/reset checkout `/opt/eth-web`; catat exact SHA yang sudah ditinjau.
-2. Ambil `deploy/install-release-launcher.sh` dari SHA itu ke file sementara
-   root-owned dan cocokkan SHA-256 dengan yang diberikan pada rilis. Jalankan
-   `bash -n`, lalu `bash <file-sementara> <exact-SHA>` sebagai root.
-3. Installer memegang global lock dan keempat lock legacy, mem-backup seluruh
-   entry point, memeriksa launcher source, dan memasang keempat entry point
-   sebagai `root:root 0755`. Jika pemasangan gagal di tengah, entry point lama
-   dikembalikan. Backup ada di `/var/lib/eth-release/bootstrap-backups/`.
-4. Periksa checksum/owner/mode keempat entry point dan output installer. Sudoers
-   existing tetap dipakai karena path serta kontrak no-argument tidak berubah.
-5. Merge PR `dev` → `staging`; gunakan workflow baru pada head tersebut.
-   **Jangan re-run run lama sebelum migrasi**, karena source lama tidak memiliki
-   protocol payload v1. Setelah staging diterima, lanjutkan PR ke `main`.
+1. Sepakati jendela maintenance. Jeda pemicu rilis/runner dan tunggu run aktif
+   **serta launcher yang sudah menunggu** selesai; jangan jalankan helper manual.
+   Pastikan backup/maintenance storage tidak sedang berjalan atau akan mulai
+   saat operasi. Global lock mencegah bagian terlindungi berjalan bersamaan,
+   tetapi launcher yang sudah dibuka sebelum penggantian dapat tetap memakai
+   versi lama. Jika installer melaporkan lock sibuk, tunggu lalu ulangi instalasi;
+   jangan menghapus lock file.
+2. Catat full reviewed SHA yang benar-benar memuat installer dan launcher ini.
+   Ambil commit ke repository VM dengan deploy key existing sebagai `ethapps`,
+   tanpa `pull/reset` checkout. Ekstrak installer dengan `git show` dari SHA itu
+   ke file sementara di direktori privat root; cocokkan SHA-256 installer dan
+   catat checksum launcher yang diharapkan dari review. Jalankan `bash -n` pada
+   installer, lalu `bash "$installer" "$reviewed_sha"` sebagai root. Belum bisa
+   memakai HEAD dev saat patch masih berupa perubahan lokal.
+3. Installer mengambil launcher dari SHA tersebut sebagai `ethapps`, memegang
+   global lock lalu lock helper dalam urutan maintenance storage, dan mencetak
+   `Pre-update snapshot:` sebelum penggantian pertama. Simpan ID snapshot dari
+   `/var/lib/eth-release/bootstrap-backups/`. Keenam file diganti dengan rename
+   atomik per file, bukan satu transaksi filesystem. Periksa enam SHA-256 dan
+   `root:root 755`; semuanya harus cocok dengan launcher reviewed. Verifikasi
+   sudoers/readiness existing tanpa menjalankan launcher.
+4. Jika gagal, installer mencoba mengembalikan keenam salinan lama. Jika
+   pemulihan gagal, proses terputus paksa, atau hasil verifikasi tidak cocok,
+   jangan lanjutkan rilis. Tetap jeda runner. Verifikasi isi snapshot dengan
+   `sha256sum -c SHA256SUMS` dari folder snapshot, kemudian jalankan installer
+   reviewed yang sama sebagai root: `bash "$installer" --restore "$snapshot_id"`.
+   Mode restore memakai lock yang sama dan mengembalikan byte masing-masing
+   target (termasuk versi CRM yang berbeda). Periksa kembali semua checksum
+   dan izin sebelum membuka antrean. Jika path hilang/tidak aman atau snapshot
+   rusak, installer menolak; perlu pemulihan operator sebelum runner dibuka.
+5. Setelah pemeriksaan, buka kembali antrean. Deployment penerimaan adalah
+   tindakan terpisah, dari head branch saat itu. Merge aplikasi **tidak** memasang
+   launcher VM, dan update launcher **tidak** memasang atau mengaktifkan backup.
+
+Antrean tidak menjamin FIFO. Head selalu diambil setelah lock didapat; SHA
+yang sudah tersalip ditolak. Tidak ada retry launcher setelah helper berjalan.
+Timeout job workflow existing (120 menit staging / 90 production) tidak diubah:
+tambahan waktu tunggu lock hingga empat kali 10 menit per run (CMS/web/CRM
+dan maintenance storage), menyisakan 80/50 menit untuk pekerjaan lainnya.
+Itu anggaran, bukan jaminan untuk build yang lambat; ukur job dan waktu tunggu
+saat penerimaan VM. Tool maintenance perlu diperbarui terpisah; lihat
+[antrean storage](storage-lifecycle.md#otomatis-dan-cara-membaca-hasilnya).
 
 Setelah bootstrap, perubahan rutin `deploy/deploy-*.sh` dan Compose mengikuti
 rilis secara otomatis. Perubahan launcher/protocol itu sendiri atau provisioning
@@ -216,9 +249,11 @@ git diff --check
 ```
 
 Sandbox menggunakan Linux tanpa network dan tanpa Docker socket host. Pengujian
-mencakup empat entry point, dua rilis berurutan dengan payload/Compose berubah,
+mencakup enam entry point, dua rilis berurutan dengan payload/Compose berubah,
 rerun, salah SHA/head, protocol lama, source/sintaks/config tidak valid, symlink,
-bundle berubah, lock, payload gagal, dan rollback bootstrap. Regression helper
+bundle berubah, lock lepas/timeout, SHA tersalip saat menunggu, exit code payload,
+update enam launcher, rollback setelah penggantian parsial, dan restore snapshot.
+Regression helper
 memeriksa eksekusi dari bundle root-owned dan SHA production yang tertinggal.
 Verifikasi implementasi pada 30 November mencakup 93 skenario sandbox dan satu
 uji backup/restore PostgreSQL 17 terpisah, seluruhnya lulus. Bukti bootstrap VM

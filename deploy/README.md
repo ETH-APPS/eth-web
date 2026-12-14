@@ -64,6 +64,11 @@ luar belum menangkap gangguan itu. Penyebabnya belum dipastikan. Lihat
 
 ## Alur rilis
 
+Paket perbaikan pertama setelah inventaris: [backup lokal per jam](database-backup.md)
+disiapkan di repository pada 14 Desember, belum dipasang/diaktifkan di VM.
+Bucket menunggu konfirmasi pengelola; upload tidak termasuk paket ini.
+[Rancangan enkripsi/off-VM](database-backup-plan.md) tetap tahap berikutnya.
+
 1. Pekerjaan rutin masuk ke `dev`. Push ke `dev` tidak merilis VM.
 2. Pengguna review dan merge PR `dev` → `staging`. Workflow staging merilis
    CMS/API, lalu web, kemudian CRM bila marker environment aktif.

@@ -7,6 +7,7 @@ neither paths nor executable names can be supplied by the GitHub runner.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, contextmanager
 import datetime as dt
 import fcntl
 import json
@@ -27,6 +28,7 @@ FAMILIES = ("eth-cms-api", "eth-cms-api-migrate", "eth-cms-web",
 LOCK_NAMES = ("eth-release-deploy", "eth-cms-production-deploy",
               "eth-cms-staging-deploy", "eth-web-deploy", "eth-web-staging-deploy",
               "eth-crm-staging-deploy", "eth-crm-production-deploy", "eth-crm-staging-promotion")
+LOCK_WAIT_SECONDS = 600
 SCOPES = ("cms-production", "cms-staging", "web-production", "web-staging", "crm-production", "crm-staging")
 ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
        "HOME": "/root", "LC_ALL": "C"}
@@ -490,6 +492,37 @@ def capacity(paths, commands, policy):
     return low
 
 
+@contextmanager
+def maintenance_locks(paths):
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    busy = None
+    while busy is None or time.monotonic() < deadline:
+        with ExitStack() as locks:
+            for name in LOCK_NAMES:
+                lock_path = paths.locks / (name + ".lock")
+                plain_path(lock_path)
+                descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+                locks.callback(os.close, descriptor)
+                try:
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    break
+            else:
+                if busy is not None:
+                    print("[eth-storage] acquired maintenance locks; continuing", flush=True)
+                yield
+                return
+        # Release partial acquisitions so backup and release can run while we wait.
+        if busy is None:
+            print(f"[eth-storage] waiting for maintenance locks (up to {LOCK_WAIT_SECONDS}s; busy: {name})",
+                  flush=True)
+        busy = name
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(1, remaining))
+    raise Stop(f"maintenance lock timeout after {LOCK_WAIT_SECONDS}s (busy: {busy})")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
@@ -501,17 +534,7 @@ def main():
     paths = Paths()
     policy = read_policy(paths)
     apply = args.apply or (policy.enabled and not args.dry_run)
-    locks = []
-    try:
-        for name in LOCK_NAMES:
-            lock_path = paths.locks / (name + ".lock")
-            plain_path(lock_path)
-            descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-            locks.append(descriptor)
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
-                raise Stop("deployment/maintenance lock busy; retry after it finishes") from error
+    with maintenance_locks(paths):
         lifecycle = Lifecycle(paths, policy, Commands())
         capacity(paths, lifecycle.cmd, policy)
         plan = lifecycle.plan()
@@ -523,9 +546,6 @@ def main():
             print("WARNING capacity below build threshold; expand storage or review retained data")
             return 2
         return 0
-    finally:
-        for descriptor in reversed(locks):
-            os.close(descriptor)
 
 
 if __name__ == "__main__":

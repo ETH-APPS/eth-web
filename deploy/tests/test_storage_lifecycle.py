@@ -407,12 +407,77 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(self.invoke_main("--apply"), 0)
         self.assertTrue(self.cmd.changes)
 
-    def test_busy_deploy_lock_prevents_inventory_and_deletion(self):
+    def test_backup_starts_between_release_and_maintenance(self):
+        finished = self.paths.state / "web-production" / "last-successful-sha"
+        finished.parent.mkdir()
         with (self.paths.locks / "eth-release-deploy.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with self.assertRaisesRegex(storage.Stop, "lock busy"):
-                self.invoke_main("--apply")
+            finished.write_text(sha(7) + "\n")
+
+        with contextlib.ExitStack() as backup:
+            for name in ("eth-postgres-backup", *storage.LOCK_NAMES[:2]):
+                lock = backup.enter_context((self.paths.locks / (name + ".lock")).open("a"))
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def finish_backup(_seconds):
+                self.assertIn("waiting for maintenance locks", self.output.getvalue())
+                inspect.assert_not_called()
+                self.assertEqual(self.cmd.changes, [])
+                backup.close()
+
+            with mock.patch.object(storage.time, "sleep", side_effect=finish_backup) as sleep, \
+                 mock.patch.object(self.cmd, "inspect", wraps=self.cmd.inspect) as inspect:
+                self.assertEqual(self.invoke_main(policy=storage.Policy(enabled=True)), 0)
+            sleep.assert_called_once_with(1)
+            inspect.assert_called()
+        self.assertIn("acquired maintenance locks; continuing", self.output.getvalue())
+        self.assertTrue(self.cmd.changes)
+        self.assertEqual(finished.read_text(), sha(7) + "\n")
+
+    def test_busy_deploy_lock_times_out_before_inventory_and_deletion(self):
+        with (self.paths.locks / "eth-release-deploy.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with mock.patch.object(storage, "LOCK_WAIT_SECONDS", 2), \
+                 mock.patch.object(storage.time, "monotonic", side_effect=[0, 0, 1, 1, 2]), \
+                 mock.patch.object(storage.time, "sleep") as sleep, \
+                 mock.patch.object(self.cmd, "inspect") as inspect:
+                with self.assertRaisesRegex(storage.Stop, "maintenance lock timeout after 2s"):
+                    self.invoke_main("--apply")
+            self.assertEqual(sleep.call_args_list, [mock.call(1), mock.call(1)])
+            inspect.assert_not_called()
         self.assertEqual(self.cmd.changes, [])
+
+    def test_retry_does_not_hold_global_lock_when_legacy_lock_is_busy(self):
+        with (self.paths.locks / "eth-cms-production-deploy.lock").open("a") as legacy:
+            fcntl.flock(legacy, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def release_legacy(_seconds):
+                with (self.paths.locks / "eth-release-deploy.lock").open("a") as global_lock:
+                    fcntl.flock(global_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                legacy.close()
+
+            with mock.patch.object(storage.time, "sleep", side_effect=release_legacy) as sleep:
+                self.assertEqual(self.invoke_main(), 0)
+            sleep.assert_called_once_with(1)
+
+    def test_invalid_lock_path_is_not_retried(self):
+        (self.paths.locks / "eth-release-deploy.lock").symlink_to(self.paths.repo)
+        with mock.patch.object(storage.time, "sleep") as sleep:
+            with self.assertRaisesRegex(storage.Stop, "symlink in managed path"):
+                self.invoke_main("--apply")
+        sleep.assert_not_called()
+
+    def test_main_does_not_retry_invalid_metadata_or_cleanup_failure(self):
+        with mock.patch.object(storage.time, "sleep") as sleep:
+            self.manifest(1).write_text("not JSON")
+            with self.assertRaises(storage.Stop):
+                self.invoke_main("--apply")
+            self.assertEqual(self.cmd.changes, [])
+            self.manifest(1)
+            self.cmd.fail_remove = True
+            with self.assertRaisesRegex(storage.Stop, "deletion failure"):
+                self.invoke_main("--apply")
+        sleep.assert_not_called()
 
     def test_capacity_warning_becomes_failure_exit_code(self):
         with mock.patch.object(storage, "Paths", return_value=self.paths), \
