@@ -47,6 +47,10 @@ test('Home uses a fresh CAPTCHA for keyword operations only, across viewports', 
       if (window.fixtureMode === 'defer') return new Promise(resolve => { window.finishCaptcha = () => resolve('fixture-token-' + number); });
       if (window.fixtureMode === 'empty') return Promise.resolve('');
       if (window.fixtureMode === 'reject') return Promise.resolve('fixture-rejected');
+      if (window.fixtureMode === 'reject-once' && !window.fixtureRejectedOnce) {
+        window.fixtureRejectedOnce = true;
+        return Promise.resolve('fixture-rejected');
+      }
       if (window.fixtureMode === 'unavailable') return Promise.resolve('fixture-unavailable');
       return Promise.resolve('fixture-token-' + number);
     },
@@ -130,7 +134,8 @@ test('Home uses a fresh CAPTCHA for keyword operations only, across viewports', 
   await c('Page.navigate', { url: `${origin}/#sourcing` })
   await product('Fixture Top List')
   await js('window.fixtureCalls = []; window.fixtureMode = "";')
-  assert.equal(loads, 0)
+  for (let i = 0; i < 250 && loads < 1; i++) await delay(25)
+  assert.equal(loads, 1)
   const artifacts = process.env.DUCKING_BROWSER_ARTIFACTS ?? join(tmpdir(), 'eth-ducking-captcha-artifacts')
   await mkdir(artifacts, { recursive: true })
   for (const width of [320, 390, 768, 1023, 1024, 1280, 1440]) {
@@ -160,9 +165,6 @@ test('Home uses a fresh CAPTCHA for keyword operations only, across viewports', 
   await setKeyword('sepatu')
   await js(`${input}.focus()`)
   await enter()
-  await alert('Verifikasi keamanan sedang tidak tersedia')
-  assert.deepEqual(requests, ['/api/products/toplist'])
-  await tap(retry)
   await product('Fixture 1688 1')
   await tap(submit)
   await product('Fixture 1688 2')
@@ -173,13 +175,19 @@ test('Home uses a fresh CAPTCHA for keyword operations only, across viewports', 
   await tap(q('#sourcing aside button'))
   await tap(q('#category-keywords button'))
   await product('Fixture taobao 4')
+  await js('window.fixtureMode = "reject-once"; window.fixtureRejectedOnce = false; document.documentElement.dataset.fixturePage = "same-page"')
+  const beforeRecovery = requests.filter(path => path.endsWith('/search')).length
+  await tap(submit)
+  await product('Fixture taobao 6')
+  assert.equal(requests.filter(path => path.endsWith('/search')).length, beforeRecovery + 2)
+  assert.equal(await js('document.documentElement.dataset.fixturePage'), 'same-page')
   for (const [mode, message] of [['empty', 'Verifikasi keamanan sedang tidak tersedia'], ['reject', 'Verifikasi keamanan tidak berhasil'], ['unavailable', 'Verifikasi keamanan sedang tidak tersedia']]) {
     await js(`window.fixtureMode = '${mode}'`)
     await tap(submit)
     await alert(message)
   }
   const beforeAbort = requests.filter(path => path.endsWith('/search')).length
-  assert.equal(beforeAbort, 6)
+  assert.equal(beforeAbort, 9)
   await js('window.fixtureMode = "defer"')
   await tap(retry)
   await wait('!!window.finishCaptcha')
@@ -190,5 +198,5 @@ test('Home uses a fresh CAPTCHA for keyword operations only, across viewports', 
   await delay(100)
   assert.equal(requests.filter(path => path.endsWith('/search')).length, beforeAbort)
   assert.equal(loads, 2)
-  assert.deepEqual(await js('window.fixtureCalls'), Array.from({ length: 8 }, () => ({ key: 'fixture-site-key', action: 'product_search' })))
+  assert.deepEqual(await js('window.fixtureCalls'), Array.from({ length: 11 }, () => ({ key: 'fixture-site-key', action: 'product_search' })))
 })

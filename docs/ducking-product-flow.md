@@ -28,9 +28,13 @@ sumber 1688, bukan berpura-pura sebagai hasil Taobao.
 Pilihan kategori membuka daftar subkategori; teks subkategori dipakai sebagai keyword.
 Pencarian manual, subkategori, pergantian sumber efektif, dan “Coba lagi”
 menjalankan reCAPTCHA v3 dengan action `product_search` saat pencarian dikirim.
-Skrip Google dimuat hanya ketika diperlukan. Setiap percobaan mengambil token
-baru dan langsung mengirimkannya pada `X-Recaptcha-Token`. Pencarian yang
-dibatalkan saat menunggu token tidak dikirim. Top List tetap tanpa CAPTCHA.
+Skrip Google mulai dimuat ketika section Product Sourcing aktif; token baru
+dibuat hanya saat pencarian, lalu langsung dikirim pada `X-Recaptcha-Token`.
+Jika Ducking mengembalikan `CAPTCHA_REJECTED`, Home mengambil token baru dan
+mengulang pencarian satu kali tanpa memuat ulang halaman. Jika masih ditolak,
+Home menampilkan pesan gagal dan tombol “Coba lagi”. Percobaan otomatis ini
+menambah satu panggilan upstream dan tetap tunduk pada batas request. Pencarian
+yang dibatalkan saat menunggu token tidak dikirim. Top List tetap tanpa CAPTCHA.
 Dropdown Home menampilkan 1688, Taobao, Alibaba, dan AliExpress. Alibaba serta
 AliExpress adalah pilihan tampilan yang memakai hasil 1688; hanya Taobao yang
 memakai `source=taobao`. Saat keyword kosong, mengganti pilihan tidak meminta

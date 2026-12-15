@@ -47,6 +47,11 @@ function loadRecaptcha(siteKey: string) {
   return scriptReady
 }
 
+export async function prepareProductSearchCaptcha(siteKey: string) {
+  if (!siteKey.trim()) return
+  await loadRecaptcha(siteKey)
+}
+
 export async function getProductSearchToken(siteKey: string, signal: AbortSignal) {
   signal.throwIfAborted()
   if (!siteKey.trim()) throw new Error('reCAPTCHA site key unavailable')

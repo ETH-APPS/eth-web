@@ -11,7 +11,7 @@ import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
 import { productCategories } from '~/constants/productCategories'
 import { productMarketplaceSources, type ProductMarketplace } from '~/constants/productMarketplaces'
 import { whatsappConsultationUrl } from '~/constants/whatsapp'
-import { getProductSearchToken } from '~/utils/productSearchCaptcha'
+import { getProductSearchToken, prepareProductSearchCaptcha } from '~/utils/productSearchCaptcha'
 import type { Product, ProductSearchResult, ProductSource } from '../../../../shared/types/products'
 
 const marketplaces = [
@@ -180,41 +180,55 @@ async function runSearch(keyword = searchQuery.value) {
   loading.value = true
 
   try {
-    let captchaHeaders: Record<string, string> | undefined
-    if (term) {
+    if (!term) {
+      const result = await $fetch<ProductSearchResult>('/api/products/toplist', {
+        signal: controller.signal,
+        retry: 0,
+      })
+      if (controller === activeController)
+        products.value = result.products.slice(0, MAX_PRODUCTS)
+      return
+    }
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let token: string
       try {
-        const token = await getProductSearchToken(duckingRecaptchaSiteKey, controller.signal)
-        if (controller.signal.aborted) return
-        captchaHeaders = { 'X-Recaptcha-Token': token }
+        token = await getProductSearchToken(duckingRecaptchaSiteKey, controller.signal)
       }
       catch {
-        if (!controller.signal.aborted)
+        if (controller === activeController && !controller.signal.aborted)
           errorMessage.value = captchaUnavailableMessage
         return
       }
-    }
 
-    const result = term
-      ? await $fetch<ProductSearchResult>('/api/products/search', {
+      if (controller.signal.aborted) return
+
+      try {
+        const result = await $fetch<ProductSearchResult>('/api/products/search', {
           query: {
             source: displayedSource.value,
             keyword: term,
             page_no: 1,
             page_size: MAX_PRODUCTS,
           },
-          headers: captchaHeaders,
+          headers: { 'X-Recaptcha-Token': token },
           cache: 'no-store',
           signal: controller.signal,
           retry: 0,
         })
-      : await $fetch<ProductSearchResult>('/api/products/toplist', {
-          signal: controller.signal,
-          retry: 0,
-        })
 
-    if (controller !== activeController) return
+        if (controller === activeController)
+          products.value = result.products.slice(0, MAX_PRODUCTS)
+        return
+      }
+      catch (error) {
+        if (controller !== activeController || controller.signal.aborted) return
+        const code = (error as { data?: { data?: { code?: string } } } | null)?.data?.data?.code
+        if (attempt === 0 && code === 'CAPTCHA_REJECTED') continue
+        throw error
+      }
+    }
 
-    products.value = result.products.slice(0, MAX_PRODUCTS)
   }
   catch (error) {
     if (controller !== activeController) return
@@ -236,6 +250,8 @@ async function runSearch(keyword = searchQuery.value) {
 
 onMounted(() => {
   document.addEventListener('pointerdown', closeMarketplaceOnPointerDown)
+  // Beri reCAPTCHA konteks halaman sebelum pencarian; token tetap dibuat saat aksi pengguna.
+  void prepareProductSearchCaptcha(duckingRecaptchaSiteKey).catch(() => {})
   // ProductSourcing hydrates near the viewport, so the homepage can render without waiting for Ducking.
   void runSearch()
 })
