@@ -21,10 +21,11 @@ class ComposeParity(unittest.TestCase):
             folder = Path(directory)
             (folder / '.env').write_text('IMAGE_TAG=wrong\nCOMPOSE_PROFILES=*\n')
             (folder / 'ducking.env').write_text('NUXT_DUCKING_SIGNING_SECRET=fixture-web\n')
+            (folder / 'recaptcha-production.env').write_text('NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=fixture-production-site-key\n')
             for name in ('postgres', 'api', 'cms'):
                 (folder / f'{name}.env').write_text(f'DUMMY={name}\n')
 
-            def resolved(project, env, files, profile=None):
+            def resolved(project, env, files, profile=None, quiet=False):
                 standalone = shutil.which('docker-compose')
                 args = ([standalone] if standalone else ['docker', 'compose']) + [
                     '--project-name', project, '--env-file', '/dev/null']
@@ -33,7 +34,8 @@ class ComposeParity(unittest.TestCase):
                 for file in files:
                     args += ['--file', str(file)]
                 result = subprocess.check_output(args + ['config', '--format', 'json'], cwd=folder,
-                                                 env={'PATH': os.environ['PATH'], 'HOME': os.environ['HOME'], **env})
+                                                 env={'PATH': os.environ['PATH'], 'HOME': os.environ['HOME'], **env},
+                                                 stderr=subprocess.DEVNULL if quiet else None)
                 return json.loads(result)
 
             def effective(model):
@@ -68,10 +70,22 @@ class ComposeParity(unittest.TestCase):
                                 env['WEB_STAGING_CAPTCHA_ENV_FILE'] = str(folder / 'recaptcha.env')
                             else:
                                 env.update(NUXT_PUBLIC_SITE_URL='https://fixture.example', NUXT_DUCKING_SIGNING_SECRET='dummy')
+                                env['WEB_PRODUCTION_CAPTCHA_ENV_FILE'] = str(folder / 'recaptcha-production.env')
                         expected = resolved(project, env, [legacy])
                         actual = resolved(project, env, [config], profile)
+                        if app == 'web' and scope == 'production':
+                            production = actual['services']['web']
+                            self.assertEqual(production['environment'].pop('NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY'), 'fixture-production-site-key')
                         self.assertEqual(effective(actual), effective(expected))
+                        if app == 'web' and scope == 'production':
+                            (folder / 'recaptcha-production.env').unlink()
+                            with self.assertRaises(subprocess.CalledProcessError):
+                                resolved(project, env, [config], profile, quiet=True)
                         if app == 'web' and scope == 'staging':
+                            production_captcha = folder / 'recaptcha-production.env'
+                            production_captcha.unlink()
+                            resolved(project, env, [config], profile)
+                            production_captcha.write_text('NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=fixture-production-site-key\n')
                             captcha_file = folder / 'recaptcha.env'
                             captcha_file.write_text('NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=fixture-site-key\n')
                             staging = resolved(project, env, [config], profile)['services']['staging-web']

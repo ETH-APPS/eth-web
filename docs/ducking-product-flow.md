@@ -201,8 +201,18 @@ atau secret verifier; gunakan file biasa yang hanya dapat diedit root. Compose
 membacanya saat membuat container `staging-web`. File bersifat opsional agar
 rilis lama dan Top List tetap bisa berjalan; tanpa key, pencarian keyword tidak
 dikirim dan UI menampilkan verifikasi tidak tersedia. Validasi satu baris untuk
-`ducking.env` tidak berubah. Production tidak ikut rilis ini dan memerlukan
-konfigurasi site key yang sesuai sebelum promosi berikutnya.
+`ducking.env` tidak berubah.
+
+Sebelum promosi ke `main`, operator menyiapkan file production terpisah
+`/etc/eth-web/recaptcha.env` dengan tepat satu baris
+`NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=<public site key>`, milik `root:root`,
+mode `0600`, bukan symlink. Helper production memvalidasi formatnya dan Compose
+mewajibkan file itu sebelum mengganti container. Tim Ducking harus mengizinkan
+hostname `ethcargoindo.com` pada key Google dan allowlist backend. Key staging
+boleh dipakai lagi hanya jika tim Ducking mengonfirmasi kedua hostname pada
+key yang sama. Signing secret tetap di file
+`/etc/eth-web/ducking-signing-secret-gateway`; jangan mencampurnya dengan site
+key atau mengubah secret production aktif hanya untuk CAPTCHA.
 
 Konfigurasi gateway baru memerlukan secret khusus Ethcargoindo dan header
 `X-Client-App: ethcargoindo` secara bersamaan. Nama variabel runtime web tetap
