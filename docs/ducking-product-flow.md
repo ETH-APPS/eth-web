@@ -28,9 +28,13 @@ sumber 1688, bukan berpura-pura sebagai hasil Taobao.
 Pilihan kategori membuka daftar subkategori; teks subkategori dipakai sebagai keyword.
 Pencarian manual, subkategori, pergantian sumber efektif, dan “Coba lagi”
 menjalankan reCAPTCHA v3 dengan action `product_search` saat pencarian dikirim.
-Skrip Google dimuat hanya ketika diperlukan. Setiap percobaan mengambil token
-baru dan langsung mengirimkannya pada `X-Recaptcha-Token`. Pencarian yang
-dibatalkan saat menunggu token tidak dikirim. Top List tetap tanpa CAPTCHA.
+Skrip Google mulai dimuat ketika section Product Sourcing aktif; token baru
+dibuat hanya saat pencarian, lalu langsung dikirim pada `X-Recaptcha-Token`.
+Jika Ducking mengembalikan `CAPTCHA_REJECTED`, Home mengambil token baru dan
+mengulang pencarian satu kali tanpa memuat ulang halaman. Jika masih ditolak,
+Home menampilkan pesan gagal dan tombol “Coba lagi”. Percobaan otomatis ini
+menambah satu panggilan upstream dan tetap tunduk pada batas request. Pencarian
+yang dibatalkan saat menunggu token tidak dikirim. Top List tetap tanpa CAPTCHA.
 Dropdown Home menampilkan 1688, Taobao, Alibaba, dan AliExpress. Alibaba serta
 AliExpress adalah pilihan tampilan yang memakai hasil 1688; hanya Taobao yang
 memakai `source=taobao`. Saat keyword kosong, mengganti pilihan tidak meminta
@@ -201,8 +205,18 @@ atau secret verifier; gunakan file biasa yang hanya dapat diedit root. Compose
 membacanya saat membuat container `staging-web`. File bersifat opsional agar
 rilis lama dan Top List tetap bisa berjalan; tanpa key, pencarian keyword tidak
 dikirim dan UI menampilkan verifikasi tidak tersedia. Validasi satu baris untuk
-`ducking.env` tidak berubah. Production tidak ikut rilis ini dan memerlukan
-konfigurasi site key yang sesuai sebelum promosi berikutnya.
+`ducking.env` tidak berubah.
+
+Sebelum promosi ke `main`, operator menyiapkan file production terpisah
+`/etc/eth-web/recaptcha.env` dengan tepat satu baris
+`NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=<public site key>`, milik `root:root`,
+mode `0600`, bukan symlink. Helper production memvalidasi formatnya dan Compose
+mewajibkan file itu sebelum mengganti container. Tim Ducking harus mengizinkan
+hostname `ethcargoindo.com` pada key Google dan allowlist backend. Key staging
+boleh dipakai lagi hanya jika tim Ducking mengonfirmasi kedua hostname pada
+key yang sama. Signing secret tetap di file
+`/etc/eth-web/ducking-signing-secret-gateway`; jangan mencampurnya dengan site
+key atau mengubah secret production aktif hanya untuk CAPTCHA.
 
 Konfigurasi gateway baru memerlukan secret khusus Ethcargoindo dan header
 `X-Client-App: ethcargoindo` secara bersamaan. Nama variabel runtime web tetap
