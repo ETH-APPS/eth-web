@@ -15,6 +15,7 @@ import { HealthService } from './health/health.service.js';
 import { RmbRateModule } from './rmb-rate/rmb-rate.module.js';
 import { GlossaryModule } from './glossary/glossary.module.js';
 import { ImportGuideModule } from './import-guide/import-guide.module.js';
+import { CargoRatesModule } from './cargo-rates/cargo-rates.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { ImportGuideModule } from './import-guide/import-guide.module.js';
     RmbRateModule,
     GlossaryModule,
     ImportGuideModule,
+    CargoRatesModule,
     DatabaseModule,
     LoggerModule.forRoot({
       pinoHttp: { logger: apiLogging.logger },

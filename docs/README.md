@@ -1,7 +1,8 @@
 # Peta dokumentasi ETH Cargo
 
-**Diperbarui 6 Desember 2026.** Mulai dari dokumen ini untuk mencari konteks.
-Status deployment paling baru diringkas di [deploy/README.md](../deploy/README.md).
+**Indeks diperbarui 14 Desember 2026.** Mulai dari [README utama](../README.md)
+untuk gambaran sederhana dan [README audit](audit/README.md) untuk urutan audit
+sambil belajar. Catatan deployment diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
 menggambarkan kondisi VM sekarang.
 
@@ -9,16 +10,26 @@ Pengembangan rutin dilakukan langsung di `dev`. Promosi ke `staging` dan `main`
 melalui PR `dev` → `staging` → `main`, dengan review, approval, dan merge oleh
 pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
+**Prioritas kerja terbaru, 14 Desember:** rapikan paket struktur deployment
+dahulu, kemudian belajar dari hasil yang diterima. Pendamping hanya mengubah
+Markdown dan melakukan strategi/review; kode dikerjakan agent pelaksana melalui
+handoff. Target, batas dan status tiap tahap ada di
+[rencana penyederhanaan deployment](deployment-restructure-plan.md).
+
 ## Mulai dari mana?
 
 | Kebutuhan | Baca |
 | --- | --- |
+| Merapikan deployment sebelum pembahasan ulang | [Rencana struktur, transisi dan kriteria penerimaan](deployment-restructure-plan.md) |
+| Audit bertahap dan belajar memahami project | [README audit dan catatan pemahaman](audit/README.md) |
+| Hasil inventaris repository, GitHub dan VM bertanggal | [Snapshot 13 Desember 2026](audit/inventory-2026-12-13.md) |
+| Pemeriksaan PR, build, test dan health tiap aplikasi | [Peta pemeriksaan CI 14 Desember 2026](audit/ci-checks-2026-12-14.md); pembahasan bertahap dimulai dari web |
 | Menjalankan semua aplikasi lokal / memperbaiki dependency | [Panduan development lokal](development.md) |
-| Kondisi layanan, alur branch, dan deployment | [Ringkasan deployment](../deploy/README.md), lalu [web staging dan alur branch](web-staging-plan.md) |
+| Kondisi layanan, alur branch, dan deployment | [Peta deployment dari PR ke container](deployment-map.md), lalu [ringkasan deployment](../deploy/README.md) dan [web staging dan alur branch](web-staging-plan.md) |
 | Mengubah backend/API | [AGENTS.md](../AGENTS.md), [backend guidelines](backend-guidelines.md), [API README](../apps/api/README.md) |
 | Mengubah web publik/UI | [AGENTS.md](../AGENTS.md), [arsitektur frontend](frontend-architecture.md), [responsive guidelines](responsive-guidelines.md) |
 | Mengubah CMS | [CMS README](../apps/cms/README.md), [fase CMS](cms/00-phases.md) |
-| Mengembangkan fondasi CRM / CI/CD | [CRM README](../apps/crm/README.md), [deployment CRM](../deploy/crm.md) |
+| Mengembangkan fondasi CRM / CI/CD | [CRM README](../apps/crm/README.md), [deployment CRM](deployment/crm.md) |
 | Mengintegrasikan artikel web dengan API | [fase artikel](article-cms/00-phases.md), [rencana frontend artikel](article-cms/02-frontend-plan.md) |
 | Membuat glosarium keyword dengan artikel opsional | [overview glosarium](glossary/00-overview.md), lalu plan [API](glossary/01-api-plan.md), [CMS](glossary/02-cms-plan.md), dan [web](glossary/03-web-plan.md) |
 | Mengimplementasikan kurs estimasi RMB di API, CMS, dan web | [Keputusan kurs RMB](rmb-exchange-rate-plan.md), lalu [plan teknis per project](rmb-rate/00-implementation-plan.md) |
@@ -30,6 +41,7 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [docs/README.md](README.md) | Indeks seluruh dokumen Markdown repository dan titik awal handoff. |
 | [AGENTS.md](../AGENTS.md) | Instruksi wajib agent untuk perubahan repository. |
 | [development.md](development.md) | Command dev dari root, port aplikasi, arti log, dan pemulihan dependency lokal. |
+| [cargo-shipping-rates.md](cargo-shipping-rates.md) | Pengaturan tiga mode harga pengiriman kalkulator kargo dari CMS. |
 | [CONTEXT.md](../CONTEXT.md) | Istilah dan model domain cargo shipment serta kurs estimasi Transfer RMB. |
 | [backend-guidelines.md](backend-guidelines.md) | Konvensi NestJS, validasi, pengujian API, dan verifikasi. |
 | [frontend-architecture.md](frontend-architecture.md) | Struktur dan keputusan arsitektur frontend Nuxt. |
@@ -38,8 +50,8 @@ pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 | [apps/api/README.md](../apps/api/README.md) | Menjalankan API, database lokal, auth, artikel, dan endpoint lain. |
 | [apps/cms/README.md](../apps/cms/README.md) | Menjalankan CMS lokal dan lokasi halaman/komponen UI. |
 | [apps/crm/README.md](../apps/crm/README.md) | Fondasi CRM, placeholder Segera hadir, port 3003, dan arah integrasi backend bersama. |
-| [apps/web/README.md](../apps/web/README.md) | README aplikasi web; saat ini masih template Nuxt, perlu diperbarui. |
-| [apps/web/app/content/README.md](../apps/web/app/content/README.md) | Sumber artikel lokal yang masih dipakai website. |
+| [apps/web/README.md](../apps/web/README.md) | Integrasi artikel API, glosarium, kurs RMB, tarif kargo, dan command verifikasi; bagian starter Nuxt masih tersisa. |
+| [apps/web/app/content/README.md](../apps/web/app/content/README.md) | Katalog artikel lokal lama sebagai sumber migrasi; pembaca publik menggunakan API sesuai README web. |
 
 ## Artikel dan CMS
 
@@ -89,15 +101,19 @@ Review FE, integrasi provider nyata, dan rilis masih terpisah.
 
 ## Deployment dan operasional
 
+Lihat [indeks teknis deployment](deployment/README.md) untuk entry stack v2,
+kompatibilitas v1, dan prosedur bootstrap yang belum dijalankan.
+
 | File | Fungsi |
 | --- | --- |
 | [deploy/README.md](../deploy/README.md) | **Sumber utama kondisi deployment**, alur approval PR, routing, lokasi VM, dan hasil verifikasi. |
-| [deploy/history.md](../deploy/history.md) | Arsip insiden, SHA, dan bukti deployment lama yang dipindahkan dari ringkasan utama. |
-| [deploy/direct-tunnel-cutover-plan.md](../deploy/direct-tunnel-cutover-plan.md) | Hasil cutover tanpa Caddy, tujuh route aktif, SHA rilis, noindex aplikasi, verifikasi, dan cleanup VM. |
-| [deploy/release-flow.md](../deploy/release-flow.md) | Launcher stabil, sinkronisasi payload/Compose exact SHA, workflow CMS → web, dan bootstrap VM satu kali. |
-| [deploy/storage-lifecycle.md](../deploy/storage-lifecycle.md) | Retensi image/source, proteksi promosi dan rollback, dry-run, serta pemeriksaan kapasitas VM. |
-| [deploy/crm.md](../deploy/crm.md) | CI, deploy/promosi CRM, serta routing Named Tunnel langsung ke CRM staging/production. |
-| [deploy/cms-production.md](../deploy/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
+| [deploy/history.md](deployment/history.md) | Arsip insiden, SHA, dan bukti deployment lama yang dipindahkan dari ringkasan utama. |
+| [deploy/direct-tunnel-cutover-plan.md](deployment/direct-tunnel-cutover-plan.md) | Hasil cutover tanpa Caddy, tujuh route aktif, SHA rilis, noindex aplikasi, verifikasi, dan cleanup VM. |
+| [Alur rilis dan bootstrap](deployment/release-flow.md) | Launcher exact SHA, transisi v1/v2, workflow CMS/API → web → CRM, dan pemulihan instalasi. |
+| [deploy/storage-lifecycle.md](deployment/storage-lifecycle.md) | Retensi image/source, proteksi promosi dan rollback, dry-run, serta pemeriksaan kapasitas VM. |
+| [deploy/database-backup.md](deployment/database-backup.md) | Source/runbook paket backup lokal. Bukti 14 Desember di catatan audit: paket sudah dipasang dan timer enabled; backup manual lolos checksum, pemicu otomatis pertama belum dibuktikan. |
+| [deploy/crm.md](deployment/crm.md) | CI, deploy/promosi CRM, serta routing Named Tunnel langsung ke CRM staging/production. |
+| [deploy/cms-production.md](deployment/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
 | [web-staging-plan.md](web-staging-plan.md) | Konfigurasi web staging aktif, aturan branch/PR, helper deployment, dan hasil verifikasi alias serta canonical. |
 | [alur-akses-website.md](alur-akses-website.md) | Jalur Cloudflare HTTPS → Named Tunnel → aplikasi, service URL, noindex, dan riwayat jaringan VM. |
 | [ducking-product-flow.md](ducking-product-flow.md) | Alur request produk Ducking di Home, kontrak internal, secret, dan pengujian. |
@@ -122,9 +138,9 @@ Review FE, integrasi provider nyata, dan rilis masih terpisah.
 
 ## Cara membaca status
 
-Launcher sudah dipasang di VM dan operator mengonfirmasi rilis terpadu
-`dev` → `staging` → `main` semalam berhasil. Source rilis, bukti bootstrap, dan
-snapshot runtime lama dibedakan pada ringkasan deployment; keberhasilan pipeline
-tidak otomatis menutup seluruh checklist konten, sesi, atau responsive UI.
-Dokumen operasional utama menggunakan uraian kondisi saat ini; dokumen fase CMS,
-artikel, dan audit lama tetap menyimpan catatan historis pengembangan.
+Tanggal pembaruan indeks bukan tanggal verifikasi setiap dokumen. Label seperti
+“belum dirilis”, checkpoint, dan checklist di dokumen fitur adalah catatan tahap
+tersebut; cocokkan dengan source, run GitHub, dan VM sebelum menyimpulkan status
+sekarang. Inventaris awal dan batas buktinya ada di [README audit](audit/README.md).
+Keberhasilan pipeline belum membuktikan identitas image runtime, penerimaan
+konten/sesi/UI, atau kesiapan pemulihan data.

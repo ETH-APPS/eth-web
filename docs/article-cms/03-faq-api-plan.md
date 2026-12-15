@@ -43,7 +43,7 @@ Jangan langsung mengimplementasikan dari checklist terakhir atau screenshot.
 | 5 | [Fase artikel](00-phases.md), [plan API artikel](01-api-plan.md), [plan frontend artikel](02-frontend-plan.md), dan dokumen ini. |
 | 6 | [README CMS](../../apps/cms/README.md), [fase CMS](../cms/00-phases.md), [frontend CMS](../cms/01-frontend-plan.md), dan [deployment CMS](../cms/02-deployment-plan.md), untuk memahami consumer serta sesi/proxy. |
 | 7 | [README web](../../apps/web/README.md), [arsitektur frontend](../frontend-architecture.md), [responsive guidelines](../responsive-guidelines.md), dan [arsip konten artikel](../../apps/web/app/content/README.md), untuk memahami SSR, sumber data, dan batas perubahan UI. |
-| 8 | [Status deployment](../../deploy/README.md) dan [alur rilis](../../deploy/release-flow.md). Baca dokumen operasional lain yang dirujuk jika pekerjaan menyentuh rilis. |
+| 8 | [Status deployment](../../deploy/README.md) dan [alur rilis](../deployment/release-flow.md). Baca dokumen operasional lain yang dirujuk jika pekerjaan menyentuh rilis. |
 | 9 | [Progres SEO](../seo/progress.md), [rencana SEO](../seo/next-plan.md), [metadata checklist](../seo/metadata-checklist.md), [metadata handoff](../seo/metadata-handoff.md), dan [riwayat audit](../seo/audit-history.md), sebagai konteks handoff web. |
 
 Dokumen fase/audit memuat riwayat yang belum seluruhnya direkonsiliasi. Contoh:

@@ -51,7 +51,7 @@ watch(() => route.path, () => {
         <img :src="logoWhiteUrl" alt="ETH Cargo" width="145" height="44" class="h-auto w-[145px]">
       </NuxtLink>
 
-      <div class="flex min-h-0 flex-1 overflow-y-auto py-6">
+      <div class="flex min-h-0 flex-1 overflow-y-auto py-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <CmsNavigation />
       </div>
 

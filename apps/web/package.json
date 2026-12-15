@@ -18,6 +18,8 @@
     "test:glossary:browser": "node --test tests/glossary-browser.test.mjs",
     "test:products": "node --experimental-strip-types --test tests/duckingProducts.test.ts",
     "test:calculator": "node --experimental-strip-types --test tests/calculator.test.ts",
+    "test:cargo-rates": "node --test tests/cargo-rates-ssr.test.mjs",
+    "test:cargo-rates:browser": "node --test tests/cargo-rates-browser.test.mjs",
     "test:rmb-rate": "node --experimental-strip-types --test tests/rmbTransfer.test.ts tests/rmb-rate-ssr.test.mjs"
   },
   "dependencies": {

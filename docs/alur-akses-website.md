@@ -3,7 +3,7 @@
 **Diperbarui 6 Desember 2026.** Web, CMS, dan CRM memakai Named Cloudflare
 Tunnel langsung ke container aplikasi. Caddy sudah dihentikan; 37 pemeriksaan
 HTTPS setelah penghentian lulus. Bukti rilis dan cleanup ada di
-[catatan cutover](../deploy/direct-tunnel-cutover-plan.md).
+[catatan cutover](deployment/direct-tunnel-cutover-plan.md).
 
 ## Saat ini: domain sendiri melalui Named Tunnel
 
@@ -104,7 +104,7 @@ staging/apex/www tetap HTTP 200. Provisioning Baariq Ayumi kemudian berhasil:
 autentikasi serta pembacaan CMS melalui API internal, bukan sesi browser. Berikutnya
 login browser/refresh/logout, backup sesudah provisioning, dan konten production
 yang disetujui; prosedurnya ada di
-[runbook CMS/API production](../deploy/cms-production.md).
+[runbook CMS/API production](deployment/cms-production.md).
 List/detail artikel publik merespons 200 dengan metadata cover/banner pada
 prefix `articles/staging`. Refresh/logout dan penolakan akses masih perlu
 diverifikasi; detail ada di
@@ -157,7 +157,7 @@ DNS domain utama telah dialihkan ke tunnel tanpa mengubah router atau firewall.
 
 Rincian operasional ada di
 [panduan deployment](../deploy/README.md). File sumber konfigurasi repository dapat
-dilihat pada [Compose web](../deploy/web.compose.yaml),
-[Compose web staging](../deploy/web-staging.compose.yaml), dan
-[Compose Named Tunnel](../deploy/named-tunnel.compose.yaml). Root
+dilihat pada [Compose web](../deploy/compose/apps.compose.yaml),
+[Compose web staging](../deploy/compose/apps.compose.yaml), dan
+[Compose Named Tunnel](../deploy/compose/tunnel.compose.yaml). Root
 [Compose](../compose.yaml) tidak lagi mendefinisikan gateway atau Quick Tunnel.

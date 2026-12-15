@@ -96,5 +96,5 @@ web `/`, CMS `/login`, CRM `/`, dan Swagger API `/docs` merespons HTTP 200.
 Pengguna kemudian mengonfirmasi dev lokal berhasil berjalan kembali.
 
 CI/CD CRM, hostname, retensi storage, dan urutan aktivasi VM dibahas terpisah di
-[deployment CRM](../deploy/crm.md). Keberhasilan lokal ini belum membuktikan CRM
+[deployment CRM](deployment/crm.md). Keberhasilan lokal ini belum membuktikan CRM
 sudah aktif di VM atau domain publik.

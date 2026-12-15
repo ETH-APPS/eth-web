@@ -53,6 +53,10 @@ test('each page SSRs rate using one uncached read; shared cards show the source 
       assert.ok(card)
       assert.match(card, /Kurs Referensi/)
       assert.match(card, /Kurs acuan BCA per ¥ 1/)
+      if (path === '/calculator-transfer-rmb') {
+        assert.match(card, /aria-labelledby="rmb-rate-estimator-title"/)
+        assert.doesNotMatch(card, /<h[1-6]\b|Hitung Transfer/)
+      }
       assert.doesNotMatch(card, /Nominal RMB|Biaya Admin|Total Pembayaran|<output\b/)
       for (const [selector, currency] of [[idr, 'IDR'], [amount, 'RMB']]) {
         const input = html.match(new RegExp(`<input\\b[^>]*\\bid="${selector.slice(1)}"[^>]*>`))?.[0]

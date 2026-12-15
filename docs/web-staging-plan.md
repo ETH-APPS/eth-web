@@ -4,7 +4,7 @@
 langsung ke `http://web-staging:3000`. Caddy sudah dihentikan; halaman, artikel,
 API, aset, sitemap, canonical staging, dan noindex tetap lulus. Header noindex
 berasal dari build `NUXT_NOINDEX=true`. Lihat
-[catatan cutover](../deploy/direct-tunnel-cutover-plan.md).
+[catatan cutover](deployment/direct-tunnel-cutover-plan.md).
 
 **Diperbarui 1 Desember 2026.** Operator mengonfirmasi rilis terpadu
 `dev` → `staging` → `main` semalam berhasil tanpa masalah. Web staging berada di
@@ -12,7 +12,7 @@ berasal dari build `NUXT_NOINDEX=true`. Lihat
 snapshot runtime ada di
 [ringkasan deployment](../deploy/README.md).
 
-Alur rilis memakai [launcher dan workflow terpadu](../deploy/release-flow.md).
+Alur rilis memakai [launcher dan workflow terpadu](deployment/release-flow.md).
 Bootstrap launcher sudah selesai pada VM existing. Payload helper dan Compose
 otomatis mengikuti exact SHA rilis; pemasangan manual per PR tidak diperlukan.
 
@@ -61,7 +61,7 @@ staging dahulu. Workflow terpadu membangun kandidat CMS setiap push, termasuk
 perubahan yang hanya menyentuh web/dokumentasi.
 Sesudah bootstrap, launcher menyinkronkan payload helper dan Compose dari SHA
 pemicu secara otomatis. Pemasangan helper legacy dijelaskan sebagai riwayat di
-[runbook CMS](../deploy/cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
+[runbook CMS](deployment/cms-production.md#aktivasi-perbaikan-promosi-merge-pr).
 Deployment web membangun image dari source branch tujuan.
 
 ## Konfigurasi web staging
@@ -111,16 +111,16 @@ resource production tidak diubah dalam pemulihan ini.
 
 | File | Lokasi VM | Owner/mode |
 | --- | --- | --- |
-| `deploy/release-launcher.sh` | `/usr/local/sbin/deploy-eth-web-staging` | `root:root 0755` |
-| `deploy/deploy-web-staging.sh` | `/var/lib/eth-release/web-staging/<sha>/helper.sh` | `root:root 0755` |
-| `deploy/web-staging.compose.yaml` | `/etc/eth-web/staging/web.compose.yaml` | `root:root 0644` |
+| `deploy/release/launcher.sh` | `/usr/local/sbin/deploy-eth-staging` (stack) dan `/usr/local/sbin/deploy-eth-web-staging` (legacy) | `root:root 0755` |
+| `deploy/release/deploy-stack.sh` | `/var/lib/eth-release/stack-staging/v2-<sha>/helper.sh` | `root:root 0755` |
+| `deploy/compose/apps.compose.yaml` | `/etc/eth-web/staging/web.compose.yaml`, profil `web-staging` | `root:root 0644` |
 | Secret Ducking staging | `/etc/eth-web/staging/ducking.env` | `root:root 0600`; tidak masuk Git |
-| `deploy/github-runner-web-staging.sudoers` | `/etc/sudoers.d/github-runner-deploy-eth-web-staging` | `root:root 0440` |
+| `deploy/sudoers/github-runner-web-staging.sudoers` | `/etc/sudoers.d/github-runner-deploy-eth-web-staging` (legacy) | `root:root 0440` |
 
 Launcher menerima exact SHA melalui stdin, memeriksa head `staging`, mengambil
 payload dan Compose dari SHA itu, lalu memvalidasi/sinkronisasi sebelum eksekusi.
-Helper payload membuat worktree bersih dan membandingkan dirinya/Compose dengan
-source exact SHA. Sesudah bootstrap, perubahan rutin kedua file tersebut ikut
+Pada v2 launcher memverifikasi seluruh bundle; helper membuat worktree build bersih.
+Sesudah bootstrap v2, perubahan rutin payload ikut
 rilis tanpa pemasangan manual; launcher stabil tetap menjadi file infrastruktur.
 
 Deploy memakai service `staging-web` di seluruh jalur, termasuk rollback dan

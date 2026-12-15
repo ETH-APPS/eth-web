@@ -67,15 +67,12 @@ async function connect(target) {
 
 const q = selector => `document.querySelector(${JSON.stringify(selector)})`
 const bodyHas = text => `document.body.innerText.includes(${JSON.stringify(text)})`
-const rateShown = (page, rate) => bodyHas(`Rp ${page.idr ? rate.replace(/[.,]/g, separator => separator === '.' ? ',' : '.') : rate}`)
+const rateShown = rate => bodyHas(`Rp ${rate}`)
 const fill = (tab, selector, value, event = 'input') => tab.js(`(()=>{const el=${q(selector)};el.value=${JSON.stringify(value)};el.dispatchEvent(new Event(${JSON.stringify(event)},{bubbles:true}))})()`)
 const submit = (tab, page) => tab.js(`${q(`${page.form} button[type=submit]`)}.click()`)
 const reset = (tab, page) => tab.js(`${q(`${page.form} button[type=button]`)}.click()`)
-const output = page => q(`${page.form} output[data-snapshot-version]`)
 const preview = page => q(`${page.form} output`)
-const total = (tab, page, text, version) => page.idr
-  ? tab.wait(`${preview(page)}?.textContent.trim() === ${JSON.stringify(text.replaceAll('.', ','))}`)
-  : tab.wait(`${output(page)}?.textContent.trim() === ${JSON.stringify(text)} && ${output(page)}.dataset.snapshotVersion === ${JSON.stringify(version)}`)
+const total = (tab, page, text) => tab.wait(`${preview(page)}?.textContent.trim() === ${JSON.stringify(text.replaceAll('.', ','))}`)
 const assertNoProvider = tab => assert.ok(tab.requests.every(url => !/^https?:/.test(url) || !/(^|\.)api\.co\.id$/i.test(new URL(url).hostname)))
 
 async function navigate(tab, origin, path, expression) {
@@ -84,21 +81,18 @@ async function navigate(tab, origin, path, expression) {
   await delay(180)
 }
 
-async function calculate(tab, page, amount = '1000.00') {
-  await fill(tab, page.amount, amount)
-  if (!page.idr) await submit(tab, page)
-}
+const calculate = (tab, page, amount = '1000.00') => fill(tab, page.amount, amount)
 
 async function testFake(tab) {
   const { state } = fixture
   for (const page of pages) {
     const reads = state.reads.length
-    await navigate(tab, web.origin, page.path, rateShown(page, '2.931,15'))
+    await navigate(tab, web.origin, page.path, rateShown('2,931.15'))
     assert.equal(state.reads.length, reads + 1, `${page.path}: SSR only, no hydration refetch`)
     await calculate(tab, page)
-    await total(tab, page, 'Rp 3.077.708', 'fixture:1')
-    assert.equal(await tab.js(`!!document.querySelector('time[datetime=${JSON.stringify(state.sourceFetchedAt)}]')`), Boolean(page.idr))
-    assert.equal(state.reads.length, reads + (page.idr ? 1 : 2))
+    await total(tab, page, 'Rp 3.077.708')
+    assert.equal(await tab.js(`!!document.querySelector('time[datetime=${JSON.stringify(state.sourceFetchedAt)}]')`), true)
+    assert.equal(state.reads.length, reads + 1)
   }
   const page = pages[2]
   const breakdown = q('#rmb-calculation-breakdown [data-snapshot-version]')
@@ -106,58 +100,16 @@ async function testFake(tab) {
   const reads = state.reads.length
   await tab.js("window.dispatchEvent(new Event('focus'))")
   await delay(250)
-  await total(tab, page, 'Rp 3.077.708', 'fixture:1')
+  await total(tab, page, 'Rp 3.077.708')
   assert.equal(state.reads.length, reads)
-  await submit(tab, page)
-  await total(tab, page, 'Rp 3.088.208', 'fixture:2')
-  assert.equal(await tab.js(`${breakdown}.dataset.snapshotVersion`), 'fixture:2')
-
-  state.mode = 'disconnect'
-  await submit(tab, page)
-  await tab.wait(bodyHas('Kurs estimasi gagal dimuat'))
-  await total(tab, page, 'Rp 3.088.208', 'fixture:2')
-  assert.equal(await tab.js(bodyHas('Hasil sebelumnya')), true)
-  assert.equal(await tab.js(`!${breakdown}`), true)
-  await calculate(tab, page, '1100')
-  await tab.wait(`!${q(`${page.form} button[type=submit]`)}.disabled`)
-  assert.equal(await tab.js(`!${output(page)}`), true)
-  state.mode = 'ok'; state.wait = 450
-  const beforeDouble = state.reads.length
-  await tab.js(`${q(page.form)}.requestSubmit(); ${q(page.form)}.requestSubmit()`)
-  await tab.wait(bodyHas('Menghitung…'))
-  await delay(520)
-  assert.equal(state.reads.length, beforeDouble + 1)
-
-  for (const invalidate of [() => reset(tab, page), () => fill(tab, page.amount, '1200'), () => fill(tab, `${page.form} select`, 'Bank of China', 'change')]) {
-    await calculate(tab, page)
-    await tab.wait(bodyHas('Menghitung…'))
-    await invalidate()
-    await delay(520)
-    assert.equal(await tab.js(`!${output(page)}`), true)
-  }
-  await calculate(tab, page)
-  await tab.wait(bodyHas('Menghitung…'))
-  // Existing footer link uses client routing.
+  assert.equal(await tab.js(`${breakdown}.dataset.snapshotVersion`), 'fixture:1')
   await tab.js(`${q('footer a[href="/transfer-rmb"]')}.click()`)
-  await tab.wait("location.pathname === '/transfer-rmb'")
-  state.wait = 0
-  await tab.wait(bodyHas('Rp 2.941,15'))
-  await tab.js('history.back()')
-  await tab.wait(`location.pathname === '${page.path}' && ${bodyHas('Rp 2.941,15')}`)
-  assert.equal(await tab.js(`!${output(page)}`), true)
-
-  await tab.js(`window.__rmbNow = Date.now; Date.now = () => ${Date.parse(state.validUntil)}`)
+  await tab.wait(`location.pathname === '/transfer-rmb' && ${rateShown('2,941.15')}`)
+  await navigate(tab, web.origin, page.path, `${breakdown}?.dataset.snapshotVersion === 'fixture:2'`)
+  assert.equal(await tab.js(`!${preview(page)}`), true)
   await calculate(tab, page)
-  await tab.wait(bodyHas('Kurs estimasi belum diperbarui'))
-  assert.equal(await tab.js(`!${output(page)}`), true)
-  await tab.js('Date.now = window.__rmbNow')
-  for (const [mode, message] of [['unavailable', 'belum tersedia'], ['expired', 'belum diperbarui'], ['disconnect', 'gagal dimuat']]) {
-    state.mode = mode
-    await navigate(tab, web.origin, page.path, bodyHas(`Kurs estimasi ${message}`))
-    assert.equal(await tab.js(`${bodyHas('Hubungi CS untuk konfirmasi kurs')} && !${bodyHas('Rp 2.700')} && !${output(page)}`), true)
-  }
-  state.mode = 'ok'
-  await navigate(tab, web.origin, '/', rateShown(pages[0], '2.941,15'))
+  await total(tab, page, 'Rp 3.088.208')
+  await navigate(tab, web.origin, '/', rateShown('2,941.15'))
   const cargo = '#home-cargo-estimator'
   const cargoButton = q(`${cargo} button[type=submit]`)
   const cargoInput = name => `${cargo} [name=${name}]`
@@ -180,11 +132,10 @@ async function testFake(tab) {
   await fill(tab, '#home-cargo-estimator [name=weight]', '2')
   await fill(tab, '#home-cargo-estimator [name=box-count]', '3')
   await tab.wait(`!${cargoButton}.disabled`)
-  await tab.js(`${cargoButton}.click()`)
   await tab.wait(bodyHas('72.000'))
   assertNoProvider(tab)
   assert.deepEqual(tab.hydrationWarnings, [])
-  console.log('Fake API: all pages, hydration, no focus refresh, margin 90→100, double submit, reset/input/account/navigation races, exact expiry, stale-cache failures, cargo (Rp72.000), no browser provider')
+  console.log('Fake API: all pages use automatic estimates, hydrate without refetch, and pick up rate updates on navigation; cargo remains functional')
 }
 
 async function testTransferInputs(tab, page) {
@@ -194,8 +145,37 @@ async function testTransferInputs(tab, page) {
   const summaryLabels = `Array.from(${q(page.form)}.querySelectorAll('dl dt'), term => term.firstElementChild?.textContent ?? term.textContent)`
   const referenceOnly = `!${preview(page)} && JSON.stringify(${summaryLabels}) === '["Kurs Referensi"]'`
   const empty = `${q(idr)}.matches(':placeholder-shown') && ${q(page.amount)}.matches(':placeholder-shown') && ${button}.disabled && ${referenceOnly}`
-  await navigate(tab, web.origin, page.path, rateShown(page, '2.941,15'))
+  const setMotion = value => tab.c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] })
+  await setMotion('no-preference')
+  const checkHeight = async (direction, duration) => {
+    const active = `Array.from(${q(page.form)}.querySelectorAll('.height-reveal')).flatMap(panel => panel.getAnimations().filter(animation => animation.transitionProperty === 'grid-template-rows'))`
+    await tab.wait(`${active}.length === 3`)
+    const frames = await tab.js(`(() => {
+      const animations = ${active};
+      const panel = ${preview(page)}.closest('.height-reveal');
+      const read = fraction => {
+        animations.forEach(animation => { animation.currentTime = animation.effect.getTiming().duration * fraction; });
+        const bounds = panel.getBoundingClientRect();
+        const output = ${preview(page)};
+        return [bounds.height, output.getBoundingClientRect().top - bounds.top, ${q(idr)}.getBoundingClientRect().top];
+      };
+      animations.forEach(animation => animation.pause());
+      const frames = [read(0.25), read(0.75)];
+      const durations = animations.map(animation => animation.effect.getTiming().duration);
+      animations.forEach(animation => animation.finish());
+      return { frames, durations };
+    })()`)
+    assert.deepEqual(frames.durations, [duration, duration, duration])
+    const [[startHeight, startTop, startInput], [endHeight, endTop, endInput]] = frames.frames
+    assert.ok((endHeight - startHeight) * direction > 1)
+    assert.ok(Math.abs(endTop - startTop) < 1)
+    assert.ok(Math.abs(endInput - startInput) < 1)
+  }
+  await navigate(tab, web.origin, page.path, rateShown('2,941.15'))
   assert.equal(await tab.js(empty), true)
+  if (page.path === '/calculator-transfer-rmb') {
+    assert.equal(await tab.js(`!${q(`${page.form} h1, ${page.form} h2, ${page.form} h3`)} && ${q(page.form)}.getAttribute('aria-labelledby') === 'rmb-rate-estimator-title'`), true)
+  }
   assert.equal(await tab.js(`[${q(idr)}, ${q(page.amount)}].every(input => {
     const placeholder = getComputedStyle(input, '::placeholder');
     return input.parentElement.getAnimations({ subtree: true }).length === 0
@@ -213,6 +193,7 @@ async function testTransferInputs(tab, page) {
   })()`), true)
   const reads = fixture.state.reads.length
   await fill(tab, page.amount, '110')
+  await checkHeight(1, 500)
   await tab.wait(`${q(idr)}.value === '323,527'`)
   await fill(tab, idr, '1000000')
   await tab.wait(`${q(idr)}.value === '1,000,000' && ${q(page.amount)}.value === '340.00'`)
@@ -231,8 +212,11 @@ async function testTransferInputs(tab, page) {
   assert.equal(fixture.state.reads.length, reads, 'typing only uses the current rate snapshot')
   const opened = tab.openedWindows.length
   await fill(tab, select, 'Taobao', 'change')
+  await tab.wait(`!${q(`${page.form} .height-reveal-enter-active`)}`)
   await reset(tab, page)
+  await checkHeight(-1, 440)
   await tab.wait(empty)
+  await setMotion('reduce')
   assert.equal(await tab.js(`${q(select)}.value`), 'Alipay')
   for (const [selector, currency] of [[idr, 'IDR'], [page.amount, 'RMB']]) {
     assert.equal(await tab.js(`${q(selector)}.placeholder`), `Masukkan nominal ${currency}....`)
@@ -240,6 +224,7 @@ async function testTransferInputs(tab, page) {
     await tab.js(`${q(selector)}.focus()`)
     await tab.c('Input.insertText', { text: '110' })
     await tab.wait(`${q(selector)}.value === '110' && !${button}.disabled`)
+    assert.equal(await tab.js(`getComputedStyle(${preview(page)}.closest('.height-reveal')).transitionDuration`), '0s')
     await reset(tab, page)
     await tab.wait(`${q(idr)}.value === '' && ${q(page.amount)}.value === '' && ${button}.disabled`)
   }
@@ -278,7 +263,7 @@ async function testTransferInputs(tab, page) {
   assert.equal(await tab.js(`${q(idr)}.value`), '1,000,000')
   await total(tab, page, 'Rp 1.147.049')
   assert.equal(fixture.state.reads.length, reads, 'opening the draft must not request a new rate')
-  assert.equal(await tab.js(`!${output(page)} && !${bodyHas('Hasil estimasi;')} && !${bodyHas('Menghitung…')}`), true)
+  assert.equal(await tab.js(`!${bodyHas('Hasil estimasi;')} && !${bodyHas('Menghitung…')}`), true)
 
   try {
     for (const [mode, message] of [['unavailable', 'belum tersedia'], ['expired', 'belum diperbarui'], ['disconnect', 'gagal dimuat']]) {
@@ -294,11 +279,41 @@ async function testTransferInputs(tab, page) {
   console.log(`${page.path}: IDs, accounts, default/reset, two-way preview, validation, rate errors, and prefilled WhatsApp draft OK`)
 }
 
+async function testWorkflowScroll(tab) {
+  const hash = '#rmb-transfer-workflow'
+  const path = '/transfer-rmb'
+  const target = q(hash)
+  const atTarget = `Math.abs(${target}.getBoundingClientRect().top - ${q('header')}.getBoundingClientRect().bottom) <= 2`
+  for (const [width, motion] of [[390, 'no-preference'], [1440, 'no-preference'], [390, 'reduce']]) {
+    await tab.c('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false })
+    await tab.c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] })
+    await navigate(tab, web.origin, path, `!!${target}`)
+    await tab.js(`(() => {
+      const link = [...document.querySelectorAll('a[href="${hash}"]')].find(link => link.getClientRects().length);
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      window.__workflowScroll = { start: scrollY, samples: [] };
+      const sample = () => {
+        window.__workflowScroll.samples.push(scrollY);
+        if (window.__workflowScroll.samples.length < 60) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+      link.click();
+    })()`)
+    await tab.wait(`location.hash === '${hash}' && (${atTarget})`)
+    const intermediate = await tab.js(`window.__workflowScroll.samples.filter(y => y > window.__workflowScroll.start + 2 && y < scrollY - 2).length`)
+    assert.equal(intermediate > 1, motion === 'no-preference', `${width}px: ${motion} scroll behavior`)
+  }
+  await navigate(tab, web.origin, path + hash, `!!${target}`)
+  await tab.wait(atTarget)
+  await tab.c('Emulation.setEmulatedMedia', { features: [] })
+  console.log('Transfer RMB workflow: smooth scroll on mobile and desktop, sticky header offset, reduced motion and direct hash OK')
+}
+
 async function matrix(tab) {
   await mkdir(artifacts, { recursive: true })
   const { state } = fixture
   for (const [i, page] of pages.entries()) {
-    await navigate(tab, web.origin, page.path, rateShown(page, '2.941,15'))
+    await navigate(tab, web.origin, page.path, rateShown('2,941.15'))
     for (const [width, height] of [[320, 800], [390, 844], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 540]]) {
       await tab.c('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
       const normal = 'Rp 3.088.208'
@@ -310,6 +325,7 @@ async function matrix(tab) {
         await total(tab, page, 'Rp 1.147.049')
         await reset(tab, page)
         await tab.wait(`${q(select)}.value === 'Alipay' && ${q(page.idr)}.value === '' && ${q(page.amount)}.value === '' && ${q(`${page.form} button[type=submit]`)}.disabled`)
+        await tab.wait(`!${preview(page)}`)
         await tab.c('Runtime.evaluate', { expression: 'document.fonts.ready', awaitPromise: true })
         const headingStyle = await tab.js(`(() => {
           const heading = card => document.getElementById(card.getAttribute('aria-labelledby'));
@@ -326,7 +342,7 @@ async function matrix(tab) {
           assert.deepEqual(headingStyle.transfer, headingStyle.cargo, `${width}: Home card headers match`)
           assert.deepEqual(await tab.js(`[${q(page.form)}, ${q('#home-cargo-estimator')}, ${q('#home-cargo-estimator form')}].map(element => getComputedStyle(element).backgroundColor)`),
             Array(3).fill('rgb(255, 255, 255)'), `${width}: Home cards have white backgrounds`)
-        } else {
+        } else if (page.path === '/transfer-rmb') {
           const horizontalPadding = width >= 640 ? '24px' : '16px'
           assert.equal(headingStyle.transfer[0], width >= 1024 ? '20px' : '17px')
           assert.deepEqual(headingStyle.transfer.slice(4, 8), ['16px', horizontalPadding, '16px', horizontalPadding])
@@ -428,21 +444,16 @@ async function matrix(tab) {
         await writeFile(join(artifacts, `${['home', 'transfer', 'calculator'][i]}-${width}.png`), Buffer.from(shot.data, 'base64'))
       }
       await calculate(tab, page, '999999999999999999999.99')
-      await total(tab, page, 'Rp 2.941.150.000.000.000.000.147.028', 'fixture:2')
+      await total(tab, page, 'Rp 2.941.150.000.000.000.000.147.028')
       assert.deepEqual((await metrics()).overflow, [], `${page.path} ${width} long number overflow`)
       state.mode = 'disconnect'
       const error = bodyHas('Kurs estimasi gagal dimuat')
-      if (page.idr) {
-        await navigate(tab, web.origin, page.path, error)
-      } else {
-        await submit(tab, page)
-        await tab.wait(error)
-      }
+      await navigate(tab, web.origin, page.path, error)
       const errorMetrics = await metrics()
       assert.equal(errorMetrics.doc, false)
       assert.deepEqual(errorMetrics.overflow, [], `${page.path} ${width} error overflow`)
       state.mode = 'ok'
-      if (page.idr) await navigate(tab, web.origin, page.path, rateShown(page, '2.941,15'))
+      await navigate(tab, web.origin, page.path, rateShown('2,941.15'))
       console.log(`${page.path} ${width}×${height}: overflow=0, wrapping/focus/touch/nav OK`)
     }
   }
@@ -455,9 +466,9 @@ async function testIntegration(tab, cmsTab) {
   const read = async () => (await (await fetch(`${integration}/rmb-rate`)).json()).data
   const before = await read()
   assert.equal(before.estimatedRate, '2931.15')
-  await navigate(tab, web.origin, page.path, bodyHas('Rp 2.931,15'))
+  await navigate(tab, web.origin, page.path, rateShown('2,931.15'))
   await calculate(tab, page)
-  await total(tab, page, 'Rp 3.077.708', before.snapshotVersion)
+  await total(tab, page, 'Rp 3.077.708')
   await navigate(cmsTab, cms, '/login', `!!${q('#email')}`)
   await fill(cmsTab, '#email', process.env.RMB_SMOKE_CMS_EMAIL)
   await fill(cmsTab, '#password', process.env.RMB_SMOKE_CMS_PASSWORD)
@@ -475,13 +486,11 @@ async function testIntegration(tab, cmsTab) {
   assert.equal(after.sourceFetchedAt, before.sourceFetchedAt)
   assert.equal(after.validUntil, before.validUntil)
   assert.notEqual(after.snapshotVersion, before.snapshotVersion)
-  await total(tab, page, 'Rp 3.077.708', before.snapshotVersion)
-  await submit(tab, page)
-  await total(tab, page, 'Rp 3.088.208', after.snapshotVersion)
-  for (const other of pages.slice(0, 2)) {
-    await navigate(tab, web.origin, other.path, rateShown(other, '2.941,15'))
+  await total(tab, page, 'Rp 3.077.708')
+  for (const other of pages) {
+    await navigate(tab, web.origin, other.path, rateShown('2,941.15'))
     await calculate(tab, other)
-    await total(tab, other, 'Rp 3.088.208', after.snapshotVersion)
+    await total(tab, other, 'Rp 3.088.208')
   }
   assertNoProvider(tab); assertNoProvider(cmsTab)
   console.log('NestJS/PostgreSQL: CMS login/save/reload 90→100; public rate 2931.15→2941.15, new version, source/validity/admin unchanged; old total stable then new total on all pages')
@@ -508,7 +517,8 @@ try {
     await testIntegration(tab, await connect(other))
   } else {
     await testFake(tab)
-    for (const page of pages.filter(page => page.idr)) await testTransferInputs(tab, page)
+    for (const page of pages) await testTransferInputs(tab, page)
+    await testWorkflowScroll(tab)
     await matrix(tab)
     console.log(`Screenshots: ${artifacts}`)
   }

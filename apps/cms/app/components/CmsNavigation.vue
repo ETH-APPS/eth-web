@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { ArrowLeftRight, BookOpen, Folder, Image, Images, LayoutDashboard, LogOut, Newspaper, Settings } from 'lucide-vue-next'
+import { ArrowLeftRight, BookOpen, Cuboid, Folder, Image, Images, LayoutDashboard, LogOut, Newspaper, Settings } from 'lucide-vue-next'
 import type { CmsNavigationItem } from '~/constants/navigation'
 import { cmsNavigation } from '~/constants/navigation'
 
@@ -17,6 +17,7 @@ const navigationIcons: Record<CmsNavigationItem['icon'], Component> = {
   glossary: BookOpen,
   media: Images,
   exchange: ArrowLeftRight,
+  cuboid: Cuboid,
   settings: Settings,
 }
 

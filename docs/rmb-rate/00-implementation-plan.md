@@ -5,7 +5,7 @@ tersedia dan scheduler production sudah diaktifkan operator**.
 Smoke browser CMS → NestJS/PostgreSQL → web dengan scheduler disabled tercatat
 di [handoff web](03-web-plan.md#10-hasil-verifikasi-lokal). Aktivasi runtime
 7 Desember 10.08 WIB, budget operasional Desember dan batas verifikasinya berada
-di [runbook production](../../deploy/cms-production.md#aktivasi-kurs-estimasi-rmb).
+di [runbook production](../deployment/cms-production.md#aktivasi-kurs-estimasi-rmb).
 Pengambilan otomatis pertama masih menunggu bukti pada slot 11.00 WIB;
 staging tetap fixture tanpa provider. Diperbarui 7 Desember 2026.
 Keputusan bisnis mengikuti [rencana yang disepakati](../rmb-exchange-rate-plan.md).
@@ -92,9 +92,9 @@ Gunakan provider fake dan waktu terkontrol untuk verifikasi otomatis:
 ## 6. Rilis dan operasional
 
 Baca [status deployment](../../deploy/README.md),
-[release flow](../../deploy/release-flow.md),
+[release flow](../deployment/release-flow.md),
 [web staging](../web-staging-plan.md), serta
-[runbook CMS production](../../deploy/cms-production.md).
+[runbook CMS production](../deployment/cms-production.md).
 
 - API dan CMS dirilis lebih dahulu; web lama masih memakai constant sampai
   rilis web baru. Jangan membuat perubahan breaking pada endpoint existing.

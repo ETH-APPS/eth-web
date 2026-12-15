@@ -84,7 +84,7 @@ const { pageRate } = useRmbRatePage()
           </ul>
 
           <UiAnimatedArrowButton
-            to="#rmb-transfer-workflow"
+            href="#rmb-transfer-workflow"
             variant="plain"
             class="mx-auto mt-12 hidden w-fit items-center gap-2 text-[16px] font-medium text-text-disable transition-colors hover:text-primary-500 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:flex"
           >
@@ -98,7 +98,7 @@ const { pageRate } = useRmbRatePage()
         <MarketingRmbTransferCalculatorCard form-id="rmb-calculator" id-prefix="rmb" heading-tag="h2" />
 
         <UiAnimatedArrowButton
-          to="#rmb-transfer-workflow"
+          href="#rmb-transfer-workflow"
           variant="plain"
           class="mx-auto flex w-fit items-center gap-2 text-center text-[16px] font-medium italic text-text-disable transition-colors hover:text-primary-500 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:hidden"
         >

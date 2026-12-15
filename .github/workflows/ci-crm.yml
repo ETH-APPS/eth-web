@@ -9,7 +9,10 @@ on:
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.dockerignore'
-      - 'deploy/*crm*'
+      - 'deploy/install/crm.sh'
+      - 'deploy/release/**'
+      - 'deploy/compose/apps.compose.yaml'
+      - 'deploy/sudoers/github-runner-crm.sudoers'
       - '.github/workflows/ci-crm.yml'
   workflow_dispatch:
 permissions:

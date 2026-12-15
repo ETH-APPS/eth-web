@@ -1,0 +1,193 @@
+# Select one fixed profile and its existing Compose project.
+services:
+  postgres:
+    profiles: [cms]
+    image: postgres:17-bookworm
+    env_file:
+      - ${POSTGRES_ENV_FILE:-/dev/null}
+    restart: unless-stopped
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  migrate:
+    profiles: [cms]
+    image: eth-cms-api-migrate:${IMAGE_TAG:?IMAGE_TAG must be set}
+    env_file:
+      - ${API_ENV_FILE:-/dev/null}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    profiles: [cms]
+    image: eth-cms-api:${IMAGE_TAG:?IMAGE_TAG must be set}
+    env_file:
+      - ${API_ENV_FILE:-/dev/null}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - internal
+      - egress
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  cms:
+    profiles: [cms]
+    image: eth-cms-web:${IMAGE_TAG:?IMAGE_TAG must be set}
+    env_file:
+      - ${CMS_ENV_FILE:-/dev/null}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      internal: {}
+      gateway:
+        aliases:
+          - ${CMS_NETWORK_ALIAS:-unused}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  staging-web:
+    profiles: [web-staging]
+    image: eth-web-staging:${IMAGE_TAG:?IMAGE_TAG must be set}
+    env_file:
+      - ${WEB_STAGING_ENV_FILE:-/dev/null}
+    environment:
+      NUXT_API_BASE_URL: http://api:3001
+      NUXT_PUBLIC_SITE_URL: https://staging.ethcargoindo.com
+      NUXT_PUBLIC_GLOSSARY_ENABLED: "true"
+    restart: unless-stopped
+    networks:
+      article-api: {}
+      gateway:
+        aliases:
+          - web-staging
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  web:
+    profiles: [web-production]
+    image: eth-web-web:${IMAGE_TAG:?IMAGE_TAG must be set}
+    environment:
+      NUXT_API_BASE_URL: http://api:3001
+      NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:-unused}
+      NUXT_PUBLIC_GLOSSARY_ENABLED: "true"
+      NUXT_DUCKING_SIGNING_SECRET: ${NUXT_DUCKING_SIGNING_SECRET:-unused}
+    networks:
+      - default
+      - article-api
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  crm-staging:
+    profiles: [crm-staging]
+    image: eth-crm:${IMAGE_TAG:?IMAGE_TAG must be set}
+    restart: unless-stopped
+    networks:
+      gateway:
+        aliases: [crm-staging]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  crm-production:
+    profiles: [crm-production]
+    image: eth-crm:${IMAGE_TAG:?IMAGE_TAG must be set}
+    restart: unless-stopped
+    networks:
+      gateway:
+        aliases: [crm-production]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  postgres_data:
+
+networks:
+  internal:
+    internal: true
+  egress:
+    driver: bridge
+  gateway:
+    external: true
+    name: eth-web_default
+  article-api:
+    external: true
+    name: ${ARTICLE_NETWORK:-eth-cms-staging_egress}
+  default:
+    external: true
+    name: eth-web_default
