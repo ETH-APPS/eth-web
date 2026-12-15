@@ -1,14 +1,14 @@
 [Unit]
-Description=Back up ETH production PostgreSQL to private local storage
+Description=Back up ETH production PostgreSQL to encrypted storage
 After=docker.service
 Requires=docker.service
 
 [Service]
 Type=oneshot
 User=root
-ExecStart=/usr/bin/python3 -I /usr/local/lib/eth-release/database-backup.py
-# Allow two 5-minute lock delays plus the existing backup budget.
-TimeoutStartSec=19min
+ExecStart=/usr/bin/python3 -I /usr/local/lib/eth-release/backup-v2/offsite.py
+# Two 5-minute lock delays, local work, and up to 15 minutes of remote work.
+TimeoutStartSec=35min
 TimeoutStopSec=30s
 UMask=0077
 Nice=10
@@ -23,4 +23,4 @@ StandardOutput=journal
 StandardError=journal
 
 # Resource scheduling above covers the host client, not PostgreSQL in Docker.
-# No upload, restart, migration, restore or Docker lifecycle operation is run.
+# Remote IO requires an independently approved dummy probe and operator switch.

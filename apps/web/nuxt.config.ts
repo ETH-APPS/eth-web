@@ -43,6 +43,7 @@ export default defineNuxtConfig({
     apiBaseUrl: 'http://localhost:3001',
     duckingSigningSecret: '',
     public: {
+      duckingRecaptchaSiteKey: '',
       siteUrl: '',
       glossaryEnabled: false,
     },

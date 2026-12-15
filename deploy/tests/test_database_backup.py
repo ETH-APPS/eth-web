@@ -420,23 +420,39 @@ cat > /usr/local/bin/systemctl <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >> /tmp/unit-calls
 case "$1" in
-  is-active|is-enabled) test -e /tmp/simulate-active ;;
+  is-active) if test -e /tmp/simulate-active; then exit 0; else exit 3; fi ;;
+  is-enabled) test -e /tmp/simulate-enabled ;;
   daemon-reload) exit 0 ;;
   *) exit 88 ;;
 esac
 SH
 cat > /usr/local/bin/systemd-analyze <<'SH'
 #!/bin/sh
+set -eu
 test "$1" = verify
-grep -Fq 'ExecStart=/usr/bin/python3 -I /usr/local/lib/eth-release/database-backup.py' "$2"
-grep -Fq 'OnCalendar=*-*-* *:00:00 Asia/Jakarta' "$3"
+test ! -e /tmp/fail-verify
+grep -Fq 'ExecStart=/usr/bin/python3 -I /usr/local/lib/eth-release/backup-v2/offsite.py' "$2"
+grep -Fq 'OnCalendar=*-*-* 00,06,12,18:00:00 Asia/Jakarta' "$3"
 SH
 cat > /usr/local/bin/runuser <<'SH'
 #!/bin/sh
-for argument do requested="$argument"; done
-name="${requested#*:deploy/}"
+last= prev= command= sha=
+for argument do
+  case "$argument" in show|ls-tree) command="$argument" ;; esac
+  prev="$last"; last="$argument"
+done
+if [ "$command" = ls-tree ]; then
+  name="${last#deploy/}"
+  case " $* " in *' ls-tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -- deploy/'*) ;; *) exit 95 ;; esac
+  if [ -e /tmp/simulate-symlink ] && [ "$name" = ops/backup/offsite.py ]; then mode=120000; else mode=100644; fi
+  printf '%s blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t%s\n' "$mode" "$last"
+  exit 0
+fi
+test "$command" = show
+test "${last%%:*}" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+name="${last#*:deploy/}"
 case "$name" in
-  ops/backup/backup.py|ops/backup/policy.json|systemd/eth-postgres-backup.service|systemd/eth-postgres-backup.timer) cat "/source/$name" ;;
+  ops/backup/backup.py|ops/backup/offsite.py|ops/backup/policy.json|systemd/eth-postgres-backup.service|systemd/eth-postgres-backup.timer) cat "/source/$name" ;;
   *) exit 89 ;;
 esac
 SH
@@ -444,7 +460,9 @@ printf '#!/bin/sh\nexit 90\n' > /usr/local/bin/git
 chmod 755 /usr/local/bin/systemctl /usr/local/bin/systemd-analyze /usr/local/bin/runuser /usr/local/bin/git
 revision=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 bash /source/install/backup.sh "$revision"
-test -f /usr/local/lib/eth-release/database-backup.py
+test -f /usr/local/lib/eth-release/backup-v2/backup.py
+test -f /usr/local/lib/eth-release/backup-v2/offsite.py
+cmp /source/ops/backup/offsite.py /usr/local/lib/eth-release/backup-v2/offsite.py
 test -f /etc/systemd/system/eth-postgres-backup.timer
 test -z "$(find /var/backups/eth-cms/production/scheduled -mindepth 1 -print -quit)"
 test "$(stat -c '%a' /var/backups/eth-cms/production/scheduled)" = 700
@@ -457,11 +475,34 @@ data = json.loads(p.read_text())
 data['keep_last'] = 3
 p.write_text(json.dumps(data))
 PY
-bash /source/install/backup.sh "$revision"
+printf 'recipient sentinel' >/etc/eth-release/backup-recipient.txt
+printf 'credential sentinel' >/etc/eth-release/backup-spaces.json
+printf 'legacy unit sentinel\n' >/etc/systemd/system/eth-postgres-backup.timer
+touch /tmp/fail-verify
+if bash /source/install/backup.sh "$revision" >/tmp/failure 2>&1; then exit 94; fi
+test "$(cat /etc/systemd/system/eth-postgres-backup.timer)" = 'legacy unit sentinel'
+rm /tmp/fail-verify
+update="$(bash /source/install/backup.sh "$revision")"
+snapshot="$(printf '%s\n' "$update" | sed -n 's/^Pre-update backup snapshot: //p')"
+printf 'corruption' >>"/var/lib/eth-backup-install/$snapshot/eth-postgres-backup.timer"
+if bash /source/install/backup.sh --restore "$snapshot"; then exit 96; fi
+cmp /source/systemd/eth-postgres-backup.timer /etc/systemd/system/eth-postgres-backup.timer
+printf 'legacy unit sentinel\n' >"/var/lib/eth-backup-install/$snapshot/eth-postgres-backup.timer"
+bash /source/install/backup.sh --restore "$snapshot"
+test "$(cat /etc/systemd/system/eth-postgres-backup.timer)" = 'legacy unit sentinel'
+test "$(cat /etc/eth-release/backup-recipient.txt)" = 'recipient sentinel'
+test "$(cat /etc/eth-release/backup-spaces.json)" = 'credential sentinel'
+test ! -e /etc/eth-release/backup-remote-enabled
+touch /tmp/simulate-symlink
+if bash /source/install/backup.sh "$revision"; then exit 97; fi
+rm /tmp/simulate-symlink
 python3 -c "import json; assert json.load(open('/etc/eth-release/database-backup-policy.json'))['keep_last'] == 3"
 ! grep -Eq '^(start|enable|restart|stop|disable) ' /tmp/unit-calls
 
 # Refuse an active timer/service before altering the installed package.
+touch /tmp/simulate-enabled
+if bash /source/install/backup.sh "$revision" >/dev/null 2>&1; then exit 98; fi
+rm /tmp/simulate-enabled
 touch /tmp/simulate-active
 if bash /source/install/backup.sh "$revision" >/dev/null 2>&1; then exit 91; fi
 rm /tmp/simulate-active

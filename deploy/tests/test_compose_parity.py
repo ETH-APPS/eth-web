@@ -65,11 +65,19 @@ class ComposeParity(unittest.TestCase):
                             env['ARTICLE_NETWORK'] = f'eth-cms-{scope}_egress'
                             if scope == 'staging':
                                 env['WEB_STAGING_ENV_FILE'] = str(folder / 'ducking.env')
+                                env['WEB_STAGING_CAPTCHA_ENV_FILE'] = str(folder / 'recaptcha.env')
                             else:
                                 env.update(NUXT_PUBLIC_SITE_URL='https://fixture.example', NUXT_DUCKING_SIGNING_SECRET='dummy')
                         expected = resolved(project, env, [legacy])
                         actual = resolved(project, env, [config], profile)
                         self.assertEqual(effective(actual), effective(expected))
+                        if app == 'web' and scope == 'staging':
+                            captcha_file = folder / 'recaptcha.env'
+                            captcha_file.write_text('NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=fixture-site-key\n')
+                            staging = resolved(project, env, [config], profile)['services']['staging-web']
+                            self.assertEqual(staging['environment']['NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY'], 'fixture-site-key')
+                            self.assertEqual(staging['environment']['NUXT_DUCKING_SIGNING_SECRET'], 'fixture-web')
+                            captcha_file.unlink()
                         if app == 'cms':
                             self.assertEqual(actual['volumes']['postgres_data']['name'], f'{project}_postgres_data')
 
