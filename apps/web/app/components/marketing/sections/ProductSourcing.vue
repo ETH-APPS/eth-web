@@ -11,6 +11,7 @@ import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
 import { productCategories } from '~/constants/productCategories'
 import { productMarketplaceSources, type ProductMarketplace } from '~/constants/productMarketplaces'
 import { whatsappConsultationUrl } from '~/constants/whatsapp'
+import { getProductSearchToken } from '~/utils/productSearchCaptcha'
 import type { Product, ProductSearchResult, ProductSource } from '../../../../shared/types/products'
 
 const marketplaces = [
@@ -24,6 +25,8 @@ const marketplaces = [
 const productSourcingBanner = illustratedCtaBanners.productSourcing
 const MAX_PRODUCTS = 6
 const marketplaceOptions = Object.keys(productMarketplaceSources) as ProductMarketplace[]
+const { duckingRecaptchaSiteKey } = useRuntimeConfig().public
+const captchaUnavailableMessage = 'Verifikasi keamanan sedang tidak tersedia. Coba lagi nanti.'
 
 const searchQuery = ref('')
 const selectedMarketplace = ref<ProductMarketplace>('1688')
@@ -177,14 +180,30 @@ async function runSearch(keyword = searchQuery.value) {
   loading.value = true
 
   try {
+    let captchaHeaders: Record<string, string> | undefined
+    if (term) {
+      try {
+        const token = await getProductSearchToken(duckingRecaptchaSiteKey, controller.signal)
+        if (controller.signal.aborted) return
+        captchaHeaders = { 'X-Recaptcha-Token': token }
+      }
+      catch {
+        if (!controller.signal.aborted)
+          errorMessage.value = captchaUnavailableMessage
+        return
+      }
+    }
+
     const result = term
       ? await $fetch<ProductSearchResult>('/api/products/search', {
           query: {
-            source: selectedSource.value,
+            source: displayedSource.value,
             keyword: term,
             page_no: 1,
             page_size: MAX_PRODUCTS,
           },
+          headers: captchaHeaders,
+          cache: 'no-store',
           signal: controller.signal,
           retry: 0,
         })
@@ -197,8 +216,14 @@ async function runSearch(keyword = searchQuery.value) {
 
     products.value = result.products.slice(0, MAX_PRODUCTS)
   }
-  catch {
-    if (controller === activeController)
+  catch (error) {
+    if (controller !== activeController) return
+    const code = (error as { data?: { data?: { code?: string } } } | null)?.data?.data?.code
+    if (code === 'CAPTCHA_REQUIRED' || code === 'CAPTCHA_REJECTED')
+      errorMessage.value = 'Verifikasi keamanan tidak berhasil. Coba lagi.'
+    else if (code === 'CAPTCHA_UNAVAILABLE')
+      errorMessage.value = captchaUnavailableMessage
+    else
       errorMessage.value = 'Produk belum dapat dimuat. Coba lagi.'
   }
   finally {
@@ -425,7 +450,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="mt-3 min-h-11 rounded-xl px-4 font-medium text-primary-500 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-primary-500"
-                @click="runSearch()"
+                @click="runSearch(displayedKeyword)"
               >
                 Coba lagi
               </button>

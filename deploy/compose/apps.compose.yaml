@@ -92,6 +92,8 @@ services:
     profiles: [web-staging]
     image: eth-web-staging:${IMAGE_TAG:?IMAGE_TAG must be set}
     env_file:
+      - path: ${WEB_STAGING_CAPTCHA_ENV_FILE:-/etc/eth-web/staging/recaptcha.env}
+        required: false
       - ${WEB_STAGING_ENV_FILE:-/dev/null}
     environment:
       NUXT_API_BASE_URL: http://api:3001
