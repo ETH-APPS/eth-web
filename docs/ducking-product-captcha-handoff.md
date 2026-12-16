@@ -1,9 +1,10 @@
 # Handoff implementasi CAPTCHA pencarian produk Ducking
 
-Status: **rencana untuk agent pelaksana berikutnya**. Belum ada perubahan kode
-CAPTCHA yang dipertahankan, belum ada commit, push, PR, atau deploy dari handoff
-ini. Target rilis pertama adalah **staging**; production menunggu hasil uji dan
-keputusan pengguna.
+Status: **arsip rencana implementasi awal**, bukan instruksi rilis. Untuk
+perilaku frontend `0354cb7` yang telah diuji di staging, lihat
+[alur produk Ducking](ducking-product-flow.md). Host upstream yang dipakai kode
+adalah `gateway.ducking.id`; nama public site key production tetap
+`NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY`.
 
 ## Bukti dan kontrak
 

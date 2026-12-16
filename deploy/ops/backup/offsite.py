@@ -25,6 +25,10 @@ sys.dont_write_bytecode = True
 spec.loader.exec_module(core)
 from eth_backup_core import Stop, checked, digest, read_json, sync_directory, write_json
 
+spec = importlib.util.spec_from_file_location('eth_backup_healthchecks', Path(__file__).with_name('healthchecks.py'))
+healthchecks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(healthchecks)
+
 CONFIG = Path('/etc/eth-release')
 AGE = Path('/usr/local/bin/age')
 CURL = Path('/usr/bin/curl')
@@ -294,7 +298,10 @@ class EncryptedBackup(core.Backup):
                 try:
                     if private_file(enable, self.uid, 16) != b'enabled\n':
                         raise Stop('INVALID_REMOTE_ENABLE')
-                    self.remote(self, age).run(current, points, clock)
+                    completed_id = self.remote(self, age).run(current, points, clock)
+                    if completed_id != current['backup_id']:
+                        raise Stop('REMOTE_RUN_ID_MISMATCH')
+                    return completed_id
                 except ERRORS as error:
                     reason = safe_reason(error, 'REMOTE_BACKUP_FAILED')
                     self.write_status('remote', 'failed', self.remote_success, reason, self.retry)
@@ -588,6 +595,7 @@ class RemoteBackup:
         storage.rotate(current['backup_id'], now())
         job.write_status('remote', 'success', current)
         print(f"[eth-backup] remote success backup={current['backup_id']} bytes={current['size_bytes']}", flush=True)
+        return current['backup_id']
 
 
 def invalidate_gate(config, uid):
@@ -649,6 +657,22 @@ def delete_probe(config, probe_id, storage, uid):
     print(f'[eth-backup] probe deleted id={probe_id}', flush=True)
 
 
+def scheduled_backup(paths, config=CONFIG, uid=0, build_job=None):
+    if build_job is None:
+        def build_job():
+            return EncryptedBackup(paths, core.policy_at(paths.policy, uid), core.Commands(),
+                                   config, uid, remote=RemoteBackup)
+    # run() returns the current verified remote ID only after both phases and
+    # their retention finish. It holds the backup mutex for all status writes;
+    # this hook uses only its return value, never historical on-disk status.
+    try:
+        completed_id = build_job().run()
+    except Exception:
+        healthchecks.notify(config, uid, 'failure')
+        raise
+    healthchecks.notify(config, uid, 'success' if completed_id is not None else 'local-only')
+
+
 def main():
     args = sys.argv[1:]
     if os.geteuid() != 0 or not (args in ([], ['--probe']) or
@@ -657,7 +681,7 @@ def main():
     os.umask(0o077)
     paths = core.Paths()
     if len(sys.argv) == 1:
-        EncryptedBackup(paths, core.policy_at(paths.policy), core.Commands(), remote=RemoteBackup).run()
+        scheduled_backup(paths)
         return
     with core.lock(paths.locks / 'eth-postgres-backup.lock', 0):
         if optional(CONFIG / 'backup-remote-enabled'):

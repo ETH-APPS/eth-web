@@ -1,7 +1,8 @@
 # Alur produk Ducking di Home
 
-Dokumen ini menjelaskan perilaku kode repository saat ini. Keberhasilan GitHub
-Action dan respons API di VM tetap perlu diperiksa setelah push.
+Alur ini mengikuti baseline frontend `0354cb7` yang telah diuji di staging.
+Kedua route Nitro memakai `https://gateway.ducking.id` di staging dan production.
+Site key tetap dibaca dari `NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY`.
 
 ## Alur request
 
@@ -80,7 +81,9 @@ request yang sedang berjalan, tanpa meminta atau mengirim token.
 Kedua route mempertahankan timeout 12 detik, batas 10 panggilan upstream per
 60 detik, serta cooldown 60 detik setelah `429` upstream. Batas terpisah per
 route dan proses; beberapa replika memerlukan pembatas bersama jika kuota global.
-Cache Top List tetap dilayani saat pembatasan aktif. Home tidak retry otomatis.
+Cache Top List tetap dilayani saat pembatasan aktif. Retry HTTP bawaan dimatikan;
+Home hanya mengulang pencarian otomatis satu kali untuk `CAPTCHA_REJECTED`,
+dengan token baru.
 
 ### Signature
 

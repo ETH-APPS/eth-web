@@ -9,6 +9,7 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
+    "test:logic": "node --test tests/articles.test.ts tests/calculator.test.ts tests/rmbTransfer.test.ts tests/duckingProducts.test.ts",
     "test:articles": "node --experimental-strip-types --test tests/articles.test.ts",
     "test:articles:ssr": "node --test tests/article-faq-ssr.test.mjs",
     "test:articles:browser": "node --test tests/article-navigation-browser.test.mjs",

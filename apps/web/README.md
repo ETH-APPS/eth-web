@@ -1,5 +1,36 @@
 # Nuxt Minimal Starter
 
+## CI web — tahap pertama
+
+Workflow [Check Web](../../.github/workflows/ci-web.yml) tersedia di source.
+Targetnya PR ke `dev`, `staging`, atau `main` yang mengubah web, layer `@eth/ui`,
+konfigurasi pnpm/manifest/lockfile root, atau workflow itu sendiri. Workflow juga
+bisa dipicu manual setelah tersedia di default branch.
+
+Jalankan dari root dengan Node.js 24 dan versi pnpm pada `packageManager` root,
+tanpa `.env` aplikasi atau layanan tambahan:
+
+```sh
+pnpm --filter 'web...' install --frozen-lockfile &&
+  pnpm --filter web typecheck &&
+  pnpm --filter web test:logic &&
+  pnpm --filter web build
+```
+
+Instalasi mencakup web dan `@eth/ui`; `postinstall` web menjalankan `nuxt prepare`
+untuk membuat tipe sebelum typecheck. `test:logic` menjalankan
+`articles.test.ts`, `calculator.test.ts`, `rmbTransfer.test.ts`, dan
+`duckingProducts.test.ts`. Tes artikel memakai fixture HTTP di `127.0.0.1`,
+jadi bukan unit test murni. Tahap ini tidak menguji SSR hasil build, browser,
+screenshot, database, atau provider nyata. Build tidak memerlukan secret aplikasi.
+
+**Verifikasi lokal, 16 Desember 2026:** frozen install, typecheck, 26 tes logika,
+dan build lulus pada macOS dengan Node 24.18.1 dan pnpm 12.14.0, tanpa `.env`
+aplikasi. Keberhasilan workflow di GitHub belum terbukti sampai ada run.
+Required status checks dan aturan branch tidak diubah; pengaturan dan
+verifikasinya memerlukan akses admin terpisah. Keberadaan workflow saja tidak
+berarti check yang gagal memblokir merge.
+
 ## Tarif pengiriman kargo
 
 Form estimasi kargo di `/` dan `/calculator` membaca `GET /cargo-rates` melalui
