@@ -3,6 +3,47 @@
 Cara menjalankan FE/BE, konfigurasi Pino, contoh request, dan panduan menambahkan
 log ada di [docs/logging.md](../../docs/logging.md).
 
+## CI API dengan PostgreSQL disposable
+
+[Check API](../../.github/workflows/ci-api.yml) tersedia di source untuk PR
+ke `dev`, `staging`, dan `main` yang mengubah API, konfigurasi dependency
+root, atau workflow ini; ada juga trigger manual. Job GitHub-hosted memakai
+Node 24, pnpm dari `packageManager` root, dan service `postgres:17-bookworm`
+baru per job. Datanya di tmpfs, tanpa volume host atau data operasional.
+
+Untuk mengulang dari root salinan source tanpa `.env` atau `.env.test`, gunakan
+container baru dengan label `io.ethcargo.api-ci=true`, tmpfs
+`/var/lib/postgresql/data:rw,size=256m`, dan healthcheck seperti di workflow.
+Publikasikan port `5432/tcp` ke port acak di `127.0.0.1`; isi
+`API_CI_DB_CONTAINER` dengan ID penuh container baru dan `API_CI_DB_PORT`
+dengan port hasil mapping tersebut. Jangan arahkan ke PostgreSQL pengguna.
+Setelah container sehat, jalankan dengan Node 24 dan pnpm versi repository:
+
+```sh
+pnpm --filter api install --frozen-lockfile &&
+  bash apps/api/ci/run.sh db:validate &&
+  bash apps/api/ci/run.sh db:generate &&
+  bash apps/api/ci/run.sh lint &&
+  bash apps/api/ci/run.sh exec tsc --noEmit -p tsconfig.json &&
+  bash apps/api/ci/run.sh db:migrate:deploy &&
+  bash apps/api/ci/run.sh test &&
+  bash apps/api/ci/run.sh test:e2e &&
+  bash apps/api/ci/run.sh build
+```
+
+Helper memeriksa identitas, health, dan port container lalu menyusun URL
+`127.0.0.1:<port-fixture>/eth_api_ci_test` dengan kredensial sintetis sesuai
+workflow. Prisma dan Vitest diarahkan ke `/dev/null` untuk dotenv; credential
+provider tidak diwariskan. Scheduler RMB live nonaktif; suite existing memakai
+fake Google, storage, dan RMB pada boundary yang diuji. Suite e2e tetap serial
+antarfile. `migrate deploy` menyediakan data awal import-guide, RMB, dan tarif
+kargo; fixture upgrade glossary lama tidak dijalankan. Hapus hanya container
+fixture setelah selesai. Tidak ada tes browser atau akses layanan runtime.
+
+**Verifikasi lokal, 16 Desember 2026:** rangkaian di atas lulus pada macOS dengan
+Node 24.18.1, pnpm 12.14.0, dan PostgreSQL 17 sintetis. Run GitHub belum terbukti.
+Required status checks dan aturan merge tidak diubah atau diverifikasi.
+
 ## Database lokal
 
 Backend menggunakan PostgreSQL dan Prisma. Siapkan database lokal, lalu salin
