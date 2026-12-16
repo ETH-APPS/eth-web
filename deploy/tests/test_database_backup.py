@@ -432,6 +432,9 @@ set -eu
 test "$1" = verify
 test ! -e /tmp/fail-verify
 grep -Fq 'ExecStart=/usr/bin/python3 -I /usr/local/lib/eth-release/backup-v2/offsite.py' "$2"
+grep -Fxq 'TimeoutStartSec=35min 20s' "$2"
+grep -Fxq 'ProtectSystem=strict' "$2"
+grep -Fxq 'ReadWritePaths=/var/backups/eth-cms/production/scheduled /run/lock' "$2"
 grep -Fq 'OnCalendar=*-*-* 00,06,12,18:00:00 Asia/Jakarta' "$3"
 SH
 cat > /usr/local/bin/runuser <<'SH'
@@ -444,7 +447,7 @@ done
 if [ "$command" = ls-tree ]; then
   name="${last#deploy/}"
   case " $* " in *' ls-tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -- deploy/'*) ;; *) exit 95 ;; esac
-  if [ -e /tmp/simulate-symlink ] && [ "$name" = ops/backup/offsite.py ]; then mode=120000; else mode=100644; fi
+  if [ -e /tmp/simulate-symlink ] && [ "$name" = ops/backup/healthchecks.py ]; then mode=120000; else mode=100644; fi
   printf '%s blob aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\t%s\n' "$mode" "$last"
   exit 0
 fi
@@ -452,6 +455,8 @@ test "$command" = show
 test "${last%%:*}" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 name="${last#*:deploy/}"
 case "$name" in
+  ops/backup/healthchecks.py)
+    if [ -e /tmp/fail-syntax ]; then echo 'def invalid('; else cat "/source/$name"; fi ;;
   ops/backup/backup.py|ops/backup/offsite.py|ops/backup/policy.json|systemd/eth-postgres-backup.service|systemd/eth-postgres-backup.timer) cat "/source/$name" ;;
   *) exit 89 ;;
 esac
@@ -463,6 +468,9 @@ bash /source/install/backup.sh "$revision"
 test -f /usr/local/lib/eth-release/backup-v2/backup.py
 test -f /usr/local/lib/eth-release/backup-v2/offsite.py
 cmp /source/ops/backup/offsite.py /usr/local/lib/eth-release/backup-v2/offsite.py
+cmp /source/ops/backup/healthchecks.py /usr/local/lib/eth-release/backup-v2/healthchecks.py
+test ! -e /etc/eth-release/backup-healthchecks-enabled
+test ! -e /etc/eth-release/backup-healthchecks.json
 test -f /etc/systemd/system/eth-postgres-backup.timer
 test -z "$(find /var/backups/eth-cms/production/scheduled -mindepth 1 -print -quit)"
 test "$(stat -c '%a' /var/backups/eth-cms/production/scheduled)" = 700
@@ -477,19 +485,60 @@ p.write_text(json.dumps(data))
 PY
 printf 'recipient sentinel' >/etc/eth-release/backup-recipient.txt
 printf 'credential sentinel' >/etc/eth-release/backup-spaces.json
+program=/usr/local/lib/eth-release/backup-v2
+umask 077
+printf 'unreadable as JSON on purpose' >/etc/eth-release/backup-healthchecks.json
+printf 'enabled\n' >/etc/eth-release/backup-healthchecks-enabled
+cp /etc/eth-release/backup-healthchecks.json /tmp/config-original
+cp /etc/eth-release/backup-healthchecks-enabled /tmp/flag-original
+printf 'data sentinel' >/var/backups/eth-cms/production/scheduled/fixture-data
+touch /etc/eth-release/backup-remote-enabled
+if bash /source/install/backup.sh "$revision" >/dev/null 2>&1; then exit 99; fi
+test -f /etc/eth-release/backup-remote-enabled
+rm /etc/eth-release/backup-remote-enabled
+printf '# legacy offsite sentinel\n' >"$program/offsite.py"
+rm "$program/healthchecks.py"
 printf 'legacy unit sentinel\n' >/etc/systemd/system/eth-postgres-backup.timer
+touch /tmp/fail-syntax
+if bash /source/install/backup.sh "$revision" >/tmp/failure 2>&1; then exit 86; fi
+test ! -e "$program/healthchecks.py"
+rm /tmp/fail-syntax
 touch /tmp/fail-verify
 if bash /source/install/backup.sh "$revision" >/tmp/failure 2>&1; then exit 94; fi
 test "$(cat /etc/systemd/system/eth-postgres-backup.timer)" = 'legacy unit sentinel'
+test "$(cat "$program/offsite.py")" = '# legacy offsite sentinel'
+test ! -e "$program/healthchecks.py"
 rm /tmp/fail-verify
 update="$(bash /source/install/backup.sh "$revision")"
 snapshot="$(printf '%s\n' "$update" | sed -n 's/^Pre-update backup snapshot: //p')"
+cmp /source/ops/backup/healthchecks.py "$program/healthchecks.py"
+printf '\n# second module version\n' >>"$program/healthchecks.py"
+update="$(bash /source/install/backup.sh "$revision")"
+snapshot_new="$(printf '%s\n' "$update" | sed -n 's/^Pre-update backup snapshot: //p')"
+cmp /source/ops/backup/healthchecks.py "$program/healthchecks.py"
+bash /source/install/backup.sh --restore "$snapshot_new"
+grep -Fxq '# second module version' "$program/healthchecks.py"
+cmp "$program/healthchecks.py" "/var/lib/eth-backup-install/$snapshot_new/healthchecks.py"
 printf 'corruption' >>"/var/lib/eth-backup-install/$snapshot/eth-postgres-backup.timer"
 if bash /source/install/backup.sh --restore "$snapshot"; then exit 96; fi
 cmp /source/systemd/eth-postgres-backup.timer /etc/systemd/system/eth-postgres-backup.timer
 printf 'legacy unit sentinel\n' >"/var/lib/eth-backup-install/$snapshot/eth-postgres-backup.timer"
+# Reproduce the exact legacy manifest format, with no monitoring entry.
+python3 - "$snapshot" <<'PY'
+import json
+from pathlib import Path
+import sys
+p = Path('/var/lib/eth-backup-install') / sys.argv[1] / 'manifest.json'
+data = json.loads(p.read_text())
+assert data['files'].pop('healthchecks.py') is None
+p.write_text(json.dumps(data))
+PY
+touch "/var/lib/eth-backup-install/$snapshot/extra-file"
+if bash /source/install/backup.sh --restore "$snapshot"; then exit 85; fi
+rm "/var/lib/eth-backup-install/$snapshot/extra-file"
 bash /source/install/backup.sh --restore "$snapshot"
 test "$(cat /etc/systemd/system/eth-postgres-backup.timer)" = 'legacy unit sentinel'
+test ! -e "$program/healthchecks.py"
 test "$(cat /etc/eth-release/backup-recipient.txt)" = 'recipient sentinel'
 test "$(cat /etc/eth-release/backup-spaces.json)" = 'credential sentinel'
 test ! -e /etc/eth-release/backup-remote-enabled
@@ -520,7 +569,10 @@ mv /etc/eth-release/database-backup-policy.json /tmp/preserved-policy
 ln -s /tmp/preserved-policy /etc/eth-release/database-backup-policy.json
 if bash /source/install/backup.sh "$revision" >/dev/null 2>&1; then exit 93; fi
 python3 -c "import json; assert json.load(open('/tmp/preserved-policy'))['keep_last'] == 3"
-test -z "$(find /var/backups/eth-cms/production/scheduled -mindepth 1 -print -quit)"
+cmp /tmp/config-original /etc/eth-release/backup-healthchecks.json
+cmp /tmp/flag-original /etc/eth-release/backup-healthchecks-enabled
+test "$(find /var/backups/eth-cms/production/scheduled -mindepth 1 -print)" = /var/backups/eth-cms/production/scheduled/fixture-data
+test "$(cat /var/backups/eth-cms/production/scheduled/fixture-data)" = 'data sentinel'
 printf 'PASS isolated installer; timer never activated, no database accessed\n'
 '''
         result = subprocess.run(

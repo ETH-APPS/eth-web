@@ -8,7 +8,8 @@ Type=oneshot
 User=root
 ExecStart=/usr/bin/python3 -I /usr/local/lib/eth-release/backup-v2/offsite.py
 # Two 5-minute lock delays, local work, and up to 15 minutes of remote work.
-TimeoutStartSec=35min
+# Up to 20 additional seconds for the optional monitoring notification.
+TimeoutStartSec=35min 20s
 TimeoutStopSec=30s
 UMask=0077
 Nice=10

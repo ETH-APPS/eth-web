@@ -145,6 +145,114 @@ class Fixture(unittest.TestCase):
                                           'x-amz-meta-kind': kind})
         return key
 
+    def test_monitor_success_requires_full_current_run_and_remote_off_does_not_ping(self):
+        monitor = offsite.healthchecks
+        self.gate()
+        self.enable()
+        self.private(self.config / monitor.FLAG, b'enabled\n')
+        url = 'https://hc-ping.com/12345678-1234-4123-8123-123456789abc'
+        self.private(self.config / monitor.CONFIG_FILE, json.dumps({'ping_url': url}).encode())
+        self.job().run()
+        old = self.status('remote')['last_success']
+
+        def deliver(endpoint):
+            self.assertEqual(endpoint, url)
+            local, remote = self.status('local'), self.status('remote')
+            self.assertEqual((local['outcome'], remote['outcome']), ('success', 'success'))
+            self.assertEqual(local['last_success'], remote['last_success'])
+            self.assertNotEqual(remote['last_success'], old)
+            for name in ('eth-release-deploy.lock', 'eth-cms-production-deploy.lock'):
+                with core.lock(self.paths.locks / name, self.uid):
+                    pass
+            return 'TIMEOUT'  # Backup results do not become failures.
+
+        curl = self.root / 'curl-fixture'
+        curl.touch(mode=0o700)
+        with patch.object(monitor, 'CURL', curl), \
+                patch.object(monitor, 'deliver', side_effect=deliver) as send, \
+                contextlib.redirect_stderr(io.StringIO()) as journal:
+            offsite.scheduled_backup(self.paths, self.config, self.uid, self.job)
+            send.assert_called_once_with(url)
+            self.assertIn('event=success outcome=failed reason=TIMEOUT', journal.getvalue())
+            (self.config / 'backup-remote-enabled').unlink()
+            offsite.scheduled_backup(self.paths, self.config, self.uid, self.job)
+            send.assert_called_once()
+            self.assertIn('event=local-only outcome=skipped reason=REMOTE_DISABLED', journal.getvalue())
+            self.assertEqual(self.status('remote')['outcome'], 'disabled')
+
+    def test_monitor_transport_error_does_not_replace_backup_error(self):
+        monitor = offsite.healthchecks
+        url = 'https://hc-ping.com/12345678-1234-4123-8123-123456789abc'
+        self.private(self.config / monitor.FLAG, b'enabled\n')
+        self.private(self.config / monitor.CONFIG_FILE, json.dumps({'ping_url': url}).encode())
+        curl = self.root / 'curl-fixture'
+        curl.touch(mode=0o700)
+        commands = FakeCommands()
+        commands.dump = Mock(side_effect=Stop('DUMP_FAILED'))
+        with patch.object(monitor, 'CURL', curl), \
+                patch.object(monitor, 'deliver', side_effect=RuntimeError(url)) as send, \
+                contextlib.redirect_stderr(io.StringIO()) as journal:
+            with self.assertRaisesRegex(Stop, '^DUMP_FAILED$'):
+                offsite.scheduled_backup(self.paths, self.config, self.uid, lambda: self.job(commands))
+        send.assert_called_once_with(url + '/fail')
+        self.assertIn('event=failure outcome=failed reason=MONITOR_ERROR', journal.getvalue())
+        self.assertNotIn(url.rsplit('/', 1)[1], journal.getvalue())
+        self.assertEqual(self.status('local')['outcome'], 'failed')
+
+    def test_monitor_reports_failure_including_policy_dump_lock_retry_and_remote_failures(self):
+        self.gate()
+        self.enable()
+        self.job().run()  # Seed successful historical status before any failure.
+        scheduled = self.paths, self.config, self.uid
+        with patch.object(offsite.healthchecks, 'notify') as notify:
+            with self.assertRaises(FileNotFoundError):
+                offsite.scheduled_backup(*scheduled)
+            commands = FakeCommands()
+            commands.dump = Mock(side_effect=Stop('DUMP_FAILED'))
+            with self.assertRaisesRegex(Stop, 'DUMP_FAILED'):
+                offsite.scheduled_backup(*scheduled, lambda: self.job(commands))
+            with core.lock(self.paths.locks / 'eth-release-deploy.lock', self.uid), \
+                    patch.object(core.time, 'sleep') as sleep:
+                with self.assertRaisesRegex(Stop, 'DEPLOY_LOCK_RETRIES_EXHAUSTED'):
+                    offsite.scheduled_backup(*scheduled, self.job)
+                self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(self.status('local')['outcome'], 'failed')
+            self.assertIsNotNone(self.status('local')['last_success'])
+            job = self.job()
+            with patch.object(job, 'rotate_local', side_effect=Stop('RETENTION_FAILED')):
+                with self.assertRaisesRegex(Stop, 'RETENTION_FAILED'):
+                    offsite.scheduled_backup(*scheduled, lambda: job)
+            for failure in ('put', 'hash'):
+                self.spaces.failure = failure
+                with self.assertRaises(Stop):
+                    offsite.scheduled_backup(*scheduled, self.job)
+                self.assertEqual(self.status('remote')['outcome'], 'failed')
+            self.spaces.failure = None
+            with patch.object(self.spaces, 'rotate', side_effect=Stop('REMOTE_RETENTION_FAILED')):
+                with self.assertRaisesRegex(Stop, 'REMOTE_RETENTION_FAILED'):
+                    offsite.scheduled_backup(*scheduled, self.job)
+            self.assertEqual(self.status('local')['outcome'], 'success')
+            self.assertEqual(self.status('remote')['outcome'], 'failed')
+            self.assertEqual(notify.call_count, 7)
+            for call in notify.call_args_list:
+                self.assertEqual(call.args, (self.config, self.uid, 'failure'))
+
+    def test_monitor_not_called_by_probe_cli(self):
+        with patch.object(offsite.healthchecks, 'notify') as notify, \
+                patch.object(offsite, 'CONFIG', self.config), patch.object(core, 'Paths', return_value=self.paths), \
+                patch.object(core.os, 'geteuid', return_value=0), patch.object(core.os, 'umask'), \
+                patch.object(core, 'lock', return_value=contextlib.nullcontext()), \
+                patch.object(offsite, 'Encryption', return_value=self.age), \
+                patch.object(offsite, 'Spaces', return_value=self.spaces), \
+                patch.object(offsite, 'probe') as probe, patch.object(offsite, 'delete_probe') as cleanup:
+            with patch.object(offsite.sys, 'argv', ['offsite.py', '--probe']):
+                offsite.main()
+            with patch.object(offsite.sys, 'argv', ['offsite.py', '--delete-probe', identifier(offsite.now())]):
+                offsite.main()
+        probe.assert_called_once()
+        cleanup.assert_called_once()
+        notify.assert_not_called()
+
     def test_default_disabled_and_old_plaintext_untouched(self):
         self.private(self.paths.output / 'status.json', b'legacy sentinel')
         self.job().run()
