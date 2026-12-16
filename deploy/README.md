@@ -1,11 +1,40 @@
 # Deployment ETH Cargo
 
+**Staging v2, 14 Desember sekitar 14:24 WIB:** API GitHub mengonfirmasi
+[PR #86](https://github.com/ETH-APPS/eth-web/pull/86) merged menjadi `c78baaea…`,
+tree identik dengan kandidat reviewed `4ededa34…`.
+[Workflow](https://github.com/ETH-APPS/eth-web/actions/runs/49233629280) rilis
+stack dan maintenance sukses. Pengguna melaporkan staging dapat diakses;
+output inspect berikutnya menunjukkan keempat image staging berlabel SHA merge
+yang sama. Snapshot operator 14:27 WIB: aplikasi/database healthy, tag production
+tetap, kedua mount PostgreSQL sesuai baseline. Snapshot 14:28 WIB menunjukkan
+network/alias sesuai target dan seluruh container tanpa binding port host.
+Metadata migration staging 14:30 WIB: 16 nama cocok dengan source, semuanya
+selesai dan tidak di-rollback. Pada 14:31:50 WIB, tujuh checksum bundle cocok
+dengan source reviewed, empat marker sukses menunjuk SHA rilis dan Compose
+CMS v1 tetap sesuai baseline untuk transisi. **Pemeriksaan dasar mekanisme
+staging selesai.** Uji seluruh fitur, promosi main dan backup bucket terpisah.
+
+**Keputusan setelah pemeriksaan diff 14:38 WIB:** pengguna menahan promosi
+main karena fitur tarif kargo/kalkulator/UI yang ikut berada di staging belum
+disetujui production. Penyiapan backup terenkripsi 6 jam/7 hari dapat menjadi
+paket operasional terpisah; belum ada perubahan jadwal/upload dari keputusan ini.
+
+**Bootstrap launcher, 14 Desember 13:52:20 WIB:** operator memasang delapan
+launcher dan sudoers stack dari `4ededa34…`. Checksum/owner/mode sesuai source;
+installer menyimpan snapshot dan selesai tanpa deployment aplikasi. Seluruh
+sudoers dan izin efektif lolos pada 14:02:45 WIB; service runner active/running,
+enabled kembali pada 14:05:43 WIB. Koneksi GitHub belum diperiksa langsung.
+[Bukti dan lokasi snapshot](../docs/audit/README.md#bootstrap-launcher-v2-oleh-operator--14-desember-135220-wib).
+Penerimaan dasar helper/Compose/artifact staging selanjutnya dicatat di atas;
+runtime production v2 belum diterima.
+
 **Review ulang v2, 14 Desember 11:46 WIB:** dua temuan marker protocol dan tes
 stack staging ditutup dalam lingkup kode/fixture lokal. Pendamping mengulang
 40 skenario launcher dan 66 pemeriksaan helper/stack, seluruhnya lulus.
 [Hasil review ulang](../docs/audit/deployment-v2-rereview-2026-12-14.md).
-Paket ini disiapkan sebagai commit kandidat; pemasangan dan penerimaan runtime
-VM belum dilakukan. Bukti [review pertama](../docs/audit/deployment-v2-review-2026-12-14.md)
+Paket kemudian menjadi commit `4ededa34…`; bootstrap launcher dicatat di atas,
+penerimaan dasar staging selanjutnya dicatat di atas. Bukti [review pertama](../docs/audit/deployment-v2-review-2026-12-14.md)
 tetap dipertahankan.
 
 ## Fokus berikutnya: struktur deployment
@@ -13,7 +42,7 @@ tetap dipertahankan.
 Pengguna memilih menyederhanakan struktur dahulu, lalu belajar dari hasil yang
 diterima. [Rencana dan kontrak implementasi](../docs/deployment-restructure-plan.md)
 memetakan file lama→target, helper stack, Compose, transisi launcher dan bukti
-tes. **Source v2 direview lokal, menunggu commit kandidat dan bootstrap terpisah.**
+tes. **Bootstrap dan pemeriksaan dasar staging diterima; promosi main terpisah.**
 Bukti VM di bawah tetap baseline; jangan membaca tree target sebagai file yang
 sudah terpasang. Mulai dari [indeks teknis](../docs/deployment/README.md).
 Pendamping mengerjakan Markdown/strategi/review; agent lain menangani kode.
@@ -29,9 +58,11 @@ pengulangan sambil mempertahankan kontraknya, bukan sekadar menghapus file.
 Source reviewed `ca986495…`: enam launcher dan dua file maintenance diperbarui
 operator. Paket backup lokal dipasang, backup manual pertama diverifikasi
 checksum/izin, timer enabled dan active/waiting sejak 10:19:30 WIB. Jadwal
-pertama 11:00 WIB belum dibuktikan dari journal pada checkpoint ini. Dump
-lokal belum dienkripsi; bucket menunggu pengelola dan restore production belum
-diuji. Bukti rinci ada di [catatan audit](../docs/audit/README.md), bukan hanya
+pertama 11:00 WIB kemudian dikonfirmasi: journal yang diperlihatkan 14:36:31 WIB
+menunjukkan job otomatis sukses pukul 11/12/13/14 WIB, timer menunggu 15 WIB.
+Dump lokal belum dienkripsi. Pengguna melaporkan pengelola mengizinkan bucket
+yang sama; target 6 jam/7 hari/enkripsi/upload dan bukti privasi/restore masih
+terpisah. Bukti rinci ada di [catatan audit](../docs/audit/README.md), bukan hanya
 checklist rancangan. Peta pemeriksaan aplikasi ada di
 [inventaris CI](../docs/audit/ci-checks-2026-12-14.md).
 
@@ -111,8 +142,9 @@ Baru belajar CI/CD? Mulai dari [peta deployment dari PR ke container](../docs/de
 
 Paket perbaikan pertama setelah inventaris: [backup lokal per jam](../docs/deployment/database-backup.md)
 dipasang operator pada 14 Desember; timer aktif, backup manual lolos verifikasi.
-Keberhasilan pemicu otomatis pertama masih menunggu bukti.
-Bucket menunggu konfirmasi pengelola; upload tidak termasuk paket ini.
+Journal 14:36:31 WIB membuktikan empat job otomatis sukses sejak pukul 11 WIB.
+Penggunaan bucket yang sama dilaporkan disetujui pengelola; enkripsi, akses
+privat efektif dan upload tidak termasuk implementasi lokal ini.
 [Rancangan enkripsi/off-VM](../docs/deployment/database-backup-plan.md) tetap tahap berikutnya.
 
 1. Pekerjaan rutin masuk ke `dev`. Push ke `dev` tidak merilis VM.

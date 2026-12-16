@@ -41,6 +41,10 @@ web_environment() {
     [[ ${#lines[@]} == 1 && ${lines[0]} =~ ^NUXT_DUCKING_SIGNING_SECRET=[^[:space:]]+$ ]] || fail 'invalid staging Ducking env'
   else
     local site=/etc/eth-web/site-url secret=/etc/eth-web/ducking-signing-secret-gateway
+    local captcha=/etc/eth-web/recaptcha.env
+    root_file "$captcha" 600
+    mapfile -t lines < "$captcha"
+    [[ ${#lines[@]} == 1 && ${lines[0]} =~ ^NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=[A-Za-z0-9_-]{20,200}$ ]] || fail 'invalid production reCAPTCHA site key file'
     [[ -f "$site" && ! -L "$site" && "$(stat -c '%U:%G %a %h' "$site")" =~ ^root:root\ (600|644)\ 1$ ]] || fail 'unsafe production site URL file'
     mapfile -t lines < "$site"
     [[ ${#lines[@]} == 1 && ${lines[0]} =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || fail 'invalid production site URL'

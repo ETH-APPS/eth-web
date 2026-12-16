@@ -17,6 +17,8 @@
     "test:glossary": "node --test tests/glossary.test.mjs",
     "test:glossary:browser": "node --test tests/glossary-browser.test.mjs",
     "test:products": "node --experimental-strip-types --test tests/duckingProducts.test.ts",
+    "test:products:http": "node --test tests/ducking-captcha-http.test.mjs",
+    "test:products:browser": "node --test tests/ducking-captcha-browser.test.mjs",
     "test:calculator": "node --experimental-strip-types --test tests/calculator.test.ts",
     "test:cargo-rates": "node --test tests/cargo-rates-ssr.test.mjs",
     "test:cargo-rates:browser": "node --test tests/cargo-rates-browser.test.mjs",

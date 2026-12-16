@@ -10,10 +10,12 @@ Pengembangan rutin dilakukan langsung di `dev`. Promosi ke `staging` dan `main`
 melalui PR `dev` → `staging` → `main`, dengan review, approval, dan merge oleh
 pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
-**Prioritas kerja terbaru, 14 Desember:** rapikan paket struktur deployment
-dahulu, kemudian belajar dari hasil yang diterima. Pendamping hanya mengubah
-Markdown dan melakukan strategi/review; kode dikerjakan agent pelaksana melalui
-handoff. Target, batas dan status tiap tahap ada di
+**Status terbaru, 14 Desember 14:31:50 WIB:** refactor deployment v2 sudah
+direview, launcher/sudoers dipasang dan pemeriksaan dasar mekanisme staging
+selesai. Promosi main dibahas sesudah meninjau cakupan diff; uji seluruh fitur,
+audit keamanan dan backup off-VM masih terpisah. Kode dikerjakan agent pelaksana;
+pendamping menangani Markdown/review dan, atas permintaan pengguna setelah
+agent terkena limit, menyelesaikan commit paket. Target dan batas tiap tahap ada di
 [rencana penyederhanaan deployment](deployment-restructure-plan.md).
 
 ## Mulai dari mana?
@@ -102,7 +104,7 @@ Review FE, integrasi provider nyata, dan rilis masih terpisah.
 ## Deployment dan operasional
 
 Lihat [indeks teknis deployment](deployment/README.md) untuk entry stack v2,
-kompatibilitas v1, dan prosedur bootstrap yang belum dijalankan.
+kompatibilitas v1, prosedur bootstrap dan bukti penerimaan dasar staging.
 
 | File | Fungsi |
 | --- | --- |
@@ -111,7 +113,7 @@ kompatibilitas v1, dan prosedur bootstrap yang belum dijalankan.
 | [deploy/direct-tunnel-cutover-plan.md](deployment/direct-tunnel-cutover-plan.md) | Hasil cutover tanpa Caddy, tujuh route aktif, SHA rilis, noindex aplikasi, verifikasi, dan cleanup VM. |
 | [Alur rilis dan bootstrap](deployment/release-flow.md) | Launcher exact SHA, transisi v1/v2, workflow CMS/API → web → CRM, dan pemulihan instalasi. |
 | [deploy/storage-lifecycle.md](deployment/storage-lifecycle.md) | Retensi image/source, proteksi promosi dan rollback, dry-run, serta pemeriksaan kapasitas VM. |
-| [deploy/database-backup.md](deployment/database-backup.md) | Source/runbook paket backup lokal. Bukti 14 Desember di catatan audit: paket sudah dipasang dan timer enabled; backup manual lolos checksum, pemicu otomatis pertama belum dibuktikan. |
+| [deploy/database-backup.md](deployment/database-backup.md) | Source/runbook paket backup lokal. Manual lolos checksum; journal yang diperlihatkan 14:36:31 WIB menunjukkan empat job otomatis sukses pukul 11/12/13/14 WIB. Backup off-VM/restore belum diterima. |
 | [deploy/crm.md](deployment/crm.md) | CI, deploy/promosi CRM, serta routing Named Tunnel langsung ke CRM staging/production. |
 | [deploy/cms-production.md](deployment/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
 | [web-staging-plan.md](web-staging-plan.md) | Konfigurasi web staging aktif, aturan branch/PR, helper deployment, dan hasil verifikasi alias serta canonical. |

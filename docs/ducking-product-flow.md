@@ -8,7 +8,7 @@ Action dan respons API di VM tetap perlu diperiksa setelah push.
 ```mermaid
 flowchart LR
     A[Home ETH Cargo] -->|Tanpa keyword: GET /api/products/toplist| B[Server Nuxt / Nitro]
-    A -->|Dengan keyword: GET /api/products/search| B
+    A -->|Dengan keyword: GET /api/products/search + X-Recaptcha-Token| B
     B -->|Client app, timestamp, nonce, HMAC sesuai path| C[gateway.ducking.id]
     C -->|Top List hot atau hasil pencarian| B
     B -->|Data kartu tanpa secret| A
@@ -25,9 +25,16 @@ dikosongkan, Home menggunakan Top List. Jika pilihan marketplace masih Taobao,
 daftar idle tetap diberi label produk populer **1688** dan link kartu memakai
 sumber 1688, bukan berpura-pura sebagai hasil Taobao.
 
-Pilihan kategori membuka daftar subkategori. Klik subkategori mengirim teks
-subkategori sebagai `keyword`. Pencarian manual dengan keyword dan pergantian
-sumber saat keyword ada tetap memakai endpoint pencarian lama.
+Pilihan kategori membuka daftar subkategori; teks subkategori dipakai sebagai keyword.
+Pencarian manual, subkategori, pergantian sumber efektif, dan “Coba lagi”
+menjalankan reCAPTCHA v3 dengan action `product_search` saat pencarian dikirim.
+Skrip Google mulai dimuat ketika section Product Sourcing aktif; token baru
+dibuat hanya saat pencarian, lalu langsung dikirim pada `X-Recaptcha-Token`.
+Jika Ducking mengembalikan `CAPTCHA_REJECTED`, Home mengambil token baru dan
+mengulang pencarian satu kali tanpa memuat ulang halaman. Jika masih ditolak,
+Home menampilkan pesan gagal dan tombol “Coba lagi”. Percobaan otomatis ini
+menambah satu panggilan upstream dan tetap tunduk pada batas request. Pencarian
+yang dibatalkan saat menunggu token tidak dikirim. Top List tetap tanpa CAPTCHA.
 Dropdown Home menampilkan 1688, Taobao, Alibaba, dan AliExpress. Alibaba serta
 AliExpress adalah pilihan tampilan yang memakai hasil 1688; hanya Taobao yang
 memakai `source=taobao`. Saat keyword kosong, mengganti pilihan tidak meminta
@@ -51,7 +58,7 @@ server. Implementasi berada di
 `GET /api/products/toplist` tidak menerima parameter dari Home. Server selalu
 meminta `https://gateway.ducking.id/api/v2/products/toplist/all?limit=6&language=en`,
 kemudian hanya membaca `data.hot.products`; daftar `complex` dan `good_price`
-tidak ditampilkan. Endpoint pencarian lama **tidak berubah** dan tetap menerima:
+tidak ditampilkan. Endpoint pencarian mempertahankan parameter berikut:
 
 | Parameter | Perilaku saat ini |
 | --- | --- |
@@ -62,14 +69,18 @@ tidak ditampilkan. Endpoint pencarian lama **tidak berubah** dan tetap menerima:
 
 Server meneruskan parameter pencarian yang sudah divalidasi ke
 `https://gateway.ducking.id/api/v2/products/search`. Host kedua tujuan tetap di
-kode; caller tidak dapat menentukan URL gateway. Kedua route memakai timeout
-12 detik, cache hasil sukses 60 detik, penggabungan request bersamaan, batas
-10 panggilan baru per 60 detik, dan cooldown 60 detik setelah respons `429`.
-Cache Top List mempunyai satu entri karena parameternya tetap; cache pencarian
-dibatasi 100 entri. Batas kedua route saat ini **terpisah per proses**, bukan
-kuota gabungan. Cache tetap dilayani saat pembatasan aktif, kegagalan tidak
-di-cache, dan Home tidak melakukan retry otomatis. Beberapa replika memerlukan
-pembatas bersama bila batas upstream berlaku secara global.
+kode; caller tidak dapat menentukan URL gateway. Server mewajibkan satu token
+nonkosong (maksimal 4096 byte ASCII tanpa spasi atau koma) untuk pencarian dan
+meneruskannya tanpa mencatatnya. Token diverifikasi sekali oleh Ducking.
+Pencarian tidak di-cache (`Cache-Control: no-store`) dan tidak menggabungkan
+request: keyword yang sama, termasuk request bersamaan, dapat menambah jumlah
+panggilan upstream. Top List tetap memakai cache sukses 60 detik dan berbagi
+request yang sedang berjalan, tanpa meminta atau mengirim token.
+
+Kedua route mempertahankan timeout 12 detik, batas 10 panggilan upstream per
+60 detik, serta cooldown 60 detik setelah `429` upstream. Batas terpisah per
+route dan proses; beberapa replika memerlukan pembatas bersama jika kuota global.
+Cache Top List tetap dilayani saat pembatasan aktif. Home tidak retry otomatis.
 
 ### Signature
 
@@ -113,8 +124,13 @@ Harga referensi bukan biaya impor final.
 
 Parameter pencarian salah menghasilkan HTTP `400`. Secret server yang belum
 dikonfigurasi menghasilkan `503`. Batas lokal atau cooldown menghasilkan `429`. Kegagalan
-koneksi, status upstream, atau format respons menghasilkan `502` dengan pesan
-aman. Home menampilkan pesan gagal dan tombol “Coba lagi”.
+koneksi, status upstream yang tidak dikenali, atau format respons yang salah
+menghasilkan `502` dengan pesan aman. Untuk CAPTCHA, respons pencarian memakai
+`data.code`: `403 CAPTCHA_REQUIRED` untuk token yang tidak ada,
+`403 CAPTCHA_REJECTED` untuk token tidak valid atau ditolak, dan
+`503 CAPTCHA_UNAVAILABLE` jika verifier Ducking tidak tersedia. Detail upstream
+tidak diteruskan. Jika skrip gagal atau tidak menghasilkan token, Home tidak
+mengirim pencarian dan menyediakan “Coba lagi”.
 
 ## Batas UI saat ini
 
@@ -135,7 +151,9 @@ aman. Home menampilkan pesan gagal dan tombol “Coba lagi”.
 Lokal: isi `NUXT_DUCKING_SIGNING_SECRET` di `apps/web/.env`. File tersebut
 diabaikan Git; [`apps/web/.env.example`](../apps/web/.env.example) hanya berisi
 nama variabel. `nuxt.config.ts` menyimpan `duckingSigningSecret` sebagai runtime
-config privat, bukan `public`.
+config privat, bukan `public`. `NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY` adalah
+public site key browser, bukan secret signing atau secret verifier. Pengujian
+token nyata memerlukan hostname yang diizinkan tim Ducking.
 
 Production saat ini masih memakai secret lama di
 `/etc/eth-web/ducking-signing-secret`. Untuk rilis gateway baru, siapkan
@@ -179,6 +197,27 @@ GitHub secret workflow, atau output `docker compose config` tanpa `--quiet`.
 Staging dapat diakses publik; setelah secret aktif, kunjungan ke Home dekat
 section Product Sourcing dapat memicu panggilan Ducking yang berbiaya.
 
+Sebelum merge PR CAPTCHA ke `staging`, operator menyiapkan file terpisah
+`/etc/eth-web/staging/recaptcha.env` berisi satu entri
+`NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY` dengan site key yang diberikan tim
+Ducking untuk `staging.ethcargoindo.com`. File ini bukan tempat signing secret
+atau secret verifier; gunakan file biasa yang hanya dapat diedit root. Compose
+membacanya saat membuat container `staging-web`. File bersifat opsional agar
+rilis lama dan Top List tetap bisa berjalan; tanpa key, pencarian keyword tidak
+dikirim dan UI menampilkan verifikasi tidak tersedia. Validasi satu baris untuk
+`ducking.env` tidak berubah.
+
+Sebelum promosi ke `main`, operator menyiapkan file production terpisah
+`/etc/eth-web/recaptcha.env` dengan tepat satu baris
+`NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=<public site key>`, milik `root:root`,
+mode `0600`, bukan symlink. Helper production memvalidasi formatnya dan Compose
+mewajibkan file itu sebelum mengganti container. Tim Ducking harus mengizinkan
+hostname `ethcargoindo.com` pada key Google dan allowlist backend. Key staging
+boleh dipakai lagi hanya jika tim Ducking mengonfirmasi kedua hostname pada
+key yang sama. Signing secret tetap di file
+`/etc/eth-web/ducking-signing-secret-gateway`; jangan mencampurnya dengan site
+key atau mengubah secret production aktif hanya untuk CAPTCHA.
+
 Konfigurasi gateway baru memerlukan secret khusus Ethcargoindo dan header
 `X-Client-App: ethcargoindo` secara bersamaan. Nama variabel runtime web tetap
 `NUXT_DUCKING_SIGNING_SECRET`; secret dipakai persis sebagai string, tanpa
@@ -213,3 +252,11 @@ secret atau seluruh environment container. Jika hasil kosong, coba keyword
 lain dan cek respons API. Uji kontrak lokal dengan
 `pnpm --filter web test:products` (fixture, tanpa panggilan Ducking) dan build
 dengan `pnpm --filter web build`.
+
+Sesudah build, jalankan `pnpm --filter web test:products:http` dan
+`CHROME_BIN=/path/to/chrome pnpm --filter web test:products:browser` untuk
+uji BFF, reCAPTCHA browser, dan viewport memakai fixture tanpa Ducking. Setelah
+rilis staging dan dengan persetujuan panggilan nyata, periksa Top List dan satu
+keyword pada masing-masing 1688 serta Taobao dari hostname staging. Jika gateway
+masih menolak CAPTCHA, minta Ducking memeriksa hostname, action, skor, dan
+allowlist. Jangan sertakan token atau secret di bukti uji.

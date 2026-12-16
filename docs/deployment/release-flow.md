@@ -2,8 +2,26 @@
 
 ## Bootstrap v2 dan pemulihan
 
-Implementasi v2 ada pada source lokal, **belum dipasang** dan belum mempunyai
-reviewed SHA publik. Jangan memakai SHA baseline sebagai kandidat pemasangan v2.
+Kandidat reviewed `4ededa34e6bf44a024ebc15a47e5f418f7e7bb3d` tersedia di GitHub
+dan repository VM. Operator memasang launcher/sudoers pada 14 Desember 2026
+13:52:20 WIB. Snapshot:
+`/var/lib/eth-release/bootstrap-backups/20261214T065220Z-vlAHbn3P`.
+Delapan launcher dan sudoers cocok dengan checksum/owner/mode source. Pada
+14:02:45 WIB seluruh sudoers parsed OK dan izin runner sesuai; pada 14:05:43
+WIB service runner aktif kembali (MainPID=2410261, active/running, enabled).
+Bootstrap launcher diterima. PR #86 kemudian merged ke staging pada
+14:15:09 WIB menjadi `c78baaea8e6a387da5083fecf93d77fd6b49db22`; workflow
+49233629280 completed/success, termasuk release stack dan maintenance.
+Pemeriksaan operator berikutnya: empat image staging berlabel SHA merge,
+aplikasi/database healthy dan mount volume sesuai baseline 14:27 WIB,
+network/port sesuai target 14:28 WIB, 16 migration staging selesai dan cocok
+dengan source 14:30 WIB. Pada 14:31:50 WIB tujuh checksum bundle cocok dengan
+source reviewed, empat marker sukses menunjuk SHA rilis, dan Compose CMS
+staging v1 dipertahankan untuk transisi. Pemeriksaan dasar mekanisme staging
+diterima; uji fitur menyeluruh dan promosi main terpisah. Metadata mount bukan
+pembuktian isi/kelengkapan data.
+Lihat [bukti operator](../audit/README.md). Prosedur berikut tetap sebagai
+runbook; jangan mengulang instalasi hanya karena langkahnya tercantum.
 
 1. Setelah review, ambil exact SHA kandidat ke repo VM sebagai `ethapps`, tanpa
    `pull/reset`. Ekstrak `deploy/install/release.sh` dengan `git show` ke lokasi

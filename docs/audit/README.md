@@ -1,5 +1,453 @@
 # Audit ETH Cargo sambil belajar
 
+**Review ulang backup 14 Desember sekitar 16:30 WIB:** P1 scope probe ditutup
+pada lingkup source/fixture. Pendamping menjalankan 78 tes (semua lulus,
+0 skipped) dan mengulang reproduksi lama: probe target public ditolak,
+receipt tidak dibuat dan tidak ada traffic backup remote. Receipt schema 2,
+ownership kind serta cleanup terkontrol diperiksa. Siap menyiapkan commit,
+belum memasang/mengaktifkan; [bukti dan batas review ulang](backup-offsite-rereview-2026-12-14.md).
+Job VM tetap backup lokal per jam, main tetap ditahan.
+
+**Review backup off-VM 14 Desember sekitar 16:18 WIB:** pendamping menjalankan
+ulang suite 73 tes, semuanya lulus tanpa skip. Reproduksi tambahan menunjukkan
+gate dapat lolos saat subfolder probe private tetapi lokasi backup public
+menurut fixture. Tidak menyatakan bucket pengguna terbuka. Desain probe dari
+handoff awal juga perlu dikoreksi. Paket **perlu revisi, belum diterima untuk
+VM**; rincian, bukti dan prompt revisi ada di
+[review kandidat backup](backup-offsite-review-2026-12-14.md).
+Tidak mengubah kode atau menjalankan operasi VM/bucket pada review ini.
+
+## Checkpoint terbaru — commit v2 dan keputusan backup
+
+Pada 14 Desember 2026, atas permintaan pengguna setelah agent pelaksana terkena
+limit, pendamping menyelesaikan commit lokal
+`4ededa34e6bf44a024ebc15a47e5f418f7e7bb3d` di `dev`. Isi 92 file meliputi
+source v2, tes dan dokumentasi; tidak ada perubahan aplikasi. Pemeriksaan
+packaging: 30 blob dependensi tersedia, marker exact `eth-release-v2\n`,
+source utama/harness sama dengan byte reviewed, target 488 tautan lokal
+tersedia, whitespace lulus, working tree bersih saat commit selesai. Suite
+aplikasi/deployment tidak diulang karena kode tidak berubah sejak review ulang.
+`git ls-remote --exit-code origin refs/heads/dev` kemudian menunjukkan SHA
+yang sama di GitHub; pendamping tidak melakukan push. Pengguna mengirim output
+fetch exact SHA berhasil di VM. Bootstrap berikutnya dicatat terpisah di bawah;
+fetch sendiri bukan bukti pemasangan atau deployment.
+
+Pengguna juga menyampaikan jawaban pengelola bucket: gunakan bucket yang sama,
+backup setiap **6 jam**, retensi **7 hari**, dan terenkripsi. Dicatat sebagai
+target paket berikutnya di [rancangan backup](../deployment/database-backup-plan.md).
+Pembuktian privasi objek, pengelolaan kunci dekripsi, uploader/verifikasi dan
+retensi belum diterapkan. Source/bukti VM terakhir tetap backup lokal per jam,
+24 titik, tanpa enkripsi/upload; journal yang diperlihatkan pukul 14:36:31 WIB
+kemudian membuktikan empat eksekusi terjadwal melaporkan sukses (rincian di
+bawah). Perubahan lanjutan pendamping hanya Markdown dan belum di-commit;
+operasi VM dilakukan pengguna dan dicatat terpisah. Checkpoint lama di bawah
+dipertahankan sebagai riwayat, bukan status terbaru.
+
+### Bootstrap launcher v2 oleh operator — 14 Desember, 13:52:20 WIB
+
+Sumber bukti: output perintah VM yang dikirim pengguna, bukan akses SSH
+pendamping. Pada 13:32:42 WIB, `git show --no-patch` membuktikan commit
+`4ededa34e6bf44a024ebc15a47e5f418f7e7bb3d` tersedia di repository VM;
+`git show <SHA>:deploy/install/release.sh | sha256sum` menghasilkan
+`2301ed7d7e277771c2942f4d76a1bcfde000cdbf2cedabaacbe02a01ef7828d9`.
+Installer disiapkan pada `/root/eth-release-v2.TGrgrgPl/release.sh`, root 600,
+folder root 700, checksum dan `bash -n` lolos.
+
+Pada 13:37:24 WIB, `ps` menampilkan Runner.Listener tanpa Runner.Worker,
+backup/maintenance inactive dan `lslocks` tidak menampilkan lock ETH. Pengguna
+kemudian menghentikan unit runner; output MainPID=0, inactive/dead. Waktu
+penghentian tidak tercantum; runner masih dijeda pada checkpoint ini.
+
+Pada 13:52:20 WIB, pengguna menjalankan installer reviewed dengan SHA kandidat:
+
+- Snapshot: `/var/lib/eth-release/bootstrap-backups/20261214T065220Z-vlAHbn3P`.
+- Delapan launcher di `/usr/local/sbin/` (enam legacy + staging/production
+  stack) root:root 755, seluruhnya checksum
+  `95f928b717133d7ab7936deb5e27a992a7748fc6d3094bb9bf99e91710723d01`.
+- `/etc/sudoers.d/github-runner-deploy-eth-stack` root:root 440, checksum
+  `620331818299bb4a6883ae9471c7a0e9aeeffcf9f7cb56d3671a5342e395f24b`;
+  file kandidat lulus `visudo -cf` pada installer.
+- Installer selesai dengan pesan sukses, tanpa menjalankan deployment aplikasi.
+
+Pemeriksaan lanjutan operator pada **14:02:45 WIB**: `visudo -c` menyatakan
+seluruh konfigurasi parsed OK. `sudo -l -U github-runner` menampilkan sembilan
+izin NOPASSWD berpath tetap dan tanpa argumen: enam entry legacy, dua entry
+stack, dan maintenance storage; tidak terlihat izin shell/perintah bebas pada
+daftar tersebut. Pada **14:05:43 WIB**, operator menjalankan `systemctl start`
+unit runner. Output `systemctl show`: MainPID=2410261, active/running, enabled.
+Service runner sudah aktif kembali; status Online/koneksi GitHub belum
+diverifikasi langsung dari GitHub. Rilis aplikasi v2 belum diterima.
+Bootstrap ini tidak membuktikan aplikasi memakai artifact/source baru, tidak
+memasang Compose tunnel baru dan tidak mengubah jadwal/enkripsi/upload backup.
+
+### Kondisi awal dan cakupan PR staging — 14 Desember, 14:06–14:07 WIB
+
+Output pengguna `date -Is`, `docker ps --format` dan `stat` pada **14:06:37 WIB**:
+
+- Sebelas container terlihat berjalan. Delapan aplikasi dan dua PostgreSQL
+  ditandai healthy; status Docker cloudflared tidak menampilkan healthcheck.
+- Empat aplikasi staging bertag `812117bdeb5f`; production web bertag
+  `81e59266688a`, production API/CMS/CRM bertag `c3f3e4af1adc`.
+  Ini tag yang diamati, bukan pembuktian ulang label SHA atau image ID.
+- Kedua `/etc/eth-crm/{staging,production}/ready` root:root 644 dan
+  `/usr/local/sbin/maintain-eth-storage` root:root 755. Keberadaan/mode bukan
+  bukti perilaku runtime helper baru atau sukses cleanup berikutnya.
+
+Pemeriksaan GitHub API publik read-only pada **14:07:21 WIB**:
+`GET /repos/ETH-APPS/eth-web/compare/staging...dev` menunjukkan base staging
+`812117bdeb5fd4002a7ec3b8a8bc46607dff5bd9`, head dev `4ededa34…`, tiga commit
+yang akan ditambahkan: rename workflow `eb56d05…`, backup/antrean `ca986495…`,
+refactor v2 `4ededa34…`. Status diverged (ahead 3, behind 45), merge base
+`5c908a6542f0240623bc7b9fd81a3343cb63f3b0`.
+
+`git rev-parse <staging>^{tree} <merge-base>^{tree}` lokal menghasilkan tree
+identik `e2ef06937b2032242388a05e99f2e459f09ae147`; `git diff --name-status
+<staging> <dev> -- apps packages package.json pnpm-lock.yaml pnpm-workspace.yaml`
+kosong. Jadi selisih riwayat itu tidak otomatis berarti perubahan aplikasi
+tambahan pada kandidat. Bukti ini tidak menjamin hasil merge/artefak/CI nanti;
+periksa ulang head dan diff PR sebelum merge pengguna.
+
+`GET /repos/ETH-APPS/eth-web/pulls?state=open&base=staging&head=ETH-APPS:dev`
+mengembalikan daftar kosong. CLI `gh` tidak login; API publik cukup untuk
+pemeriksaan ini, bukan akses menulis PR. Belum membuat PR, merge, menjalankan
+workflow atau deployment. Perubahan Markdown terbaru/keputusan backup masih
+lokal, di luar kandidat `4ededa34…`.
+
+### Rilis staging v2 — PR #86, 14 Desember 2026
+
+Pengguna melaporkan sudah merge dan seluruh platform staging dapat diakses.
+Ini keterangan pengguna, belum pengujian endpoint independen atau bukti
+identitas artifact VM. Pemeriksaan API publik GitHub sekitar **14:24 WIB**:
+
+- [PR #86](https://github.com/ETH-APPS/eth-web/pull/86) merged pada
+  **14:15:09 WIB**, head dev `4ededa34e6bf44a024ebc15a47e5f418f7e7bb3d`,
+  merge/staging SHA `c78baaea8e6a387da5083fecf93d77fd6b49db22`.
+- `GET /git/commits/<merge-SHA>` memberikan tree
+  `f450a078874c4a3833e34e3174f1e9c576bc2728`, identik dengan hasil lokal
+  `git rev-parse 4ededa34…^{tree}`. Identitas tree bukan identitas image.
+- [Workflow run 49233629280](https://github.com/ETH-APPS/eth-web/actions/runs/49233629280),
+  attempt 1, event push, head SHA sesuai merge, completed/success. API job
+  `151463162536` menunjukkan langkah Release staging stack sukses
+  **14:15:17–14:22:41 WIB**, maintenance storage sukses
+  **14:22:41–14:22:46 WIB**. Ini bukti langkah workflow dijalankan, bukan
+  bukti independen setiap efek helper/cleanup atau keselamatan aplikasi.
+
+Sumber: `GET /branches/staging`, `GET /actions/workflows/deploy-staging.yml/runs`,
+`GET /actions/runs/49233629280/jobs`, `GET /pulls/86`, dan `GET /git/commits/<SHA>`.
+Tidak mengambil log mentah atau memicu workflow. SHA/image ID/health runtime,
+volume PostgreSQL dan kondisi production pascarilis perlu diperiksa berikutnya.
+Promosi main belum dilakukan dalam sesi ini; backup bucket dan perubahan
+6 jam/7 hari/enkripsi belum diterapkan oleh paket rilis ini.
+
+#### Identitas image staging pascarilis
+
+Output pengguna berikutnya dari loop read-only `docker inspect --format
+'{{.Image}}' <container>` lalu `docker image inspect --format` atas image ID
+tersebut menunjukkan keempat label `org.opencontainers.image.revision` sama
+dengan SHA merge/workflow `c78baaea8e6a387da5083fecf93d77fd6b49db22`.
+Baris waktu pemeriksaan tidak ikut ditempel pengguna; jangan menisbatkan waktu
+API GitHub di atas sebagai waktu snapshot image ini.
+
+| Container staging | Image ID |
+| --- | --- |
+| eth-web-staging-staging-web-1 | sha256:aaedefdde6a46e767aa11805adfcb5974e43fe9456d15d3b10e16b0534a55fc2 |
+| eth-cms-staging-api-1 | sha256:1ae320996603b1f784bc0da6127b10c2ce9f741a3b27ea3e153f8823f3814b44 |
+| eth-cms-staging-cms-1 | sha256:c272b1a94d6a9056bcb3238ff81479580bd474f2082104ffdbd5e0ae47a11e60 |
+| eth-crm-staging-crm-staging-1 | sha256:ee0a6a108d7547fe309928fae114e76404fc8a7e72ded0c5e335a2b3c174b832 |
+
+Rantai container → image ID → label source cocok dengan workflow dan tree
+reviewed. Ini identitas menurut metadata yang tersedia, bukan attestation
+build independen atau pengujian seluruh fitur. Health, mount volume database,
+identitas/status production dan penerimaan fungsional pascarilis masih perlu
+bukti terpisah; pemeriksaan ini tidak membaca data pelanggan atau secret.
+
+#### Health dan mount database — 14 Desember, 14:27:00 WIB
+
+Output pengguna `date -Is`, `docker ps --format` dan `docker inspect --format`
+khusus `.Mounts` kedua PostgreSQL:
+
+- Sebelas container berjalan; empat aplikasi staging bertag `c78baaea8e6a`
+  healthy (API/CMS up 6 menit, web/CRM up 4 menit).
+- Empat aplikasi production healthy dengan tag yang sama seperti snapshot
+  prarilis 14:06:37 WIB: web `81e59266688a`, API/CMS/CRM `c3f3e4af1adc`,
+  masing-masing up 3 hari. Ini belum pembandingan ulang image ID production.
+- Kedua PostgreSQL healthy, uptime staging 13 hari dan production 2 minggu.
+  Cloudflared up 11 hari; output status tidak menunjukkan healthcheck Docker.
+
+| PostgreSQL | Volume | Source host | Target container |
+| --- | --- | --- | --- |
+| staging | eth-cms-staging_postgres_data | /var/lib/docker/volumes/eth-cms-staging_postgres_data/_data | /var/lib/postgresql/data |
+| production | eth-cms-production_postgres_data | /var/lib/docker/volumes/eth-cms-production_postgres_data/_data | /var/lib/postgresql/data |
+
+Kedua mount bertipe volume dan cocok dengan baseline. Ini membuktikan tujuan
+mount menurut Docker pada waktu tersebut, bukan pembuktian isi/kelengkapan
+data atau restore. Tidak menampilkan isi database, env atau log mentah.
+Pemeriksaan network/port pascarilis dan penerimaan fungsional masih terbuka.
+
+#### Network dan port — 14 Desember, 14:28:15 WIB
+
+Output pengguna `docker inspect --format` hanya atas `.HostConfig.PortBindings`
+dan `.NetworkSettings.Networks` menunjukkan `ports={}` pada seluruh sebelas
+container. Tidak ada binding port host pada container yang diperiksa; akses
+publik melalui tunnel tetap jalur terpisah. Keanggotaan network:
+
+| Kelompok | Staging | Production |
+| --- | --- | --- |
+| Web | eth-cms-staging_egress + eth-web_default | eth-cms-production_egress + eth-web_default |
+| API | eth-cms-staging_egress + eth-cms-staging_internal | eth-cms-production_egress + eth-cms-production_internal |
+| CMS | eth-cms-staging_internal + eth-web_default | eth-cms-production_internal + eth-web_default |
+| CRM | eth-web_default | eth-web_default |
+| PostgreSQL | eth-cms-staging_internal saja | eth-cms-production_internal saja |
+
+Cloudflared hanya `eth-web_default`. Alias environment web-staging,
+cms-staging/cms-production, crm-staging/crm-production tersedia. Alias `api`
+ada pada network API masing-masing environment; web staging tidak menjadi
+anggota network API production dan sebaliknya. Ini cocok dengan source
+Compose kandidat/baseline. Sifat Internal=true network telah dicatat pada
+inventaris sebelumnya, tidak di-query ulang oleh perintah ini.
+
+Gateway tetap bersama, termasuk alias generik `cms` milik kedua CMS; tidak
+menyimpulkan isolasi total staging/production. Duplikasi entri alias CRM pada
+endpoint container yang sama terlihat di metadata; itu sendiri bukan bukti
+benturan alias antar-container. Network belum diganti nama atau dipindahkan
+sebagai bagian refactor ini. Keanggotaan/alias bukan bukti seluruh alur traffic
+atau aturan akses efektif telah diuji; metadata migration dan penerimaan
+fungsional masih menjadi pemeriksaan berikutnya.
+
+#### Metadata migration staging — 14 Desember, 14:30:04 WIB
+
+Pengguna menjalankan SELECT read-only terhadap tiga field metadata
+`public._prisma_migrations`: migration_name, finished_at IS NOT NULL,
+rolled_back_at IS NOT NULL, dengan PGOPTIONS default_transaction_read_only=on.
+Output 16 baris cocok dengan 16 directory migration pada source reviewed
+`4ededa34…` (tree identik merge `c78baaea…`), seluruhnya finished=t dan
+rolled_back=f. Terakhir `20261210140300_cargo_shipping_rates`.
+Daftar source diperiksa pendamping memakai `git ls-tree -d --name-only
+4ededa34…:apps/api/prisma/migrations`.
+
+Tidak ditemukan nama migration pending atau record gagal/belum selesai pada
+metadata yang ditampilkan. Ini tidak memeriksa schema drift/checksum seluruh
+migration atau membuktikan isi data. Tidak menjalankan Prisma migrate/status,
+migration, restore atau membaca tabel pelanggan. Pemeriksaan dasar berikutnya
+adalah bundle helper/Compose dan marker sukses staging; penerimaan fitur
+menyeluruh serta backup off-VM tetap scope terpisah.
+
+#### Bundle dan marker sukses — 14 Desember, 14:31:50 WIB
+
+Output pengguna `awk` yang memvalidasi format SHA dan `sha256sum` menunjukkan
+marker CMS/web/CRM/stack staging semuanya
+`c78baaea8e6a387da5083fecf93d77fd6b49db22`. Bundle ada di
+`/var/lib/eth-release/stack-staging/v2-c78baaea8e6a387da5083fecf93d77fd6b49db22`.
+
+| File bundle | SHA-256 hasil VM, cocok source reviewed |
+| --- | --- |
+| protocol | e00082a9ca6680b14422fdb632edae88b25bdf29508f83ef2890f280e61d2cfe |
+| helper.sh | c5daaf3017a342f9e03eacad6db508727aa9924ed91a02bf97145f29e10cc732 |
+| compose.yaml | 411c0e7919033f271a3d824efb4a3344d95b1e876a637b8e7b4650d3d401d729 |
+| common.sh | 3fdf18b0d492e86073e19183214ff4df3b1f349652fb9fee6e8ebf10fc430bd5 |
+| cms.sh | acaea19ea8d08e24e49a1ab62327f838864cc28e6c1fb312b07bbcd204e36d0d |
+| web.sh | 8a3894c6d8e13a995e1d1d1d0800760f4528f6de6703184384cabe096a283482 |
+| crm.sh | fb8cf347bfbaf4e722991f0b3931d1a3260931e720ff51c57f2b94051b826e8e |
+
+Pendamping menghitung pembanding dari blob `git show 4ededa34…:<path-source>`
+melalui Python hashlib, bukan dari working tree mutable. Tree source merge
+dan kandidat sudah cocok pada pemeriksaan GitHub. File
+`/etc/eth-cms/staging/cms.compose.yaml` masih
+`5bcc27c5f54c54eb0ceeffd2f2d7cc68466ed14faffa3fd4219589a36c99b97e`, sama dengan
+Compose v1 baseline. Ini sesuai pengecualian transisi: staging v2 memakai
+Compose dari bundle, sementara validator production v1 masih membaca file lama.
+
+**Penerimaan dasar mekanisme deployment v2 staging selesai pada lingkup bukti
+yang diperiksa:** PR/workflow, label source dan image ID container, health,
+mount volume, keanggotaan network/port, metadata 16 migration, bundle source,
+dan marker sukses cocok. Pengguna melaporkan platform staging dapat diakses.
+Ini belum pengujian seluruh fitur, pemeriksaan isi data/schema drift, audit
+keamanan menyeluruh atau bukti restore/backup off-VM. Promosi main tetap tahap
+terpisah setelah meninjau diff staging→main dan persetujuan merge pengguna;
+jangan mengasumsikan cakupannya hanya refactor tanpa memeriksa perubahan fitur.
+
+### Bukti backup otomatis — 14 Desember, 14:36:31 WIB
+
+Pengguna menjalankan `date -Is`, `systemctl show` timer/service backup dan
+`journalctl -u eth-postgres-backup.service --since '2026-12-14 04:00:00 UTC'
+--no-pager -o short-iso -n 40`. Output menunjukkan timer active/waiting,
+LastTriggerUSec=14:00:04 WIB, pemicu berikutnya 15:00 WIB. Service
+Result=success, ExecMainStatus=0, inactive/dead setelah job oneshot selesai;
+inactive pada service bukan bukti timer berhenti.
+
+| Waktu log sukses (WIB) | Backup ID | Ukuran byte |
+| --- | --- | ---: |
+| 11:00:10 | hourly-20261214T040010115177Z-d8d145d231cd | 248956 |
+| 12:00:08 | hourly-20261214T050008357910Z-8269c60f3fcc | 249160 |
+| 13:00:04 | hourly-20261214T060004484913Z-765b47d6b556 | 249238 |
+| 14:00:04 | hourly-20261214T070004469502Z-709921380f41 | 249318 |
+
+Keempat run memiliki pesan job success local-only dan systemd Finished serta
+Deactivated successfully. Bukti pemicu otomatis pertama yang ditunggu sejak
+11:00 WIB sudah terpenuhi; ini bukti timer memicu dan job melaporkan sukses,
+bukan hanya timer enabled. Pemeriksaan checksum/permission artifact manual
+10:11 WIB tetap bukti terpisah; empat artifact otomatis belum diperiksa ulang
+secara independen di filesystem dan belum diuji restore. Rotasi setelah batas
+24 titik, notifikasi, backup terenkripsi/privat di bucket dan target jadwal
+6 jam/retensi 7 hari belum diterapkan atau diterima oleh pemeriksaan ini.
+Tidak start backup baru, membaca dump atau mengubah timer pada langkah ini.
+
+### Promosi main ditahan — 14 Desember, pemeriksaan GitHub 14:38:30 WIB
+
+API publik read-only `GET /branches/main`, `/branches/staging`,
+`/compare/main...staging` dan daftar PR terbuka staging→main menunjukkan:
+main `81e59266688a8d787506d2a8ab05b634932d3b28`, staging
+`c78baaea8e6a387da5083fecf93d77fd6b49db22`; sembilan commit baru terhadap
+main, status diverged (ahead 9, behind 39), merge base
+`c3f3e4af1adcac4168841ed12f267b8f40a60bf7`. Belum ada PR staging→main terbuka
+pada pemeriksaan tersebut.
+
+Cakupan bukan hanya refactor deployment: fitur pengaturan tarif kargo dari
+CMS, perubahan kalkulator kargo/RMB, UI artikel/CMS dan shared UiSelect ikut
+berbeda. `git diff --stat <main> 4ededa34… -- apps packages` mengonfirmasi
+perubahan aplikasi, dokumentasi aplikasi dan tests. Satu migration tambahan
+`20261210140300_cargo_shipping_rates` menambah CargoShippingRate dan inisialisasi
+pengaturan. Pemeriksaan ini membaca source, bukan data DB production, dan
+bukan audit penuh kebenaran fitur/migration.
+
+**Keputusan eksplisit pengguna:** fitur belum disetujui production; tetap di
+staging. Promosi staging→main ditahan, tidak membuat/merge PR production atau
+merilis fitur tersebut. Launcher kompatibel yang sudah terpasang dipertahankan;
+menahan main tidak berarti mengembalikan bootstrap atau rilis staging.
+
+Pekerjaan selanjutnya dapat berfokus pada desain paket backup 6 jam/7 hari,
+enkripsi dan off-VM. Pemasangan job backup terpisah dari promosi aplikasi dan
+tetap memerlukan source/diff/tes reviewed serta sesi operator tersendiri.
+Penanggung jawab/lokasi kunci dekripsi dan pembuktian akses privat belum
+ditetapkan; belum membuat kunci, uploader, objek uji atau upload database.
+
+**Klarifikasi pengguna berikutnya, 14 Desember:** developer hanya pengguna
+sendiri; untuk saat ini pengguna menjadi satu pemegang kunci pemulihan dan
+belum membutuhkan akses PM/orang lain. Lokasi penyimpanan kunci privat dan
+salinan pemulihannya belum dipilih. Belum membuat atau membaca kunci enkripsi;
+key bucket tetap berbeda dari kunci dekripsi backup. Ini keterangan pengguna,
+bukan verifikasi adanya password manager atau penyimpanan kunci.
+
+Klarifikasi lanjutan: pengguna menemukan Passwords di Mac dan mengonfirmasi
+sudah memakainya. Pendamping memilih rancangan file identity age yang
+dilindungi passphrase (passphrase di Passwords), dengan pemeriksaan versi alat
+di Mac/VM sebelum pembuatan. Dokumentasi resmi age dibaca sebagai acuan fitur,
+bukan bukti alat terpasang. Lokasi salinan cadangan belum dipilih; belum ada
+kunci dibuat, upload atau perubahan program/jadwal VM pada pembahasan ini.
+
+Output lampiran instalasi Mac berikutnya mengonfirmasi `brew install age`
+selesai: age 1.4.0 pada `/opt/homebrew/Cellar/age/1.4.0`. Homebrew menjalankan
+auto-update dan cleanup lokal otomatis; tidak terkait cleanup storage VM.
+Waktu eksekusi tidak tercantum. Inventaris tool yang sebelumnya dijalankan
+pengguna pada VM menyatakan age/age-keygen/brew belum tersedia; pada Mac hanya
+Homebrew tersedia sebelum instalasi ini. Belum membuat kunci atau memasang
+alat enkripsi di VM; kompatibilitas format Mac/VM masih perlu dipastikan.
+
+Pengguna kemudian mengirim `apt-cache policy age` dari VM: Installed none,
+Candidate `1.1.1-1ubuntu0.24.04.3`, repo noble-updates/noble-security universe.
+Waktu output tidak tercantum; ini informasi cache APT, bukan hasil instalasi.
+Pendamping membaca rilis resmi upstream 1.4.0/SIGSUM dan API asset Linux amd64;
+rencana memakai binary upstream versi yang sama dengan Mac, diverifikasi
+digest sebelum instalasi di path terpisah. Belum melakukan instalasi VM atau
+pembuatan kunci pada checkpoint ini; acuan digest di rancangan backup.
+
+Persiapan archive VM berikutnya: output pengguna menunjukkan checksum unduhan
+`/tmp/eth-age-1.4.0.T5p6rQhC/age.tar.gz` OK. Pada **15:18:46 WIB**,
+`tar --list --verbose` menunjukkan directory age/, tujuh binary dan LICENSE,
+tanpa symlink/path keluar directory pada daftar. Belum menjalankan binary atau
+memasang alat pada output tersebut. Langkah pemasangan berikutnya dibatasi
+program age saja, salinan root+checksum ulang; tidak membuat kunci di VM.
+
+Pemasangan operator pada **15:19:52 WIB** berhasil: archive root
+`/root/eth-age-install.Xj0HPPUP/age.tar.gz` checksum OK,
+`/usr/local/bin/age` root:root 755 dan output versi v1.4.0. Ini membuktikan
+binary yang dipasang dapat dijalankan untuk version, belum pengujian enkripsi
+lintas Mac/VM atau integrasi job backup. Tidak membuat kunci/backup atau
+mengubah timer. Selanjutnya persiapan passphrase di Passwords dilakukan
+pengguna pada Mac; tidak mencetak atau mengirim passphrase ke chat.
+
+Hasil pembuatan identity Mac berikutnya dilaporkan berhasil: directory
+`/Users/_ngrhap/.eth-cargo-backup` _ngrhap:staff 700 dan file
+`recovery-key.age` _ngrhap:staff 600. Waktu tidak ikut dikirim. Belum diuji
+dekripsi atau disiapkan salinan cadangan terpisah. Potongan teks tanpa label
+pada pesan tidak dicatat nilainya; pendamping meminta asal teks (public key
+atau passphrase) saja, tanpa meminta ulang nilai. Belum menyimpulkan paparan
+rahasia; pemakaian kunci menunggu klarifikasi tersebut.
+
+Pengguna mengonfirmasi potongan teks tadi bagian output Public key age-keygen.
+Tidak meminta nilai ulang atau mengganti credential berdasarkan potongan itu.
+Persiapan dilanjutkan ke uji buka identity di Mac dan ekstraksi recipient publik;
+hasil dekripsi dan pembuktian enkripsi lintas Mac/VM belum tersedia.
+
+Uji buka identity Mac berikutnya berhasil menurut output pengguna:
+`recipient.txt` _ngrhap:staff 600, SHA-256
+`44c5cb456ff76077c8c4325938db6361a375d394013f26c698feb014cafc21fb`,
+KEY_OPEN_OK. Tidak menerima/mencatat isi identity atau passphrase. Waktu output
+tidak tercantum. Hasil membuktikan dekripsi file identity dan parsing recipient,
+belum round-trip data dummy, backup/restore atau integrasi job VM/bucket.
+
+Tes Mac selanjutnya menghasilkan ENCRYPT_DECRYPT_OK menurut output pengguna:
+age mengenkripsi teks fixture dengan recipient publik, dekripsi memakai file
+identity terenkripsi, cmp tidak menemukan selisih. Waktu tidak tercantum.
+Tidak ada data pelanggan/database atau API bucket digunakan. Bukti ini belum
+uji enkripsi VM, upload privat/readback, restore PostgreSQL atau pengaturan
+backup 6 jam/7 hari. Tahap berikutnya memilih lokasi salinan recovery-key.age
+di luar Mac sebelum aktivasi; belum ada bukti salinan cadangan tersebut.
+
+Pilihan lokasi berikutnya dari pengguna: tidak ada flashdisk, iCloud penuh,
+dan tidak diberi akun kerja; Google Drive pribadi tersedia. Rencana menyimpan
+salinan recovery-key.age yang terenkripsi saja dengan akses Restricted,
+password terpisah di Passwords. Belum ada upload/download ulang/checksum salinan
+atau pemeriksaan izin akun. Tidak meminta alamat akun, file kunci atau password
+ke chat; bukan klaim penyimpanan pribadi sudah diterima secara teknis/kebijakan.
+
+Pengguna mengonfirmasi langkah upload dan pengaturan Restricted selesai.
+Konfirmasi ini keterangan pengguna, belum pembuktian file yang diunduh dari
+Drive identik dengan asalnya. Langkah berikutnya readback manual di Mac dan
+cmp/SHA-256; tidak mengirim file atau password kepada pendamping.
+
+Output readback pengguna berikutnya menunjukkan dua file identity terenkripsi
+(asli Mac dan download ulang Drive) ber-SHA-256 sama
+`447d09c3569f9a8257d50d1d09fec6c05a8a3d7e396dcec175bce2e86bbbdc60` dan
+RECOVERY_COPY_OK. Waktu tidak tercantum. Ini bukti byte salinan cocok dengan
+identity asli yang sebelumnya lolos tes dummy, bukan uji restore database atau
+pembuktian akses akun disaster. Persiapan berikutnya transfer recipient publik
+ke VM; alamat/alias SSH ditanyakan tanpa meminta credential. Belum upload DB,
+mengubah job/timer, atau mempromosikan main.
+
+Transfer recipient publik dilakukan pengguna melalui scp dari Mac ke akun
+ethapps via LAN: 100%, 1960 byte, nama tujuan
+`eth-backup-recipient-44c5cb456ff7.txt` di home ethapps. Waktu tidak tercantum.
+Alamat koneksi bukan credential dan tidak diperlukan dalam bukti checksum ini.
+Belum pembuktian checksum sisi VM, belum konfigurasi recipient root-owned job
+dan belum enkripsi lintas mesin; identity privat tidak disertakan pada perintah.
+
+**15:42:01 WIB:** output pengguna menunjukkan checksum recipient publik di
+home ethapps OK dan VM_ENCRYPT_OK, artifact dummy
+`/home/ethapps/eth-backup-encryption-test.ZiuOCAF8/test.age`, SHA-256
+`25ecd758bf86ff23a31bb9d0a7bd3af30aaff7d7059112da43778eacaf73b3a2`.
+Tidak menjalankan pg_dump atau koneksi bucket. Langkah berikutnya transfer
+artifact dummy ke Mac, verifikasi hash dan dekripsi dengan identity Mac; belum
+ada bukti hasil dekripsi lintas mesin pada checkpoint ini.
+
+Output pengguna berikutnya di Mac: scp dummy 1699 byte, checksum download
+`from-vm.770kmuDR/test.age` OK dan VM_MAC_ROUNDTRIP_OK setelah dekripsi dengan
+identity Mac dan perbandingan teks fixture. Waktu Mac tidak tercantum. Uji
+lintas mesin dummy diterima; tidak membuktikan backup/restore PostgreSQL atau
+privasi bucket. Berikutnya persiapan recipient root-owned pada path tetap
+`/etc/eth-release/backup-recipient.txt`, belum ada bukti pemasangannya.
+
+**15:45:17 WIB:** output operator pemasangan recipient menunjukkan archive
+persiapan `/root/eth-backup-recipient.jV5cuNEi/recipient.txt` checksum OK dan
+`/etc/eth-release/backup-recipient.txt` root:root 600, SHA-256
+`44c5cb456ff76077c8c4325938db6361a375d394013f26c698feb014cafc21fb`.
+Persiapan alat/identity/recipient dan tes dummy lintas Mac/VM diterima. Program
+backup tetap lokal per jam, tanpa enkripsi/upload. Handoff implementasi lokal
+[paket off-VM](../deployment/database-backup-offsite-handoff.md) disusun sebagai
+tahap berikutnya, tanpa instalasi/probe bucket atau data nyata. File untracked
+`deploy/release-launcher.sh` baru terlihat saat penyiapan handoff dan dibiarkan;
+seluruh perubahan pendamping pada tahap ini Markdown, belum commit/push.
+
 **Review ulang implementasi deployment v2, 14 Desember 11:46 WIB:**
 [dua temuan review pertama](deployment-v2-review-2026-12-14.md) ditutup pada
 scope kode/fixture; [review ulang](deployment-v2-rereview-2026-12-14.md)

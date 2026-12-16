@@ -11,6 +11,7 @@ import { illustratedCtaBanners } from '~/constants/illustratedCtaBanners'
 import { productCategories } from '~/constants/productCategories'
 import { productMarketplaceSources, type ProductMarketplace } from '~/constants/productMarketplaces'
 import { whatsappConsultationUrl } from '~/constants/whatsapp'
+import { getProductSearchToken, prepareProductSearchCaptcha } from '~/utils/productSearchCaptcha'
 import type { Product, ProductSearchResult, ProductSource } from '../../../../shared/types/products'
 
 const marketplaces = [
@@ -24,6 +25,8 @@ const marketplaces = [
 const productSourcingBanner = illustratedCtaBanners.productSourcing
 const MAX_PRODUCTS = 6
 const marketplaceOptions = Object.keys(productMarketplaceSources) as ProductMarketplace[]
+const { duckingRecaptchaSiteKey } = useRuntimeConfig().public
+const captchaUnavailableMessage = 'Verifikasi keamanan sedang tidak tersedia. Coba lagi nanti.'
 
 const searchQuery = ref('')
 const selectedMarketplace = ref<ProductMarketplace>('1688')
@@ -177,28 +180,64 @@ async function runSearch(keyword = searchQuery.value) {
   loading.value = true
 
   try {
-    const result = term
-      ? await $fetch<ProductSearchResult>('/api/products/search', {
+    if (!term) {
+      const result = await $fetch<ProductSearchResult>('/api/products/toplist', {
+        signal: controller.signal,
+        retry: 0,
+      })
+      if (controller === activeController)
+        products.value = result.products.slice(0, MAX_PRODUCTS)
+      return
+    }
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let token: string
+      try {
+        token = await getProductSearchToken(duckingRecaptchaSiteKey, controller.signal)
+      }
+      catch {
+        if (controller === activeController && !controller.signal.aborted)
+          errorMessage.value = captchaUnavailableMessage
+        return
+      }
+
+      if (controller.signal.aborted) return
+
+      try {
+        const result = await $fetch<ProductSearchResult>('/api/products/search', {
           query: {
-            source: selectedSource.value,
+            source: displayedSource.value,
             keyword: term,
             page_no: 1,
             page_size: MAX_PRODUCTS,
           },
-          signal: controller.signal,
-          retry: 0,
-        })
-      : await $fetch<ProductSearchResult>('/api/products/toplist', {
+          headers: { 'X-Recaptcha-Token': token },
+          cache: 'no-store',
           signal: controller.signal,
           retry: 0,
         })
 
-    if (controller !== activeController) return
+        if (controller === activeController)
+          products.value = result.products.slice(0, MAX_PRODUCTS)
+        return
+      }
+      catch (error) {
+        if (controller !== activeController || controller.signal.aborted) return
+        const code = (error as { data?: { data?: { code?: string } } } | null)?.data?.data?.code
+        if (attempt === 0 && code === 'CAPTCHA_REJECTED') continue
+        throw error
+      }
+    }
 
-    products.value = result.products.slice(0, MAX_PRODUCTS)
   }
-  catch {
-    if (controller === activeController)
+  catch (error) {
+    if (controller !== activeController) return
+    const code = (error as { data?: { data?: { code?: string } } } | null)?.data?.data?.code
+    if (code === 'CAPTCHA_REQUIRED' || code === 'CAPTCHA_REJECTED')
+      errorMessage.value = 'Verifikasi keamanan tidak berhasil. Coba lagi.'
+    else if (code === 'CAPTCHA_UNAVAILABLE')
+      errorMessage.value = captchaUnavailableMessage
+    else
       errorMessage.value = 'Produk belum dapat dimuat. Coba lagi.'
   }
   finally {
@@ -211,6 +250,8 @@ async function runSearch(keyword = searchQuery.value) {
 
 onMounted(() => {
   document.addEventListener('pointerdown', closeMarketplaceOnPointerDown)
+  // Beri reCAPTCHA konteks halaman sebelum pencarian; token tetap dibuat saat aksi pengguna.
+  void prepareProductSearchCaptcha(duckingRecaptchaSiteKey).catch(() => {})
   // ProductSourcing hydrates near the viewport, so the homepage can render without waiting for Ducking.
   void runSearch()
 })
@@ -425,7 +466,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="mt-3 min-h-11 rounded-xl px-4 font-medium text-primary-500 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-primary-500"
-                @click="runSearch()"
+                @click="runSearch(displayedKeyword)"
               >
                 Coba lagi
               </button>
