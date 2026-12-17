@@ -62,12 +62,18 @@ release_crm() {
   [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'invalid artifact image ID'
   readonly IMAGE_ID
   if [[ "$SCOPE" == production ]]; then
-    [[ "$IMAGE_ID" == "$STAGING_IMAGE_ID" && "$(docker inspect --format '{{.Config.Image}}' "$STAGING_ID")" == "$IMAGE" ]] || fail 'staging image identity changed'
+    [[ "$IMAGE_ID" == "$STAGING_IMAGE_ID" ]] && artifact_ref_matches "$STAGING_ID" "$IMAGE" "$IMAGE_ID" || fail 'staging image identity changed'
   fi
   OLD_ID="$(optional_container_id "$SERVICE" "$PROJECT_NAME")"
   [[ "$OLD_ID" != *$'\n'* ]] || fail 'multiple CRM containers'
   OLD_IMAGE=''; OLD_IMAGE_ID=''; OLD_REVISION=''
-  if [[ -n "$OLD_ID" ]]; then
+  if [[ "$RECOVERY_ENABLED" == true ]]; then
+    local predecessor
+    predecessor="$(recovery_predecessor)" || fail 'cannot verify previous CRM identity'
+    if [[ -n "$predecessor" ]]; then
+      read -r OLD_IMAGE_ID OLD_REVISION <<< "$predecessor"
+    fi
+  elif [[ -n "$OLD_ID" ]]; then
     wait_healthy "$OLD_ID" 180 || fail 'existing CRM is unhealthy'
     OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$OLD_ID")"
     [[ "$OLD_IMAGE" =~ ^eth-crm:[0-9a-f]{12,40}$ ]] || fail 'unexpected previous image'
@@ -83,7 +89,15 @@ release_crm() {
     trap - EXIT INT TERM
     set +e
     if [[ "$swap_started" == true ]]; then
-      if [[ -n "$OLD_IMAGE" ]]; then
+      if [[ "$RECOVERY_ENABLED" == true && -n "$OLD_ID" ]]; then
+        if recovery_restore && restored="$(single_container_id "$SERVICE" "$PROJECT_NAME")" &&
+          wait_healthy "$restored" 180 && runtime_ok "$restored" && routes_ok "$restored" &&
+          [[ "$(protected_snapshot)" == "$PROTECTED" ]] && recovery_restored; then
+          log 'CRM rollback succeeded from verified snapshot; release remains failed and operator inputs were retained'
+        else
+          log 'URGENT: CRM configuration rollback failed'
+        fi
+      elif [[ -n "$OLD_IMAGE" ]]; then
         if compose "${OLD_IMAGE#eth-crm:}" up --detach --no-build --pull never --no-deps --force-recreate "$SERVICE" &&
           restored="$(single_container_id "$SERVICE" "$PROJECT_NAME")" && runtime_image_is "$restored" "$OLD_IMAGE_ID" &&
           wait_healthy "$restored" 180 && runtime_ok "$restored" && routes_ok "$restored"; then
@@ -92,13 +106,15 @@ release_crm() {
           log 'URGENT: CRM rollback failed'
         fi
       else
-        compose "$TAG" stop "$SERVICE"
-        compose "$TAG" rm --force --stop "$SERVICE"
+        compose "$TAG" stop "$SERVICE" && compose "$TAG" rm --force --stop "$SERVICE" && recovery_bootstrap_cleaned ||
+          log 'URGENT: CRM bootstrap cleanup failed'
         log 'removed failed CRM bootstrap; unrelated services retained'
       fi
     fi
     exit "$code"
   }
+  recovery_candidate_images "$IMAGE_ID"
+  recovery_start
   trap 'rollback $?' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -114,6 +130,7 @@ release_crm() {
     "$TARGET_SHA" "$ARTIFACT_SHA" "$IMAGE_ID" "$OLD_IMAGE_ID" "$OLD_REVISION" > "$manifest"
   chmod 0644 "$manifest"
   mv -- "$manifest" "${MANIFEST_ROOT}/$(date -u +%Y%m%dT%H%M%SZ)-$$-${TARGET_SHA}.json"
+  recovery_accept
   swap_started=false
   log "deployed source=${TARGET_SHA} artifact=${ARTIFACT_SHA} image=${IMAGE_ID}"
 }

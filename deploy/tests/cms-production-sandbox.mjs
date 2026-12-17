@@ -4,8 +4,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 
 const scenario = process.env.SCENARIO
+const recovery = scenario.includes('_recovery_')
+const recoveryBootstrapSuccess = scenario.endsWith('_recovery_bootstrap_success')
+const recoverySuccess = scenario.endsWith('_recovery_success') || recoveryBootstrapSuccess
 const v2 = process.env.V2 === '1'
 const stagingTransition = scenario === 'mixed_staging_v2'
 const stagingStack = v2 && scenario.startsWith('staging_')
@@ -110,10 +114,38 @@ const configuration = production => ({ services: {
   } },
 } })
 const production = configuration(true)
+const literal = 'fixture-private-$X ${Y} "quotes" \' single # = 水\n next line '
+if (recovery) {
+  production.services.api.environment.JWT_ACCESS_SECRET = literal + 'prod'
+  if (!stagingStack) {
+    containers['production-crm'] = {id:'production-crm',project:'eth-crm-production',service:'crm-production',image:`eth-crm:${oldTag}`,imageId:digest('e'),healthy:true,running:true}
+    images[`eth-crm:${oldTag}`] = {id:digest('e'),revision:oldSha}
+    add('production-postgres','eth-cms-production','postgres','postgres:17-bookworm')
+    for (const [svc, repo, digit] of [['api','eth-cms-api','c'],['cms','eth-cms-web','d']]) {
+      const image = `${repo}:${oldTag}`
+      images[image] = {id:digest(digit),revision:oldSha}
+      add(`production-${svc}`,'eth-cms-production',svc,image,digest(digit))
+    }
+  }
+  for (const [key, item] of Object.entries(containers)) {
+    if (item.project !== `eth-cms-${scope}` && !(scope === 'production' && item.project === 'eth-web') && ![`eth-web-${scope}`, `eth-crm-${scope}`].includes(item.project)) continue
+    const id = createHash('sha256').update(key).digest('hex')
+    // Production CMS requires a running gateway web container, even at first deploy.
+    if ((scenario.endsWith('_bootstrap') && ['api','cms'].includes(item.service)) ||
+        (recoveryBootstrapSuccess && !['postgres', 'web'].includes(item.service))) { delete containers[key]; continue }
+    if (item.service === 'postgres') {
+      item.imageId = digest('f')
+      images['postgres:17-bookworm'] = {id:item.imageId,revision:oldSha}
+    }
+    item.id = id
+    delete containers[key]
+    containers[id] = item
+  }
+}
 if (scenario === 'invalid_environment') production.services.api.environment.SPACES_ARTICLE_PREFIX = 'articles/staging'
 if (scenario === 'shared_secret') production.services.api.environment.JWT_ACCESS_SECRET = 's'.repeat(40)
 const initial = { scenario, sha, productionSha, sourceTree, tag, oldTag, images, containers, production,
-  staging: configuration(false), stagingArtifacts, scope, requestedSha, v2, mutations: [], probes: [], fetches: [], counter: 0,
+  staging: configuration(false), stagingArtifacts, scope, requestedSha, v2, recovery, literal, mutations: [], probes: [], fetches: [], counter: 0,
   volumes: Object.fromEntries(['staging', 'production'].map(env => [`eth-cms-${env}_postgres_data`, `sentinel-${env}`])) }
 
 fs.mkdirSync('/test/bin', { recursive: true })
@@ -147,7 +179,7 @@ const file='/test/state.json';const state=JSON.parse(fs.readFileSync(file,'utf8'
 let args=process.argv.slice(2);let cwd='';if(args[0]==='-C'){cwd=args[1];args=args.slice(2);}
 if(args[0]==='fetch'){
  if(state.v2){
-   const branch=state.fetches.length===0?(state.scope==='staging'?'staging':'main'):'staging';
+   const branch=state.scope==='staging'?'staging':state.fetches.length%2===0?'main':'staging';
    if(args.at(-1)!=='+refs/heads/'+branch+':refs/remotes/origin/'+branch)throw new Error('Wrong fetch refspec');
    state.fetches.push(branch);fs.writeFileSync(file,JSON.stringify(state));
  }
@@ -203,9 +235,54 @@ fs.writeFileSync('/test/bin/docker', `#!/usr/local/bin/node
 const fs=require('node:fs');const {spawnSync}=require('node:child_process');
 const statePath='/test/state.json';const state=JSON.parse(fs.readFileSync(statePath,'utf8'));
 const args=process.argv.slice(2);const save=()=>fs.writeFileSync(statePath,JSON.stringify(state));
+const hash=value=>require('node:crypto').createHash('sha256').update(value).digest('hex');
 const value=flag=>args[args.indexOf(flag)+1];const last=args[args.length-1];
 const lookup=(project,service)=>Object.values(state.containers).filter(item=>item.project===project&&item.service===service&&item.running);
 const mutate=action=>{state.mutations.push(action);save();};
+const repo={api:'eth-cms-api',cms:'eth-cms-web',migrate:'eth-cms-api-migrate',web:'eth-web-web','staging-web':'eth-web-staging','crm-staging':'eth-crm','crm-production':'eth-crm'};
+const defaults={Env:['PATH=/bin','NODE_ENV=production'],Cmd:['node','index.mjs'],Entrypoint:['docker-entrypoint.sh'],User:'node',WorkingDir:'/app'};
+const netId=net=>hash(net);
+const model=(project,tag,old)=>{
+ const scope=project.endsWith('-staging')?'staging':'production';
+ const cms=project.startsWith('eth-cms-');const web=project.startsWith('eth-web');
+ const names=cms?['api','cms','postgres','migrate']:web?[scope==='staging'?'staging-web':'web']:['crm-'+scope];
+ const cfg=JSON.parse(JSON.stringify(state[scope])); const networks={}; const services={};
+ const addNet=(nets,key,name,aliases)=>{nets[key]=aliases.length?{aliases}:null;networks[key]={name};};
+ for(const name of names){
+  let environment={...(cfg.services[name==='migrate'?'api':name]?.environment??{})};
+  if(name==='api'||name==='migrate'){
+   environment.JWT_ACCESS_SECRET=scope==='production'?state.literal+'prod':state.literal+'stage';
+   if(!old&&state.scenario.endsWith('_rotate'))environment.JWT_ACCESS_SECRET+='revoked';
+  }
+  if(name==='cms'&&old)environment.NUXT_API_BASE_URL='http://api-old:3001';
+  const nets={};
+  if(cms)addNet(nets,'internal',project+'_internal',[]);
+  if(name==='api'||web)addNet(nets,'egress','eth-cms-'+scope+'_egress',[]);
+  if(name==='cms'||web||!cms)addNet(nets,'gateway','eth-web_default',name==='web'&&old?[]:[name==='cms'?'cms-'+scope:name==='staging-web'?'web-staging':name]);
+  if(web){environment={NUXT_API_BASE_URL:old?'http://api-old:3001':'http://api:3001',NUXT_PUBLIC_SITE_URL:old?'https://old.example':'https://dummy.example',NUXT_DUCKING_SIGNING_SECRET:scope==='production'?'new-fixture':'fixture'};}
+  const healthcheck={test:['CMD','node','-e',"fetch('http://127.0.0.1:"+(name==='api'?'3001/health':'3000/api/health')+"').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval:old?'15s':'30s',retries:5};
+  services[name]={image:name==='postgres'?'postgres:17-bookworm':repo[name]+':'+tag,environment:Object.fromEntries(Object.entries(environment).map(([k,v])=>[k,v.replaceAll('$','$$$$')])),networks:nets,healthcheck,restart:'unless-stopped',logging:{driver:'json-file',options:{'max-size':'10m','max-file':'3'}}};
+ }
+ return {name:project,services,networks};
+};
+const describe=(item,config)=>{
+ const svc=config.services[item.service];const labels={};const name=item.project+'-'+item.service+'-1';
+ const networks=Object.fromEntries(Object.entries(svc.networks).map(([k,v])=>{const name=config.networks[k].name;return [name,{NetworkID:netId(name),Aliases:[item.project+'-'+item.service+'-1',item.service,...(v?.aliases??[])]}];}));
+ const image=state.images[item.image]??Object.values(state.images).find(x=>x.id===item.imageId);
+ if(image)labels['org.opencontainers.image.revision']=image.revision;
+ const Env=Object.entries({...Object.fromEntries(defaults.Env.map(v=>v.split('='))),...Object.fromEntries(Object.entries(svc.environment).map(([k,v])=>[k,v.replaceAll('$$','$')]))}).map(([k,v])=>k+'='+v);
+ return {Id:item.id,Name:'/'+name,Image:item.imageId,State:{Status:'running',Health:{Status:item.healthy?'healthy':'unhealthy'}},Mounts:[],
+  Config:{...defaults,Hostname:item.id.slice(0,12),Env,Image:item.image,Labels:{...labels,'com.docker.compose.project':item.project,'com.docker.compose.service':item.service,'com.docker.compose.oneoff':'False'},Healthcheck:{Test:svc.healthcheck.test,Interval:parseInt(svc.healthcheck.interval)*1e9,Retries:5}},
+  HostConfig:{Runtime:'runc',IpcMode:'private',CgroupnsMode:'private',NetworkMode:Object.keys(networks).sort()[0],MaskedPaths:['/proc/keys'],ReadonlyPaths:['/proc/bus'],RestartPolicy:{Name:svc.restart,MaximumRetryCount:0},LogConfig:{Type:svc.logging.driver,Config:svc.logging.options}},NetworkSettings:{Networks:networks}};
+};
+if(state.recovery){
+ if(args.some(a=>a.includes('fixture-private-')))throw new Error('secret in Docker argv');
+ if(args[0]==='inspect'&&args[1]==='--type'&&args[2]==='network'){console.log(JSON.stringify([{Id:netId(last)}]));process.exit(0);}
+ if(args[0]==='inspect'&&args[1]==='--type'&&args[2]==='container'){
+  const item=state.containers[last];if(!item)process.exit(1);
+  console.log(JSON.stringify([describe(item,item.model??model(item.project,state.oldTag,true))]));process.exit(0);
+ }
+}
 if(args[0]==='network'&&args[1]==='inspect')process.exit(0);
 if(args[0]==='builder'){if(args.includes('--help'))console.log('--keep-storage');process.exit(0);}
 if(args[0]==='info'){console.log('/test');process.exit(0);}
@@ -231,11 +308,13 @@ if(args[0]==='ps'){
  const filters=args.filter((arg,index)=>args[index-1]==='--filter');
  const project=filters.find(arg=>arg.startsWith('label=com.docker.compose.project=')).split('=').pop();
  const service=filters.find(arg=>arg.startsWith('label=com.docker.compose.service=')).split('=').pop();
- const ids=lookup(project,service).map(item=>item.id);if(ids.length)console.log(ids.join('\\n'));process.exit(0);
+ const ids=(state.recovery&&args.includes('--all')?Object.values(state.containers).filter(i=>i.project===project&&i.service===service):lookup(project,service)).map(item=>item.id);if(ids.length)console.log(ids.join('\\n'));process.exit(0);
 }
 if(args[0]==='image'&&args[1]==='inspect'){
  const image=state.images[last]??Object.values(state.images).find(image=>image.id===last);if(!image)process.exit(1);
+ if(state.recovery&&state.scenario.endsWith('_missing_image')&&last===image.id&&image.revision==='b'.repeat(40))process.exit(1);
  if(args.includes('--format'))console.log(value('--format').includes('.Id')?image.id:image.revision);
+ else if(state.recovery)console.log(JSON.stringify([{Id:image.id,RepoTags:Object.keys(state.images).filter(ref=>state.images[ref].id===image.id && !ref.startsWith('sha256:')),Config:{...defaults,Labels:{'org.opencontainers.image.revision':image.revision}}}]));
  process.exit(0);
 }
 if(args[0]==='inspect'){
@@ -261,8 +340,8 @@ if(args[0]==='exec'){
  if(args.some(arg=>arg.includes('pg_dump'))){mutate('backup');if(state.scenario==='backup_failure')process.exit(1);process.stdout.write('PGDMP-test-backup');process.exit(0);}
  if(args.includes('node')){
    const item=state.containers[args[1]];if(!item)throw new Error('Unexpected probe container');
-   const failed=last==='/artikel' && (state.scenario==='stack_partial'&&item.image==='eth-web-web:'+state.productionSha.slice(0,12)||state.scenario==='staging_web_probe'&&item.image==='eth-web-staging:'+state.tag)
-     || last==='/login'&&state.scenario==='staging_crm_probe'&&item.image==='eth-crm:'+state.tag;
+   const failed=last==='/artikel' && (state.scenario==='stack_partial'&&item.image==='eth-web-web:'+state.productionSha.slice(0,12)||state.scenario==='staging_web_probe'&&item.image==='eth-web-staging:'+state.tag||state.scenario.endsWith('_recovery_web')&&item.image.endsWith(state.requestedSha.slice(0,12)))
+     || last==='/login'&&(state.scenario==='staging_crm_probe'||state.scenario.endsWith('_recovery_crm'))&&item.image==='eth-crm:'+state.tag;
    state.probes.push([item.project,item.image,last,failed]);save();process.exit(failed?1:0);
  }
  throw new Error('Unexpected exec boundary');
@@ -274,6 +353,29 @@ if(args[0]==='compose'){
    'eth-web-staging':['web-staging',['staging-web']], 'eth-web':['web-production',['web']],
    'eth-crm-staging':['crm-staging',['crm-staging']], 'eth-crm-production':['crm-production',['crm-production']],
  }[project];
+ if(state.recovery){
+  const file=value('--file'); const rollback=file.endsWith('/snapshot/compose.json');
+  if(command==='config'){
+   if(state.scenario.endsWith('_drift')&&project.startsWith('eth-crm-')&&args.includes('json')&&file.startsWith('/etc/')){
+    const item=Object.values(state.containers).find(i=>i.project==='eth-cms-'+state.scope&&i.service==='api');
+    if(item){const id=hash(item.id+'drift');delete state.containers[item.id];item.id=id;state.containers[id]=item;save();}
+   }
+   if(args.includes('json'))console.log(JSON.stringify(rollback?JSON.parse(fs.readFileSync(file)):model(project,process.env.IMAGE_TAG,file.startsWith('/etc/')&&!fs.readFileSync(file,'utf8').includes('Select one fixed profile'))));
+   process.exit(0);
+  }
+  if(command==='up'&&rollback){
+   if(process.env.IMAGE_TAG||!args.includes('--force-recreate')||args.slice(start+1,start+7).join(' ')!=='--detach --no-build --pull never --no-deps --force-recreate')throw new Error('unsafe rollback invocation');
+   if(state.scenario.endsWith('_replay_fail'))process.exit(42);
+   const saved=JSON.parse(fs.readFileSync(file));
+   for(const service of args.slice(start+7)){
+    for(const item of lookup(project,service))delete state.containers[item.id];
+    const id=hash(service+'-'+(++state.counter));const image=saved.services[service].image;
+    state.containers[id]={id,project,service,image,imageId:image,healthy:true,running:true,model:saved,networks:Object.fromEntries(Object.entries(saved.services[service].networks).map(([k,v])=>[saved.networks[k].name,v?.aliases??[]]))};
+    state.mutations.push('replay-'+service);
+   }
+   save();process.exit(0);
+  }
+ }
  if(state.v2){
    if(!target||value('--profile')!==target[0]||value('--env-file')!=='/dev/null')throw new Error('Wrong project/profile/env file: '+args);
    const other=state.scope==='staging'?'production':'staging';
@@ -301,10 +403,10 @@ if(args[0]==='compose'){
   for(const service of services){
    for(const item of lookup(project,service))delete state.containers[item.id];
     const tag=process.env.IMAGE_TAG;const image=service==='postgres'?'postgres:17-bookworm':({ api:'eth-cms-api:',cms:'eth-cms-web:',web:'eth-web-web:','staging-web':'eth-web-staging:','crm-staging':'eth-crm:','crm-production':'eth-crm:' }[service])+tag;
-   const id='new-'+service+'-'+(++state.counter);
+   const label='new-'+service+'-'+(++state.counter);const id=state.recovery?hash(label):label;
     const candidate=tag===state.tag;
     const healthy=!(candidate && (service==='cms'&&['bootstrap_failure','rollback','merge_rollback'].includes(state.scenario)||
-      service==='api'&&state.scenario==='staging_api_health'||service==='staging-web'&&state.scenario==='staging_web_health'));
+      service==='api'&&(state.scenario==='staging_api_health'||state.scenario.endsWith('_recovery_api')||state.scenario.endsWith('_replay_fail')||state.scenario.endsWith('_bootstrap'))||service==='cms'&&state.scenario.endsWith('_recovery_cms')||service==='staging-web'&&state.scenario==='staging_web_health'));
     const networks={};
     let apiUrl;
     if(target[0]==='cms'){
@@ -325,7 +427,7 @@ if(args[0]==='compose'){
       networks['eth-web_default']=[service];
       if(candidate&&state.scenario==='staging_crm_alias')networks['eth-web_default'].push('crm-production');
     }
-    state.containers[id]={id,project,service,image,imageId:state.images[image]?.id??id,healthy,running:true,networks,apiUrl};
+    state.containers[id]={id,project,service,image,imageId:state.images[image]?.id??id,healthy,running:true,networks,apiUrl,...(state.recovery?{model:model(project,tag,false)}:{})};
    state.mutations.push('start-'+service+'-'+tag);
   }save();process.exit(0);
  }
@@ -368,6 +470,7 @@ if (v2) {
     else {
       fs.writeFileSync(`${webDir}/site-url`, 'https://dummy.example\n')
       fs.writeFileSync(`${webDir}/ducking-signing-secret-gateway`, 'new-fixture\n', { mode: 0o600 })
+      fs.writeFileSync(`${webDir}/recaptcha.env`, 'NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=synthetic-public-site-key\n', { mode: 0o600 })
     }
     fs.writeFileSync(`${crmDir}/crm.compose.yaml`, '# previous crm config\n')
     if (!['stack_missing_crm', 'staging_missing_crm'].includes(scenario)) fs.writeFileSync(`${crmDir}/ready`, '')
@@ -380,18 +483,236 @@ if (v2) {
     fs.writeFileSync(entry, `export ETH_RELEASE_SCOPE=staging ETH_RELEASE_TARGET=stack\nexec /bin/bash ${bundle}/helper.sh\n`)
   }
 }
+if (recovery) {
+  fs.symlinkSync('/usr/local/bin/python3', '/usr/bin/python3')
+  fs.mkdirSync('/etc/eth-release', { mode: 0o700 })
+  fs.writeFileSync('/etc/eth-release/config-recovery-enabled', scenario.endsWith('_invalid') ? 'enabled' : 'enabled\n', {mode:0o600})
+  if (scenario.endsWith('_mismatch')) fs.copyFileSync('/work/deploy/compose/apps.compose.yaml', `/etc/eth-cms/${scope}/cms.compose.yaml`)
+}
+const operatorFiles = recovery ? [
+  ...['api', 'cms', 'postgres'].map(name => `/etc/eth-cms/${scope}/${name}.env`),
+  ...(scope === 'production' ? ['/etc/eth-web/site-url', '/etc/eth-web/ducking-signing-secret-gateway', '/etc/eth-web/recaptcha.env'] : ['/etc/eth-web/staging/ducking.env']),
+] : []
+const operatorBaseline = operatorFiles.map(file => fs.readFileSync(file))
 const runner = scenario === 'staging_lock' ? '/usr/bin/flock' : '/bin/bash'
 const arguments_ = scenario === 'staging_lock'
   ? ['--exclusive', '/run/lock/eth-cms-staging-deploy.lock', '/bin/bash', helperPath]
   : [entry, ...(scenario === 'arguments' ? ['unexpected'] : [])]
-const result = spawnSync(runner, arguments_, {
-  input: scenario === 'invalid_revision' ? 'not-a-commit\n' : requestedSha + '\n',
-  encoding: 'utf8', timeout: 30_000,
+const invoke = (revision = requestedSha) => spawnSync(runner, arguments_, {
+  input: scenario === 'invalid_revision' ? 'not-a-commit\n' : revision + '\n',
+  encoding: 'utf8', timeout: recovery ? 120_000 : 30_000,
 })
+const result = invoke()
 const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
 const output = result.stdout + result.stderr
 assert.ifError(result.error)
 assert(!output.includes(prodPassword) && !output.includes(stagePassword), 'credentials leaked to output')
+if (recoverySuccess) {
+  const read = file => JSON.parse(fs.readFileSync(file))
+  const snapshotRoot = `/var/lib/eth-release/config-recovery/${scope}`
+  const services = { cms: ['api', 'cms'], web: [stagingStack ? 'staging-web' : 'web'], crm: [`crm-${scope}`] }
+  const projects = { cms: `eth-cms-${scope}`, web: stagingStack ? 'eth-web-staging' : 'eth-web', crm: `eth-crm-${scope}` }
+  const manifestRoot = { cms: '/var/lib/eth-cms-deploy/production/manifests', crm: `/var/lib/eth-crm-deploy/${scope}/manifests` }
+  const manifests = app => fs.existsSync(manifestRoot[app]) ? fs.readdirSync(manifestRoot[app]).sort().map(name => `${manifestRoot[app]}/${name}`) : []
+  const assertOutput = (run, expected) => {
+    assert.ifError(run.error)
+    const text = run.stdout + run.stderr
+    assert(![prodPassword, stagePassword, 'fixture-private-'].some(secret => text.includes(secret)), 'credentials leaked to output')
+    assert.equal(run.status, expected, text)
+    return text
+  }
+  const members = (state, app) => Object.fromEntries(Object.values(state.containers)
+    .filter(item => item.project === projects[app] && services[app].includes(item.service)).map(item => [item.service, item]))
+  const assertPackage = (app, role, current, baseline, revision, artifactSha) => {
+    const dir = `${snapshotRoot}/${app}`
+    const pointer = read(`${dir}/current.json`)
+    assert.match(pointer.attempt, /^[0-9a-f]{32}$/)
+    assert.equal(pointer.role, role)
+    assert(!fs.existsSync(`${dir}/in-flight.json`))
+    const folder = `${dir}/${pointer.attempt}`
+    assert.equal(read(`${folder}/result.json`).status, role === 'accepted' ? 'accept' : 'restored')
+    for (const [kind, state] of [['snapshot', baseline], [role, role === 'accepted' ? current : baseline]]) {
+      const filename = `${folder}/${kind}/manifest.json`
+      const modelFile = `${folder}/${kind}/compose.json`
+      const manifest = read(filename)
+      const model = read(modelFile)
+      assert.equal(fs.statSync(filename).mode & 0o777, 0o600)
+      assert.equal(fs.statSync(modelFile).mode & 0o777, 0o600)
+      assert.equal(manifest.checksum, createHash('sha256').update(fs.readFileSync(modelFile)).digest('hex'))
+      assert.equal(manifest.attempt, pointer.attempt)
+      assert.equal(manifest.role, kind)
+      assert.equal(manifest.sourceSha, revision)
+      const live = members(state, app)
+      assert.deepEqual(Object.keys(manifest.baseline).sort(), Object.keys(live).sort())
+      assert.deepEqual(Object.keys(model.services).sort(), Object.keys(live).sort())
+      for (const [service, item] of Object.entries(live)) {
+        assert.equal(manifest.baseline[service].container, item.id)
+        assert.equal(manifest.baseline[service].image, item.imageId)
+        assert.equal(model.services[service].image, item.imageId)
+        assert.equal(manifest.baseline[service].revision, kind === 'accepted' ? artifactSha :
+          Object.values(state.images).find(image => image.id === item.imageId).revision)
+      }
+    }
+    return pointer
+  }
+  const assertMarkers = expected => {
+    for (const [app, revision] of Object.entries(expected)) assert.equal(fs.readFileSync(markerPath(app), 'utf8'), `${revision}\n`, app)
+  }
+  const assertManifests = (live, previous, revision, artifactSha, previousTag, previousArtifactSha, before = {}) => {
+    for (const app of ['cms', 'crm']) {
+      if (stagingStack && app === 'cms') {
+        assert.deepEqual(manifests(app), []) // CMS manifests are production-only.
+        continue
+      }
+      const added = manifests(app).filter(file => !(before[app] ?? []).includes(file))
+      assert.equal(added.length, 1, app)
+      const manifest = read(added[0])
+      assert.equal(manifest.sourceSha, revision)
+      assert.equal(manifest.artifactSourceSha, artifactSha)
+      if (app === 'cms') {
+        assert.equal(manifest.previousImageTag, previousTag)
+        assert.equal(manifest.apiImageId, members(live, app).api.imageId)
+        assert.equal(manifest.cmsImageId, members(live, app).cms.imageId)
+      } else {
+        assert.equal(manifest.previousArtifactSha, previousArtifactSha)
+        assert.equal(manifest.previousImageId, members(previous, app)[`crm-${scope}`]?.imageId ?? '')
+        assert.equal(manifest.imageId, members(live, app)[`crm-${scope}`].imageId)
+      }
+    }
+  }
+  const allMarkers = revision => Object.fromEntries(['cms', 'web', 'crm', 'stack'].map(app => [app, revision]))
+  const assertProtected = state => {
+    assert.deepEqual(operatorFiles.map(file => fs.readFileSync(file)), operatorBaseline)
+    assert.deepEqual(state.volumes, initial.volumes)
+    for (const item of Object.values(initial.containers).filter(x=>x.service==='postgres'||x.service==='cloudflared')) assert.deepEqual(state.containers[item.id], item)
+  }
+  assertOutput(result, 0)
+  assertMarkers(allMarkers(requestedSha))
+  const firstPointers = Object.fromEntries(Object.keys(services).map(app => [app, assertPackage(app, 'accepted', final, initial, requestedSha, app === 'web' ? requestedSha : sha)]))
+  assertManifests(final, initial, requestedSha, sha, recoveryBootstrapSuccess ? '' : oldTag, recoveryBootstrapSuccess ? '' : oldSha)
+  assertProtected(final)
+  if (!recoveryBootstrapSuccess) {
+    const next = read('/test/state.json')
+    next.sha = 'f'.repeat(40)
+    next.productionSha = 'c'.repeat(40)
+    next.requestedSha = stagingStack ? next.sha : next.productionSha
+    next.tag = next.sha.slice(0, 12)
+    // New candidate artifacts must differ from the ones captured in accepted.
+    for (const repo of Object.keys(next.stagingArtifacts)) {
+      const id = 'sha256:' + createHash('sha256').update(`${repo}:${next.tag}`).digest('hex')
+      next.images[`${repo}:${next.tag}`] = {id, revision: next.sha}
+      if (!stagingStack) {
+        const item = Object.values(next.containers).find(x => x.project.endsWith('-staging') && x.image === `${repo}:${tag}`)
+        if (item) Object.assign(item, {image:`${repo}:${next.tag}`, imageId:id})
+      }
+    }
+    if (!stagingStack) next.images[`eth-web-web:${next.requestedSha.slice(0, 12)}`] = {id: digest('b'), revision: next.requestedSha}
+    const failedApp = stagingStack ? 'crm' : 'cms'
+    next.scenario = stagingStack ? 'staging_recovery_crm' : 'stack_recovery_api'
+    fs.writeFileSync('/test/state.json', JSON.stringify(next))
+    assert.match(assertOutput(invoke(next.requestedSha), 1), /rollback succeeded from verified snapshot/)
+    const restored = read('/test/state.json')
+    assertMarkers(stagingStack ? { ...allMarkers(requestedSha), cms: next.requestedSha, web: next.requestedSha } : allMarkers(requestedSha))
+    const replayed = assertPackage(failedApp, 'snapshot', restored, final, next.requestedSha)
+    assert.notEqual(replayed.attempt, firstPointers[failedApp].attempt)
+    assert.deepEqual(restored.mutations.slice(final.mutations.length).filter(x=>x.startsWith('replay-')), services[failedApp].map(service => `replay-${service}`))
+    for (const [service, item] of Object.entries(members(restored, failedApp))) {
+      assert.equal(item.image, members(final, failedApp)[service].imageId) // Config.Image is now an exact ID.
+    }
+    for (const app of Object.keys(services).filter(app => app !== failedApp)) {
+      if (stagingStack) {
+        assertPackage(app, 'accepted', restored, final, next.requestedSha, next.sha)
+      } else {
+        assert.deepEqual(read(`${snapshotRoot}/${app}/current.json`), firstPointers[app])
+        assert.deepEqual(members(restored, app), members(final, app))
+        assert(!fs.existsSync(`${snapshotRoot}/${app}/in-flight.json`))
+      }
+    }
+    assertProtected(restored)
+    const before = Object.fromEntries(['cms','crm'].map(app => [app, manifests(app)]))
+    if (!stagingStack) {
+      // The exact images remain available after replay, even without local tags.
+      for (const repo of ['eth-cms-api','eth-cms-web']) {
+        const ref = `${repo}:${tag}`
+        restored.images[restored.images[ref].id] = restored.images[ref]
+        delete restored.images[ref]
+      }
+    }
+    restored.scenario = scenario
+    fs.writeFileSync('/test/state.json', JSON.stringify(restored))
+    assertOutput(invoke(next.requestedSha), 0)
+    const released = read('/test/state.json')
+    assertMarkers(allMarkers(next.requestedSha))
+    for (const app of Object.keys(services)) {
+      const pointer = assertPackage(app, 'accepted', released, restored, next.requestedSha, app === 'web' ? next.requestedSha : next.sha)
+      assert.notEqual(pointer.attempt, firstPointers[app].attempt)
+    }
+    assertManifests(released, restored, next.requestedSha, next.sha, stagingStack ? tag : sha, sha, before)
+    assertProtected(released)
+  }
+  console.log(`PASS ${scenario}`)
+  process.exit(0)
+}
+if (recovery) {
+  assert(!output.includes('fixture-private-'), 'literal credential leaked')
+  assert.equal(result.status, 1, output)
+  const snapshotRoot = `/var/lib/eth-release/config-recovery/${scope}`
+  const suffix = scenario.split('_recovery_')[1]
+  const replay = {api:['api','cms'],cms:['api','cms'],web:[scope==='production'?'web':'staging-web'],crm:[`crm-${scope}`]}[suffix]
+  if (replay) {
+    assert.match(output, /rollback succeeded from verified snapshot/, output + JSON.stringify(final.mutations))
+    assert.deepEqual(final.mutations.filter(x=>x.startsWith('replay-')), replay.map(x=>'replay-'+x))
+    assert.equal(final.mutations.filter(x=>x==='migration').length, 1)
+    const failed = suffix === 'api' || suffix === 'cms' ? 'cms' : suffix
+    const dir = `${snapshotRoot}/${failed}`
+    const pointer = JSON.parse(fs.readFileSync(`${dir}/current.json`))
+    assert.equal(pointer.role, 'snapshot')
+    assert(!fs.existsSync(`${dir}/in-flight.json`))
+    const snapshot = JSON.parse(fs.readFileSync(`${dir}/${pointer.attempt}/snapshot/compose.json`))
+    for (const service of replay) {
+      const live = Object.values(final.containers).find(x=>x.project===snapshot.name&&x.service===service)
+      assert(live && live.imageId===snapshot.services[service].image)
+      assert.deepEqual(live.model,snapshot)
+      assert.equal(snapshot.services[service].healthcheck.interval,'15s')
+    }
+    if (failed === 'cms') assert.equal(snapshot.services.api.environment.JWT_ACCESS_SECRET.replaceAll('$$','$'),literal+(scope==='production'?'prod':'stage'))
+    if (failed === 'web') assert.equal(snapshot.services[replay[0]].environment.NUXT_API_BASE_URL,'http://api-old:3001')
+    if (failed === 'web' || failed === 'crm') assert.equal(fs.readFileSync(markerPath('cms'),'utf8').trim(),requestedSha)
+    if (failed === 'crm') assert.equal(fs.readFileSync(markerPath('web'),'utf8').trim(),requestedSha)
+    assert.notEqual(fs.existsSync(markerPath(failed)) ? fs.readFileSync(markerPath(failed),'utf8').trim() : '', requestedSha)
+    if (suffix === 'web') {
+      // Same SHA but changed baseline after a partial success: new attempt and
+      // previous snapshot immutable; restored web is recognized from its pointer.
+      const file = `${dir}/${pointer.attempt}/snapshot/compose.json`
+      const before = fs.readFileSync(file)
+      const second = invoke()
+      assert.equal(second.status,1,second.stdout+second.stderr)
+      assert.match(second.stdout,/web rollback succeeded from verified snapshot/)
+      assert.deepEqual(fs.readFileSync(file),before)
+      assert.notEqual(JSON.parse(fs.readFileSync(`${dir}/current.json`)).attempt,pointer.attempt)
+    }
+  } else if (suffix === 'replay_fail') {
+    assert.match(output,/URGENT: API\/CMS configuration rollback failed/)
+    assert.equal(JSON.parse(fs.readFileSync(`${snapshotRoot}/cms/in-flight.json`)).status,'rollback-incomplete')
+    const second = invoke()
+    assert.match(second.stderr,/incomplete previous swap/)
+    assert.deepEqual(JSON.parse(fs.readFileSync('/test/state.json')).mutations, final.mutations)
+  } else if (suffix === 'bootstrap') {
+    assert.match(output,/first .* deployment failed; removing only new application containers/)
+    assert.deepEqual(final.mutations.slice(-4), ['migration','start-api-'+tag,'stop-applications','rm-applications'])
+    assert(!Object.values(final.containers).some(x=>x.project===`eth-cms-${scope}`&&['api','cms'].includes(x.service)))
+    assert(!fs.existsSync(`${snapshotRoot}/cms/in-flight.json`))
+  } else {
+    assert.deepEqual(final.mutations,[],output)
+    assert.match(output, suffix === 'invalid' ? /invalid configuration recovery flag/ : suffix === 'rotate' ? /requires maintenance/ : suffix === 'drift' ? /container or image drifted/ : /not reproducible/)
+  }
+  assert.deepEqual(operatorFiles.map(file => fs.readFileSync(file)), operatorBaseline)
+  assert.deepEqual(final.volumes,initial.volumes)
+  for (const item of Object.values(initial.containers).filter(x=>x.service==='postgres'||x.service==='cloudflared')) assert.deepEqual(final.containers[item.id],item)
+  assert.notEqual(fs.existsSync(markerPath('stack')) ? fs.readFileSync(markerPath('stack'),'utf8').trim() : '', requestedSha)
+  console.log(`PASS ${scenario}`)
+  process.exit(0)
+}
 if (v2 && scenario !== 'stack_wrong_scope') {
   assert.deepEqual(final.fetches, scope === 'staging' ? ['staging'] : ['main', 'staging'], output)
   assert.match(output, new RegExp(`running v2 ${stack ? 'stack' : 'cms'}/${scope} from immutable release ${requestedSha}`))

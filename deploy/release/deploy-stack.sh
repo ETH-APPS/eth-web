@@ -45,6 +45,7 @@ for name in "${locks[@]}"; do
 done
 unset component
 [[ "$(git_as_ethapps "$REPO_DIR" rev-parse --verify "refs/remotes/origin/${branch}^{commit}")" == "$TARGET_SHA" ]] || fail 'branch head moved'
+recovery_init
 docker network inspect "$GATEWAY_NETWORK" >/dev/null
 for component in "${components[@]}"; do
   configure "$component" "$SCOPE"
@@ -53,8 +54,8 @@ for component in "${components[@]}"; do
     web) web_environment ;;
     crm) root_file "/etc/eth-crm/${SCOPE}/ready" 644 "CRM ${SCOPE} provisioning incomplete (readiness marker)" ;;
   esac
-  compose "$TARGET_SHA" config --quiet
   verify_compose_target "$COMPOSE_PATH"
+  if [[ "$RECOVERY_ENABLED" == true ]]; then recovery_prepare; else compose "$TARGET_SHA" config --quiet; fi
 done
 
 completed=()
@@ -64,6 +65,7 @@ for component in "${components[@]}"; do
   (
     trap - EXIT
     configure "$component" "$SCOPE"
+    recovery_guard
     sync_compose
     "release_$component"
   )
