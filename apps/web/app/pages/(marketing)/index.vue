@@ -153,3 +153,7 @@ useSeoMeta({
     />
   </div>
 </template>
+
+<style>
+.grecaptcha-badge { visibility: hidden; }
+</style>
