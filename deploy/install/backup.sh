@@ -17,7 +17,7 @@ if [[ "$action" == install ]]; then
   git_read() {
     runuser -u ethapps -- env -i HOME=/home/ethapps PATH=/usr/bin:/bin git -C /opt/eth-web "$@"
   }
-  for source in ops/backup/{backup.py,offsite.py,policy.json} systemd/eth-postgres-backup.{service,timer}; do
+  for source in ops/backup/{backup.py,offsite.py,healthchecks.py,policy.json} systemd/eth-postgres-backup.{service,timer}; do
     entry="$(git_read ls-tree "$revision" -- "deploy/$source")"
     [[ "$entry" =~ ^100(644|755)\ blob\ [a-f0-9]{40}$'\t' && "${entry#*$'\t'}" == "deploy/$source" ]] \
       || { echo 'Unsafe or missing backup source' >&2; exit 1; }
@@ -44,7 +44,8 @@ state = Path('/var/lib/eth-backup-install')
 program = Path('/usr/local/lib/eth-release/backup-v2')
 policy = Path('/etc/eth-release/database-backup-policy.json')
 output = Path('/var/backups/eth-cms/production/scheduled')
-entries = {name: program / name for name in ('backup.py', 'offsite.py')}
+program_names = ('backup.py', 'offsite.py', 'healthchecks.py')
+entries = {name: program / name for name in program_names}
 entries.update({name: Path('/etc/systemd/system') / name for name in
                 ('eth-postgres-backup.service', 'eth-postgres-backup.timer')})
 env = {'PATH': os.environ['PATH'], 'HOME': '/root', 'LC_ALL': 'C'}
@@ -135,9 +136,24 @@ def snapshot():
 def read_snapshot(folder):
     check(folder, directory=True, mode=0o700)
     check(folder / 'manifest.json', mode=0o600)
-    manifest = json.loads((folder / 'manifest.json').read_bytes())['files']
-    if set(manifest) != set(entries):
+    def unique_object(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise RuntimeError('Duplicate snapshot key')
+        return result
+
+    data = json.loads((folder / 'manifest.json').read_bytes(), object_pairs_hook=unique_object)
+    if (not isinstance(data, dict) or set(data) != {'source_sha', 'files'}
+            or not isinstance(data['source_sha'], str) or len(data['source_sha']) != 40
+            or any(c not in '0123456789abcdef' for c in data['source_sha'])):
+        raise RuntimeError('Invalid snapshot manifest')
+    manifest = data['files']
+    legacy_names = set(entries) - {'healthchecks.py'}
+    if not isinstance(manifest, dict) or set(manifest) not in (set(entries), legacy_names):
         raise RuntimeError('Invalid snapshot allowlist')
+    if {path.name for path in folder.iterdir()} != {'manifest.json'} | {
+            name for name, digest in manifest.items() if digest is not None}:
+        raise RuntimeError('Unexpected snapshot contents')
     for name, digest in manifest.items():
         item = folder / name
         if digest is None:
@@ -147,7 +163,8 @@ def read_snapshot(folder):
             check(item, mode=0o600)
             if sha(item) != digest:
                 raise RuntimeError('Snapshot checksum mismatch')
-    return manifest
+    # A legacy package cannot have the monitoring module; remove it on restore.
+    return {name: manifest.get(name) for name in entries}
 
 
 def replace(source, destination, mode):
@@ -202,7 +219,7 @@ def main():
             print(f'Backup program and units restored from snapshot {revision}; timer remains disabled.')
             return
         directory(output, 0o700)
-        for name in ('backup.py', 'offsite.py'):
+        for name in program_names:
             compile((candidate / name).read_bytes(), name, 'exec')
         sys.dont_write_bytecode = True
         spec = importlib.util.spec_from_file_location('eth_backup_install_check', candidate / 'backup.py')
@@ -211,7 +228,7 @@ def main():
         spec.loader.exec_module(module)
         had_policy = exists(policy)
         module.policy_at(policy if had_policy else candidate / 'policy.json')
-        # No read of recipient, credentials, gate receipt, or enable marker contents.
+        # Do not read or change recipient, credentials, receipts or monitoring config/flag.
         folder = snapshot()
         previous = read_snapshot(folder)
         print(f'Pre-update backup snapshot: {folder.name}', flush=True)

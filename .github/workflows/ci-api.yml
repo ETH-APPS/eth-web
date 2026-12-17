@@ -1,0 +1,96 @@
+name: Check API
+
+on:
+  pull_request:
+    branches: [dev, staging, main]
+    paths:
+      - 'apps/api/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - '.npmrc'
+      - '.pnpmfile.cjs'
+      - '.github/workflows/ci-api.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_DB: eth_api_ci_test
+          POSTGRES_USER: eth_api_ci
+          POSTGRES_PASSWORD: api-ci-fixture-only
+        ports:
+          - '5432/tcp'
+        options: >-
+          --label io.ethcargo.api-ci=true
+          --tmpfs /var/lib/postgresql/data:rw,size=256m
+          --health-cmd "pg_isready -h 127.0.0.1 -U eth_api_ci -d eth_api_ci_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Set up repository pnpm and cache its store
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: package.json
+          run_install: false
+          cache: true
+          cache_dependency_path: pnpm-lock.yaml
+
+      - name: Install API dependencies
+        run: pnpm --filter api install --frozen-lockfile
+
+      - name: Select the job database fixture
+        env:
+          API_CI_DB_CONTAINER: ${{ job.services.postgres.id }}
+          API_CI_DB_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          printf 'API_CI_DB_CONTAINER=%s\nAPI_CI_DB_PORT=%s\n' \
+            "$API_CI_DB_CONTAINER" "$API_CI_DB_PORT" >> "$GITHUB_ENV"
+
+      - name: Validate Prisma schema
+        run: bash apps/api/ci/run.sh db:validate
+
+      - name: Generate Prisma Client
+        run: bash apps/api/ci/run.sh db:generate
+
+      - name: Lint API
+        run: bash apps/api/ci/run.sh lint
+
+      - name: Full API typecheck
+        run: bash apps/api/ci/run.sh exec tsc --noEmit -p tsconfig.json
+
+      - name: Apply migrations to the job database
+        run: bash apps/api/ci/run.sh db:migrate:deploy
+
+      - name: Run API spec tests
+        run: bash apps/api/ci/run.sh test
+
+      - name: Run API HTTP and integration tests
+        run: bash apps/api/ci/run.sh test:e2e
+
+      - name: Build API
+        run: bash apps/api/ci/run.sh build

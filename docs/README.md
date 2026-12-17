@@ -24,6 +24,7 @@ agent terkena limit, menyelesaikan commit paket. Target dan batas tiap tahap ada
 | --- | --- |
 | Merapikan deployment sebelum pembahasan ulang | [Rencana struktur, transisi dan kriteria penerimaan](deployment-restructure-plan.md) |
 | Audit bertahap dan belajar memahami project | [README audit dan catatan pemahaman](audit/README.md) |
+| Menambahkan alarm backup di luar VM | [Handoff monitoring Healthchecks](deployment/database-backup-monitoring-handoff.md) dan [kontrak pengirim](deployment/database-backup-offsite.md#monitoring-healthchecks); kode lokal siap direview, belum dipasang atau diaktifkan |
 | Hasil inventaris repository, GitHub dan VM bertanggal | [Snapshot 13 Desember 2026](audit/inventory-2026-12-13.md) |
 | Pemeriksaan PR, build, test dan health tiap aplikasi | [Peta pemeriksaan CI 14 Desember 2026](audit/ci-checks-2026-12-14.md); pembahasan bertahap dimulai dari web |
 | Menjalankan semua aplikasi lokal / memperbaiki dependency | [Panduan development lokal](development.md) |
