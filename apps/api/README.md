@@ -44,6 +44,84 @@ fixture setelah selesai. Tidak ada tes browser atau akses layanan runtime.
 Node 24.18.1, pnpm 12.14.0, dan PostgreSQL 17 sintetis. Run GitHub belum terbukti.
 Required status checks dan aturan merge tidak diubah atau diverifikasi.
 
+## Rehearsal lokal kompatibilitas migration
+
+Gunakan **source artifact API yang sedang berjalan di production** sebagai
+baseline, bukan `HEAD^`, `origin/main`, atau marker source rilis. Pada snapshot
+17 Desember 2026, artifact API/CMS berasal dari
+`c3d32e51e876a3b75e9a108e819bcf5194f8a30c`; marker source rilisnya
+`d8005331fbdec3e2642b83265c035418231c294e`. Lihat
+[checklist migration](../../docs/deployment/release-flow.md#checklist-migration-sebelum-rilis).
+
+Dari root repository di macOS atau Linux, dengan Git, `tar`, Node 24, pnpm versi `packageManager`
+pada kedua revisi, dan Docker **lokal** di `/var/run/docker.sock` dengan image
+`postgres:17-bookworm` sudah tersedia:
+
+```sh
+node apps/api/test/migration-compat/run.mjs \
+  c3d32e51e876a3b75e9a108e819bcf5194f8a30c \
+  36a457f7eece5489e9a43dfb0fa9b21b7e5a8a08
+```
+
+Untuk rilis berikutnya, ganti kedua SHA dengan commit penuh yang benar. Kedua
+object harus tersedia lokal. Runner memakai `git archive`, bukan checkout;
+perubahan lokal tidak ikut kecuali konfigurasi dan skenario tes khusus ini.
+Masing-masing salinan memasang dependency berdasarkan lockfile sendiri dan
+generate Prisma Client sendiri. Opsional: `API_COMPAT_PNPM_STORE` menunjuk ke
+store pnpm berisi dependency yang sudah di-cache (path absolut; cache
+diprioritaskan, registry tetap mungkin diperlukan untuk metadata/dependency).
+Jika kedua lockfile sudah diverifikasi sebelumnya dan store lengkap, opsi
+`--offline-verified-lockfile` memakai store itu tanpa mengulang verifikasi
+metadata registry pnpm. Versi dan integrity lockfile tetap dipakai; opsi ini
+bukan untuk lockfile yang belum diverifikasi. Dependensi native/Prisma yang
+belum tersedia di cache masih dapat memerlukan pengunduhan tooling.
+Tambahkan `--check-api` untuk lint, typecheck, build, tes spec, dan suite e2e
+existing. Suite existing memakai container kedua, bukan database rehearsal.
+
+Runner membuat PG17 tmpfs dengan port acak di `127.0.0.1`. Sebelum operasi DB,
+runner memeriksa identitas container, image, tmpfs, mapping, dan (setelah init)
+identitas database. Tidak menggunakan dotenv, credential shell, DB existing,
+atau dump production. Scheduler live dimatikan; boundary Google, object
+storage, dan provider RMB dalam rehearsal diganti fixture yang gagal bila
+dipanggil. Hanya resource milik run ini yang dibersihkan. Setiap command
+berjalan di process group tersendiri. Timeout, `SIGINT`, atau `SIGTERM`
+memicu `SIGTERM` ke group itu, dengan eskalasi ke `SIGKILL` setelah dua
+detik bila perlu. Runner menunggu hingga dua detik lagi untuk konfirmasi.
+Cleanup tidak menghapus snapshot atau melanjutkan penghapusan container jika
+group belum dipastikan berhenti; log mencantumkan PGID, path snapshot, dan
+label container yang perlu diperiksa. Ini tidak mencakup proses yang sengaja
+pindah group/session atau penghentian paksa runner itu sendiri (`SIGKILL`).
+Simpan stdout/stderr untuk bukti review. Kegagalan migration, startup,
+assertion, pembatalan, atau cleanup berakhir nonzero.
+
+Regresi lifecycle lokal, tanpa Docker atau database:
+
+```sh
+node --test apps/api/test/migration-compat/command-scope.test.mjs
+```
+
+Urutan: `migrate deploy` baseline → baseline membuat artikel dan dua keyword
+(terhubung dan nullable) lewat HTTP → hentikan baseline → `migrate deploy`
+kandidat pada DB yang sama → kandidat membaca daftar, mengedit keyword
+terhubung, dan membuat keyword nullable → hentikan kandidat → jalankan
+baseline kembali, **tanpa restore atau down migration**. Baseline membaca
+artikel dan data hasil kandidat, menautkan keyword yang sebelumnya nullable,
+dan memeriksa ulang bahwa ID, nilai, serta relasi dari kandidat tetap utuh.
+Record awal bawaan migration bukan data pengguna dan diperbolehkan.
+
+Kedua SHA di contoh memiliki konfigurasi Prisma, schema, dan migration yang
+identik. Ini adalah jalur **tanpa migration baru** (`migrate deploy` kandidat
+tidak menambah entri ledger), bukan bukti kompatibilitas perubahan schema
+masa depan. Untuk migration fitur lain, tambahkan skenario HTTP bertahap
+serupa pada konfigurasi tes khusus dan daftar file yang disalin runner: buat
+data lama melalui baseline, baca/tulis representasi kandidat, lalu cek bacaan
+dan tulisan baseline serta keutuhan data kandidat. Jangan mengandalkan skenario
+glosarium untuk fitur yang tidak diperiksa.
+
+Rehearsal berurutan ini belum membuktikan dua versi menulis bersamaan,
+durasi/lock pada data besar, atau rollback konfigurasi/seluruh deployment.
+Tes hanya lokal, bukan gate CI atau jaminan semua migration berikutnya cocok.
+
 ## Database lokal
 
 Backend menggunakan PostgreSQL dan Prisma. Siapkan database lokal, lalu salin
