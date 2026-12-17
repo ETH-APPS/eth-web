@@ -195,6 +195,47 @@ and [file upload documentation](https://docs.nestjs.com/techniques/file-upload).
   visibility in the feature contract and OpenAPI. Reuse response DTO fields with
   Nest Swagger's mapped types when they describe the same public fields.
 
+## Database migrations and rollback compatibility
+
+For schema changes, backfills, or changes to values the application can store,
+review compatibility with the **immediately previous production application**.
+Record its actual artifact/source SHA and the candidate SHA; a branch name or
+the previous Git commit alone does not identify the deployed rollback target.
+
+- Do not rewrite or delete migrations already applied to a shared environment.
+  Add a new migration when a database change is needed.
+- Check whether the previous application can still read **and write** after
+  migration, including data written by the candidate. Adding a nullable column
+  or a default often helps, but is not proof of compatibility. Allowing nulls,
+  new enum values, changed JSON shapes, or new meanings can break old readers
+  without removing a column.
+- Split incompatible changes across releases. First deploy code that handles
+  both representations while new writes remain disabled. Enable the new data
+  behavior only after the previous production version also understands it.
+  Remove old fields/behavior in a later release once the rollback target no
+  longer requires them. Assess database locks and backfill cost separately.
+- Document the rollout order, activation point, compatible rollback target,
+  and recovery approach in the release review. If compatibility is unknown or
+  fails, do not present image rollback as a working recovery plan; revise the
+  rollout or agree an explicit maintenance/recovery plan before release.
+- Restoring a predeployment backup is a separate operator decision: it can
+  discard subsequent writes. Do not introduce automatic database restore as
+  the default response to application deployment failure.
+
+Evidence should include an upgrade of a disposable database populated with
+synthetic old-format data, candidate reads/writes, then previous-application
+reads/writes against the migrated database without restoring it. Use the
+previous version's own generated client. Select representative feature/API
+cases and preserve new data; a healthy process or `SELECT 1` is insufficient.
+Never use an operational database, production dump, or live provider for this
+compatibility test.
+
+This is a review policy adopted on 17 December 2026. The existing API CI tests
+the candidate against a fresh migrated database; it does **not** yet enforce
+the previous-version compatibility scenario. Record that gap rather than
+claiming the new policy is already an automated gate. Follow the
+[migration release checklist](deployment/release-flow.md#checklist-migration-sebelum-rilis).
+
 ## Integration and API testing
 
 New automated coverage should use **integration/API tests**. Standalone unit tests
