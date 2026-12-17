@@ -1,0 +1,61 @@
+name: Check CMS
+
+on:
+  pull_request:
+    branches: [dev, staging, main]
+    paths:
+      - 'apps/cms/**'
+      - 'packages/ui/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - '.npmrc'
+      - '.pnpmfile.cjs'
+      - '.github/workflows/ci-cms.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cms-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Set up repository pnpm and cache its store
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: package.json
+          run_install: false
+          cache: true
+          cache_dependency_path: pnpm-lock.yaml
+
+      - name: Install CMS and workspace dependencies
+        run: pnpm --filter 'cms...' install --frozen-lockfile
+
+      - name: Typecheck CMS
+        run: pnpm --filter cms typecheck
+
+      - name: Build CMS
+        run: pnpm --filter cms build
+
+      - name: Run CMS HTTP tests
+        # Leave the existing CHROME_BIN-gated case skipped in this HTTP-only job.
+        env:
+          CHROME_BIN: ''
+        run: pnpm --filter cms test:http

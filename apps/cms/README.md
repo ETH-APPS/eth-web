@@ -1,9 +1,44 @@
 # ETH Cargo CMS
 
-Dashboard internal berbasis Nuxt. Layout dashboard, UI login, dan form create
-artikel sudah tersedia. Login, session HttpOnly, refresh token, logout, dan
-penjagaan route sudah terhubung ke API. Data kategori/tag/banner, upload media,
-editor Tiptap, dan penerbitan artikel dikerjakan pada fase berikutnya.
+Dashboard internal berbasis Nuxt. Login, sesi HttpOnly, refresh token, logout,
+dan penjagaan route sudah terhubung ke API. CMS menyediakan editor Tiptap,
+draft dan penerbitan artikel, pengelolaan kategori/tag/banner dan media, serta
+pengaturan glosarium, margin kurs RMB, tarif kargo, dan halaman panduan impor.
+
+## CI CMS tahap pertama
+
+[Check CMS](../../.github/workflows/ci-cms.yml) berjalan di runner GitHub-hosted
+`ubuntu-latest` untuk PR ke `dev`, `staging`, atau `main` yang mengubah CMS,
+`packages/ui`, konfigurasi dependency root, atau workflow ini. Workflow juga
+bisa dipicu manual. Workflow ini tidak melakukan deployment.
+
+Untuk mengulang pemeriksaan dari root salinan bersih tanpa dotenv atau
+kredensial operasional, gunakan Node.js 24 dan pnpm `12.14.0`. Jalankan berurutan
+dan berhenti bila ada langkah gagal:
+
+```sh
+pnpm --filter 'cms...' install --frozen-lockfile &&
+pnpm --filter cms typecheck &&
+pnpm --filter cms build &&
+CHROME_BIN= pnpm --filter cms test:http
+```
+
+Filter `cms...` menyertakan `@eth/ui`, Nuxt Layer yang dibutuhkan CMS. Build
+harus selesai sebelum tes HTTP karena fixture menjalankan
+`.output/server/index.mjs`. `test:http` memilih lima file secara eksplisit:
+`auth-session.test.mjs`, `glossary.test.mjs`, `rmb-rate-settings.test.mjs`,
+`cargo-rates.test.mjs`, dan `import-guide.test.mjs`. Fixture menjalankan CMS
+dan API simulasi di loopback dengan akun dan secret sintetis. Tidak perlu
+PostgreSQL, API NestJS, bucket, provider nyata, atau kredensial aplikasi.
+
+Dengan `CHROME_BIN` kosong, tepat satu kasus browser existing di
+`cargo-rates.test.mjs` dilewati; kasus HTTP di file itu tetap dijalankan. Hasil
+CI ini bukan bukti UI/browser lulus. Script browser smoke lain dan integrasi
+`glossary-integration.mjs` (NestJS/PostgreSQL) tidak diikutkan.
+
+Workflow tidak otomatis menjadi required check. Pengaturan dan verifikasi gate
+merge terpisah di GitHub; jangan mewajibkan check ini tanpa memperhitungkan
+filter path, karena PR yang tidak memicunya dapat tertahan dengan status pending.
 
 ## Menjalankan lokal
 
