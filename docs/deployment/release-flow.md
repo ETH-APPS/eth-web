@@ -90,6 +90,42 @@ Timeout job tetap 120 menit staging dan 90 menit production: sampai dua kali
 durasi build, backup, migration dan maintenance pada penerimaan; tidak ada
 jaminan durasi atau rollback stack atomik dari fixture.
 
+## Checklist migration sebelum rilis
+
+**Aturan review disepakati 17 Desember 2026; belum merupakan gate otomatis.**
+Berlaku untuk perubahan schema, backfill, serta perubahan bentuk/nilai data
+yang dapat ditulis meskipun tidak ada DDL baru. Pedoman teknis ada di
+[backend guidelines](../backend-guidelines.md#database-migrations-and-rollback-compatibility).
+Isi bukti pada PR/review rilis, bukan mencentang berdasarkan keberadaan file.
+
+- [ ] Catat SHA kandidat serta artifact/source SHA production sebelumnya yang
+  benar-benar berjalan sebagai target rollback. Periksa kembali sebelum
+  promosi jika production sudah berubah sejak tes.
+- [ ] Tinjau SQL/schema dan penulisan data aplikasi: kolom/constraint baru,
+  rename/drop, null, enum/JSON, backfill, default, lock dan durasi. Migration
+  yang sudah diterapkan tidak diedit atau dihapus.
+- [ ] Pastikan aplikasi sebelumnya dapat membaca dan menulis pada DB hasil
+  migration, termasuk setelah kandidat menulis data baru. Catat endpoint/
+  skenario serta bukti tes; health/SELECT 1 bukan pengujian kecocokan ini.
+- [ ] Jika perlu beberapa rilis, tulis urutan kesiapan pembaca/penulis, kapan
+  fitur penulisan baru boleh aktif, dan kapan struktur lama boleh dihapus.
+  Jika belum cocok/terverifikasi, jangan mengandalkan rollback image; pecah
+  rollout atau sepakati rencana maintenance/pemulihan secara eksplisit.
+- [ ] Uji dengan PostgreSQL disposable dan data sintetis: siapkan schema/data
+  versi sebelumnya, terapkan migration kandidat, uji kandidat, lalu aplikasi
+  sebelumnya dengan client-nya sendiri pada DB yang sama tanpa restore.
+  Tidak memakai DB operasional, dump production atau provider nyata.
+- [ ] Catat backup pramigration dan rencana pemulihan terpisah, termasuk
+  penanganan data yang masuk setelah backup. Jangan otomatis restore database
+  hanya karena deployment aplikasi gagal. Catat juga batas rollback konfigurasi
+  dan stack; kecocokan database saja tidak memulihkan seluruh deployment.
+
+CI API sekarang membuktikan tes kandidat pada DB baru yang dimigration.
+Skenario versi lama → migration → kandidat → versi lama di atas **belum
+diimplementasikan otomatis**. Checklist ini menetapkan bukti yang dituju;
+hasil belum tersedia harus dinyatakan belum terverifikasi. Penambahan checklist
+tidak mengotorisasi migration, restore, deploy atau perubahan workflow.
+
 ## Riwayat launcher v1
 
 **Status 14 Desember 2026:** enam launcher versi antrean dari source
