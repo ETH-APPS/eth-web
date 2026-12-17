@@ -66,8 +66,12 @@ type ServiceId = typeof services[number]['id']
 const activeId = ref<ServiceId>('sea')
 const hoveredDesktopId = ref<ServiceId | null>(null)
 const focusedDesktopId = ref<ServiceId | null>(null)
-const desktopActiveId = computed(() => hoveredDesktopId.value ?? focusedDesktopId.value)
+const rotatingDesktopId = ref<ServiceId | null>(null)
+const desktopActiveId = computed(() => hoveredDesktopId.value ?? focusedDesktopId.value ?? rotatingDesktopId.value)
 const desktopActiveIndex = computed(() => services.findIndex(service => service.id === desktopActiveId.value))
+let desktopHoverMedia: MediaQueryList | undefined
+let pointerInsideDesktopMenu = false
+let desktopRotationTimer: ReturnType<typeof setInterval> | undefined
 
 const activeIndex = computed(() => {
   const index = services.findIndex(service => service.id === activeId.value)
@@ -97,9 +101,49 @@ function selectByIndex(index: number, moveFocus = true) {
   }
 }
 
+function stopDesktopRotation() {
+  clearInterval(desktopRotationTimer)
+  desktopRotationTimer = undefined
+}
+
+function restartDesktopRotation() {
+  stopDesktopRotation()
+  if (!desktopHoverMedia?.matches || pointerInsideDesktopMenu || focusedDesktopId.value !== null) {
+    return
+  }
+
+  desktopRotationTimer = setInterval(() => {
+    const nextService = services[(desktopActiveIndex.value + 1) % services.length]
+    if (nextService) {
+      rotatingDesktopId.value = nextService.id
+    }
+  }, 3000)
+}
+
+function updateDesktopRotationMedia() {
+  if (desktopHoverMedia?.matches) {
+    rotatingDesktopId.value = services[0].id
+  } else {
+    rotatingDesktopId.value = null
+    hoveredDesktopId.value = null
+    pointerInsideDesktopMenu = false
+  }
+  restartDesktopRotation()
+}
+
+function handleDesktopMenuPointerEnter(event: PointerEvent) {
+  if (event.pointerType !== 'touch' && desktopHoverMedia?.matches) {
+    pointerInsideDesktopMenu = true
+    stopDesktopRotation()
+  }
+}
+
 function handleDesktopPointerEnter(id: ServiceId, event: PointerEvent) {
-  if (event.pointerType !== 'touch' && window.matchMedia('(hover: hover)').matches) {
+  if (event.pointerType !== 'touch' && desktopHoverMedia?.matches) {
+    handleDesktopMenuPointerEnter(event)
     hoveredDesktopId.value = id
+    // Keep the last hovered item as the rotation starting point on menu exit.
+    rotatingDesktopId.value = id
   }
 }
 
@@ -108,28 +152,33 @@ function handleDesktopPointerLeave(event: PointerEvent) {
     return
   }
 
+  pointerInsideDesktopMenu = false
   hoveredDesktopId.value = null
 
-  if (!(document.activeElement instanceof HTMLElement && document.activeElement.matches(':focus-visible'))) {
+  if (!document.activeElement?.matches(':focus-visible')) {
     focusedDesktopId.value = null
   }
+  restartDesktopRotation()
 }
 
 function handleDesktopFocusIn(id: ServiceId, event: FocusEvent) {
   if (event.target instanceof HTMLElement && event.target.matches(':focus-visible')) {
     focusedDesktopId.value = id
+    stopDesktopRotation()
   }
 }
 
 function handleDesktopFocusOut(event: FocusEvent) {
-  if (!(event.currentTarget instanceof HTMLElement) || !event.relatedTarget || !event.currentTarget.contains(event.relatedTarget as Node)) {
+  if (focusedDesktopId.value !== null && (!(event.currentTarget instanceof HTMLElement) || !event.relatedTarget || !event.currentTarget.contains(event.relatedTarget as Node))) {
     focusedDesktopId.value = null
+    restartDesktopRotation()
   }
 }
 
 function handleDesktopClick(id: ServiceId, event: MouseEvent) {
   if (event.detail === 0 || !window.matchMedia('(hover: hover)').matches) {
     focusedDesktopId.value = id
+    stopDesktopRotation()
   }
 }
 
@@ -142,6 +191,7 @@ async function selectDesktopByIndex(index: number) {
 
   hoveredDesktopId.value = null
   focusedDesktopId.value = service.id
+  stopDesktopRotation()
   await nextTick()
   document.getElementById(`service-tab-${service.id}`)?.focus()
 }
@@ -167,6 +217,17 @@ function handleTabKeydown(event: KeyboardEvent) {
     void selectDesktopByIndex(services.length - 1)
   }
 }
+
+onMounted(() => {
+  desktopHoverMedia = window.matchMedia('(min-width: 64rem) and (hover: hover)')
+  desktopHoverMedia.addEventListener('change', updateDesktopRotationMedia)
+  updateDesktopRotationMedia()
+})
+
+onBeforeUnmount(() => {
+  desktopHoverMedia?.removeEventListener('change', updateDesktopRotationMedia)
+  stopDesktopRotation()
+})
 </script>
 
 <template>
@@ -263,6 +324,7 @@ function handleTabKeydown(event: KeyboardEvent) {
         <div
           id="layanan"
           class="relative rounded-[24px] bg-[rgba(17,17,17,0.14)] px-6 pb-4 pt-5 text-white backdrop-blur-[4px]"
+          @pointerenter="handleDesktopMenuPointerEnter"
           @pointerleave="handleDesktopPointerLeave"
         >
           <!-- Tinggi mengikuti isi (tanpa angka fixed), overflow-hidden hanya untuk memotong judul non-aktif yang turun -->
