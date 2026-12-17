@@ -344,6 +344,10 @@ class Lifecycle:
                 else:
                     plan.notes.append("historical rollback image already unavailable: %s" % record[key])
             old_tag = record.get("previousImageTag", "")
+            # A full SHA also identifies the previous revision when a verified
+            # exact-ID baseline has no release tags left on API/CMS.
+            if SHA.fullmatch(old_tag):
+                protect_sha(old_tag, "previous image in retained manifest")
             if old_tag:
                 for image in images:
                     if any(tag == family + ":" + old_tag for family in FAMILIES[:3] for tag in image.get("RepoTags") or []):

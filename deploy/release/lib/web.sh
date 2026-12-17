@@ -65,7 +65,16 @@ web_rollback() {
   local code="$1" restored
   trap - EXIT INT TERM
   set +e
-  if [[ -n "$OLD_IMAGE" ]]; then
+  if [[ "$RECOVERY_ENABLED" == true && -n "$OLD_ID" ]]; then
+    if recovery_restore && restored="$(single_container_id "$SERVICE" "$PROJECT_NAME")" &&
+      wait_healthy "$restored" "$WEB_WAIT" && web_protected && article_routes_ok "$restored" &&
+      { if [[ "$SCOPE" == staging ]]; then safe_staging_aliases "$restored"; else web_path_ok "$restored" /favicon-eth.png; fi; } &&
+      recovery_restored; then
+      log 'web rollback succeeded from verified snapshot; release remains failed and operator inputs were retained'
+    else
+      log 'URGENT: web configuration rollback failed'
+    fi
+  elif [[ -n "$OLD_IMAGE" ]]; then
     SIGNING_SECRET="${OLD_SECRET:-}"
     # Preserve the prior secret; use the configured site URL as before.
     if [[ "$(image_id "$OLD_IMAGE")" == "$OLD_IMAGE_ID" ]] &&
@@ -79,8 +88,8 @@ web_rollback() {
     fi
     log 'URGENT: web rollback failed'
   else
-    compose "$TAG" stop "$SERVICE"
-    compose "$TAG" rm --force --stop "$SERVICE"
+    compose "$TAG" stop "$SERVICE" && compose "$TAG" rm --force --stop "$SERVICE" && recovery_bootstrap_cleaned ||
+      log 'URGENT: web bootstrap cleanup failed'
   fi
   exit "$code"
 }
@@ -101,7 +110,7 @@ release_web() {
   if [[ "$SCOPE" == production ]]; then
     [[ -n "$OLD_ID" ]] || fail 'existing production web is required'
   fi
-  if [[ -n "$OLD_ID" ]]; then
+  if [[ -n "$OLD_ID" && "$RECOVERY_ENABLED" != true ]]; then
     wait_healthy "$OLD_ID" "$WEB_WAIT" || fail 'existing web is unhealthy'
     OLD_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$OLD_ID")"
     OLD_TAG="${OLD_IMAGE#*:}"
@@ -120,7 +129,7 @@ release_web() {
   prepare_worktree
   TAG="$(image_tag "$TARGET_SHA")"
   IMAGE="$IMAGE_NAME:$TAG"
-  if [[ "$SCOPE" == production && "$OLD_IMAGE" == "$IMAGE" && "$OLD_SECRET" == "$SIGNING_SECRET" && "$OLD_SITE" == "$SITE_URL" ]] && revision_matches "$IMAGE" "$TARGET_SHA"; then
+  if [[ "$RECOVERY_ENABLED" != true && "$SCOPE" == production && "$OLD_IMAGE" == "$IMAGE" && "$OLD_SECRET" == "$SIGNING_SECRET" && "$OLD_SITE" == "$SITE_URL" ]] && revision_matches "$IMAGE" "$TARGET_SHA"; then
     local config_hash running_hash
     config_hash="$(compose "$TAG" config --hash web)"
     running_hash="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$OLD_ID")"
@@ -139,6 +148,8 @@ release_web() {
   revision_matches "$IMAGE" "$TARGET_SHA" || fail 'web image revision mismatch'
   IMAGE_ID="$(image_id "$IMAGE")"
   web_protected || fail 'protected containers changed before web swap'
+  recovery_candidate_images "$IMAGE_ID"
+  recovery_start
   trap 'web_rollback $?' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -153,6 +164,7 @@ release_web() {
   fi
   article_runtime_matches "$new" && article_routes_ok "$new" || fail 'web article runtime or probes failed'
   web_protected || fail 'protected containers changed during web swap'
+  recovery_accept
   trap - EXIT INT TERM
   log "deployed source=$TARGET_SHA image=$IMAGE_ID"
 }

@@ -191,6 +191,40 @@ class RetentionTests(unittest.TestCase):
                 self.assertIn(self.cmd.find(family, number)["Id"], plan.keep)
         self.assertIn(sha(7), plan.protected_revisions)
 
+    def test_recovery_predecessor_is_protected_without_historical_manifests(self):
+        for path in self.paths.manifests.glob("*.json"):
+            path.unlink()
+        cms_path = self.manifest(7)
+        cms = json.loads(cms_path.read_text())
+        crm_path = self.paths.crm_releases[1].parent / "manifests" / "20261201T000007Z-release.json"
+        crm_path.parent.mkdir(parents=True)
+        crm = {"sourceSha": sha(8), "artifactSourceSha": sha(7), "imageId": self.cmd.find("eth-crm", 7)["Id"]}
+        previous_cms, previous_crm = 1, 2  # Older than the active and newest-image retention windows.
+        cms_ids = {self.cmd.find(family, previous_cms)["Id"] for family in storage.FAMILIES[:3]}
+        crm_id = self.cmd.find("eth-crm", previous_crm)["Id"]
+        crm_worktree = self.paths.crm_releases[1] / sha(previous_crm)
+        crm_worktree.mkdir(parents=True)
+        (crm_worktree / ".git").write_text("gitdir: fixture")
+        os.utime(crm_worktree, (NOW - 864000, NOW - 864000))
+
+        cms_path.write_text(json.dumps(dict(cms, previousImageTag="")))
+        crm_path.write_text(json.dumps(dict(crm, previousImageId="", previousArtifactSha="")))
+        without = self.lifecycle.plan()
+        self.assertLessEqual(cms_ids | {crm_id}, {image["Id"] for image in without.remove_images})
+        self.assertIn(crm_worktree, without.remove_worktrees)
+
+        crm_path.write_text(json.dumps(dict(crm, previousImageId=crm_id, previousArtifactSha=sha(previous_crm))))
+        for previous_tag in (sha(previous_cms)[:12], sha(previous_cms)):
+            with self.subTest(previous_tag=previous_tag):
+                cms_path.write_text(json.dumps(dict(cms, previousImageTag=previous_tag)))
+                plan = self.lifecycle.plan()
+                for image_id_ in cms_ids:
+                    self.assertEqual(plan.keep[image_id_], ["previous image in retained manifest"])
+                self.assertEqual(plan.keep[crm_id], ["retained CRM manifest image", "retained CRM manifest source"])
+                self.assertTrue({sha(previous_cms), sha(previous_crm)} <= plan.protected_revisions)
+                self.assertNotIn(crm_worktree, plan.remove_worktrees)
+        self.assertEqual(self.cmd.changes, [])
+
     def test_branch_candidates_are_protected_even_without_containers(self):
         image = self.cmd.add_image("eth-cms-api", 8)
         self.assertIn(image["Id"], self.lifecycle.plan().keep)

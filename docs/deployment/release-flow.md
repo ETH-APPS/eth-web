@@ -1,5 +1,10 @@
 # Alur rilis terpadu dan launcher VM
 
+Rancangan lanjutan: [paket pemulihan konfigurasi](configuration-recovery-plan.md)
+menentukan snapshot sesuai runtime, pemulihan image+konfigurasi per komponen,
+aturan credential dan tes lokal. Status rancangan 17 Desember 2026; belum
+aktif di VM dan tidak mengganti perilaku rollback existing di bawah.
+
 ## Bootstrap v2 dan pemulihan
 
 Kandidat reviewed `4ededa34e6bf44a024ebc15a47e5f418f7e7bb3d` tersedia di GitHub
