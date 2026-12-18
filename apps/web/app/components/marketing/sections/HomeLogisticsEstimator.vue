@@ -25,7 +25,7 @@ const stats = [
           </h2>
 
           <p class="mx-auto mt-4 max-w-[850px] text-[16px] font-normal leading-[1.5] text-text-secondary lg:text-[20px]">
-            Cari referensi produk dari marketplace China, hitung estimasi pengiriman kargo, dan perkirakan transfer RMB untuk perencanaan impor bisnis Anda.
+            Hitung estimasi pengiriman kargo dan simulasi transfer RMB untuk perencanaan impor bisnis Anda.
           </p>
         </div>
 
