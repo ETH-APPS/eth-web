@@ -1,5 +1,57 @@
 # Lifecycle storage VM
 
+## Revisi planner 18 Desember — lokal, belum dipasang ke VM
+
+Histori manifest kini dipilih dari referensi tetap per komponen/environment:
+runtime, kandidat branch, marker sukses komponen dan paket recovery yang
+dirujuk. Referensi dari manifest historis tidak menjadi seed scope lain.
+Source SHA mempertahankan worktree; image dipertahankan melalui artifact SHA
+yang dibatasi family dan exact image ID. Manifest CRM historis tidak lagi
+menahan image API/CMS/migration/web hanya karena label revision-nya sama.
+Histori image sebelum versi aktif juga memakai anchor family yang benar;
+CRM lama tidak menjadi anchor histori API. Kandidat branch dan referensi
+container/sibling aktif tetap dilindungi secara konservatif.
+
+Nilai policy tetap keep_previous=2, min_age_hours=24, minimum 20 GiB dan
+500.000 inode. Ini bukan batas maksimal tiga image: predecessor yang masih
+dirujuk, container stopped, rilis parsial, kandidat dan grace tetap dapat
+membutuhkan image tambahan. Alasan KEEP manifest sekarang menyebut scope,
+nama file manifest dan jenis referensi agar daftar kandidat bisa direview.
+
+Paket configuration recovery `current.json` juga dibaca secara privat.
+Role accepted mempertahankan image accepted **dan** snapshot baseline dalam
+attempt yang sama; role snapshot mempertahankan baseline hasil pemulihan.
+Image exact ID tetap dilindungi walaupun release tag lokal hilang. CMS/API
+mempertahankan pasangan dan migration yang tersedia dengan revisi sama.
+Pointer/package rusak, checksum/scope/permission/link tidak valid atau image
+yang dirujuk hilang menghentikan cleanup. `in-flight.json` di salah satu scope
+menghentikan cleanup untuk pemeriksaan operator. Tidak melakukan GC terhadap
+snapshot orphan, snapshot gagal, bundle v2, backup atau database.
+
+Simulasi metadata sintetis yang sebelumnya menunjukkan KEEP 28 → 34 → 40
+ketika dua scope CRM ditambahkan kini menghasilkan **24 → 25 → 25**. Satu
+image CRM tambahan adalah predecessor yang benar-benar dirujuk; image non-CRM
+tidak bertambah dan hasil sama ketika urutan scope CRM dibalik. Angka ini
+bukan prediksi jumlah kandidat/ruang pada VM nyata.
+
+Tes lokal: **53 tes storage lulus**, suite Python lengkap dengan dua integrasi
+backup opt-in **105 lulus tanpa skip**, sandbox installer lulus dengan policy
+dipertahankan dan tanpa aktivasi timer (systemd stub). Tambahan **12 tes**
+recovery/retensi lulus sebagai root pada Linux container tanpa jaringan atau
+Docker socket. Lima kontrol terhadap source lama gagal sesuai dugaan, sehingga
+regresi membuktikan masalah lama. Semua penghapusan pada tes menggunakan fake
+Docker atau repository/metadata disposable; tidak mengakses VM/data operasional.
+
+**Pemasangan dan cleanup belum dilakukan.** Tool VM dipasang terpisah dari
+merge aplikasi. Karena policy VM sebelumnya enabled=true, sebelum memasang
+versi baru operator harus menjeda pemanggil otomatis dan mengamankan policy
+ke mode dry-run di bawah lock, sambil menyimpan baseline untuk pemulihan.
+Sesudah pemasangan exact source yang direview, jalankan `--dry-run` eksplisit
+dan review setiap KEEP/REMOVE/ARCHIVE sebelum keputusan apply/aktivasi ulang.
+Jangan sekadar mengganti file lalu membiarkan timer/workflow menjalankan
+kandidat baru sebelum review. Riwayat status VM di bawah adalah bukti versi
+sebelumnya, bukan bukti revisi ini sudah terpasang.
+
 ## Pembaruan tanpa Caddy — 6 Desember 2026
 
 Tool VM sudah dipasang dari production SHA
@@ -137,13 +189,18 @@ hilang/tidak valid menghentikan cleanup.
 - Artifact API/CMS/migration rilis aktif; image migration tetap dilindungi meskipun
   tidak memiliki container running.
 - Source kandidat `main`/`staging` yang diketahui checkout VM dan marker
-  `last-successful-sha`. Tool tidak fetch atau mengubah branch.
+  `last-successful-sha` komponen. Marker mempertahankan family komponen itu;
+  source yang perlu untuk worktree dicatat terpisah. Tool tidak fetch/mengubah branch.
 - Minimal dua image sebelum versi aktif per keluarga aplikasi. Tiga image terbaru
   per keluarga juga disimpan sebagai perlindungan tambahan untuk rilis web lama
   yang belum punya manifest. Ini bukan bukti setiap image historis pernah lolos uji.
-- Tiga revisi artifact terbaru pada manifest production, manifest yang terkait
-  source aktif/kandidat, serta referensi image/source di dalamnya. Referensi
-  `previousImageTag` bisa membuat jumlah yang disimpan lebih banyak dari tiga.
+- Tiga revisi artifact terbaru per scope manifest CMS production/CRM, manifest
+  terkait referensi aktif/kandidat komponen itu, serta artifact/predecessor yang
+  diperlukan. Source untuk worktree tidak otomatis mempertahankan image komponen
+  lain. Referensi `previousImageTag`/previousArtifactSha masih bisa membuat
+  jumlah yang disimpan lebih banyak dari tiga.
+- Image dalam pointer recovery current beserta baseline sebelumnya jika accepted;
+  cleanup berhenti ketika ada journal swap recovery yang belum selesai.
 - Image rilis yang belum berumur 24 jam; retensi dan umur minimum dapat diperbesar.
 
 Hanya tag image `eth-cms-api`, `eth-cms-api-migrate`, `eth-cms-web`, `eth-web-web`,
@@ -281,5 +338,7 @@ Suite menguji Python asli dengan Docker terisolasi lewat fake command boundary,
 termasuk entry point, backup yang mulai di antara rilis dan maintenance, timeout
 lock, pelepasan lock parsial, kapasitas disk/inode rendah, proteksi aktif/promosi/
 rollback, manifest legacy, symlink, kegagalan inventaris/penghapusan, pengulangan,
-dan perubahan inventaris sebelum apply. Pemeriksaan worktree juga memakai Git
-nyata pada repository sementara. Bukti VM dicatat terpisah di bagian status VM.
+perubahan inventaris sebelum apply, isolasi histori dua scope CRM, promosi dengan
+source berbeda dari artifact, rilis parsial dan pointer configuration recovery.
+Pemeriksaan worktree juga memakai Git nyata pada repository sementara.
+Bukti VM dicatat terpisah di bagian status VM.

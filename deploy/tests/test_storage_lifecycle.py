@@ -5,6 +5,7 @@ No Docker socket, VM, root privileges, or network are used by this suite.
 import copy
 import contextlib
 import datetime as dt
+from dataclasses import replace
 import fcntl
 import hashlib
 import importlib.util
@@ -134,7 +135,7 @@ class RetentionTests(unittest.TestCase):
         base = Path(self.temp.name).resolve()
         self.paths = storage.Paths(repo=base / "repo", state=base / "state", manifests=base / "manifests",
             releases=tuple(base / ("release-" + scope) for scope in storage.SCOPES[:4]),
-            crm_releases=tuple(base / ("crm-" + scope) / "releases" for scope in ("staging", "production")),
+            crm_releases=tuple(base / "crm" / scope / "releases" for scope in ("staging", "production")),
             policy=base / "policy.json", locks=base / "locks", runner=base / "runner")
         for path in (self.paths.repo, self.paths.state, self.paths.manifests, *self.paths.releases):
             path.mkdir()
@@ -219,8 +220,9 @@ class RetentionTests(unittest.TestCase):
                 cms_path.write_text(json.dumps(dict(cms, previousImageTag=previous_tag)))
                 plan = self.lifecycle.plan()
                 for image_id_ in cms_ids:
-                    self.assertEqual(plan.keep[image_id_], ["previous image in retained manifest"])
-                self.assertEqual(plan.keep[crm_id], ["retained CRM manifest image", "retained CRM manifest source"])
+                    self.assertEqual(plan.keep[image_id_], ["production manifest " + cms_path.name + " predecessor"])
+                crm_reason = "CRM production manifest " + crm_path.name
+                self.assertEqual(plan.keep[crm_id], [crm_reason + " previousArtifactSha", crm_reason + " previousImageId"])
                 self.assertTrue({sha(previous_cms), sha(previous_crm)} <= plan.protected_revisions)
                 self.assertNotIn(crm_worktree, plan.remove_worktrees)
         self.assertEqual(self.cmd.changes, [])
@@ -392,6 +394,248 @@ class RetentionTests(unittest.TestCase):
             "imageId": image_id("eth-crm" + sha(7)),
             "previousImageId": image_id("missing"), "previousArtifactSha": ""}))
         with self.assertRaises(storage.Stop):
+            self.lifecycle.plan()
+        self.assertEqual(self.cmd.changes, [])
+
+    def crm_manifest(self, scope, number, source=None, artifact=None, previous=None):
+        root = next(p for p in self.paths.crm_releases if p.parent.name == scope)
+        folder = root.parent / "manifests"
+        folder.mkdir(parents=True, exist_ok=True)
+        artifact = number if artifact is None else artifact
+        previous = number - 1 if previous is None else previous
+        path = folder / ("20261201T0000%02dZ-%s.json" % (number, sha(number)))
+        path.write_text(json.dumps({"sourceSha": sha(number if source is None else source),
+            "artifactSourceSha": sha(artifact), "imageId": image_id("eth-crm" + sha(artifact)),
+            "previousImageId": image_id("eth-crm" + sha(previous)) if previous else "",
+            "previousArtifactSha": sha(previous) if previous else ""}))
+        os.utime(path, (NOW - 864000, NOW - 864000))
+        return path
+
+    def test_crm_scopes_do_not_expand_other_image_families_or_each_other(self):
+        before = self.lifecycle.plan()
+        non_crm = {key for key in before.keep if storage.managed_family(before.inventory[key]) != "eth-crm"}
+        for scope in ("staging", "production"):
+            for number in range(1, 8):
+                self.crm_manifest(scope, number)
+            plan = self.lifecycle.plan()
+            self.assertEqual(non_crm, {key for key in plan.keep if storage.managed_family(plan.inventory[key]) != "eth-crm"})
+            self.assertIn(self.cmd.find("eth-cms-api", 3)["Id"], {i["Id"] for i in plan.remove_images})
+            self.assertIn(self.cmd.find("eth-crm", 3)["Id"], {i["Id"] for i in plan.remove_images})
+        forward = self.lifecycle.plan()
+        reversed_paths = replace(self.paths, crm_releases=tuple(reversed(self.paths.crm_releases)))
+        backward = storage.Lifecycle(reversed_paths, self.policy, self.cmd, NOW).plan()
+        self.assertEqual(forward.keep, backward.keep)
+        self.assertEqual({i["Id"] for i in forward.remove_images}, {i["Id"] for i in backward.remove_images})
+        self.assertEqual({str(p) for p, _, _ in forward.archive_manifests}, {str(p) for p, _, _ in backward.archive_manifests})
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_retained_source_commit_does_not_pin_other_component_images(self):
+        path = self.manifest(7)
+        value = json.loads(path.read_text())
+        value["sourceSha"] = sha(2)
+        path.write_text(json.dumps(value))
+        self.crm_manifest("production", 7, source=1, artifact=7, previous=6)
+        plan = self.lifecycle.plan()
+        candidates = {i["Id"] for i in plan.remove_images}
+        self.assertIn(self.cmd.find("eth-web-web", 2)["Id"], candidates)
+        self.assertIn(self.cmd.find("eth-cms-api", 1)["Id"], candidates)
+        self.assertIn(self.cmd.find("eth-crm", 1)["Id"], candidates)
+        self.assertTrue({sha(1), sha(2)} <= plan.protected_revisions)
+        self.assertNotIn(self.paths.releases[0] / sha(1), plan.remove_worktrees)
+
+    def test_explicit_promotion_reference_retains_old_artifact_per_component(self):
+        for path in self.paths.manifests.glob("*.json"):
+            path.unlink()
+        path = self.manifest(1)
+        value = json.loads(path.read_text())
+        value["sourceSha"] = sha(8)  # main merge commit, distinct staging artifact
+        path.write_text(json.dumps(value))
+        self.crm_manifest("production", 1, source=8, artifact=2, previous=1)
+        for number in (5, 6, 7):
+            self.manifest(number)
+            self.crm_manifest("production", number)
+        plan = self.lifecycle.plan()
+        for family in storage.CMS_FAMILIES:
+            self.assertIn(self.cmd.find(family, 1)["Id"], plan.keep)
+        self.assertIn(self.cmd.find("eth-crm", 2)["Id"], plan.keep)
+        self.assertNotIn(path, [src for src, _, _ in plan.archive_manifests])
+
+    def test_scoped_marker_does_not_seed_another_components_manifest(self):
+        marker = self.paths.state / "web-staging/last-successful-sha"
+        marker.parent.mkdir()
+        marker.write_text(sha(1))
+        old = self.crm_manifest("staging", 1, previous=0)
+        for number in (5, 6, 7):
+            self.crm_manifest("staging", number)
+        plan = self.lifecycle.plan()
+        self.assertIn(self.cmd.find("eth-web-staging", 1)["Id"], plan.keep)
+        self.assertIn(old, [src for src, _, _ in plan.archive_manifests])
+        self.assertIn(self.cmd.find("eth-crm", 1)["Id"], {i["Id"] for i in plan.remove_images})
+
+    def test_history_anchors_are_scoped_to_the_running_family(self):
+        # Old CRM shares revision 4 with API, but must not anchor API history at 4.
+        self.cmd.container_records.append({"Id": "old-crm", "Image": self.cmd.find("eth-crm", 4)["Id"],
+            "Config": {"Labels": {}}, "State": {"Running": False}})
+        plan = self.lifecycle.plan()
+        self.assertIn(self.cmd.find("eth-crm", 2)["Id"], plan.keep)
+        self.assertIn(self.cmd.find("eth-cms-api", 2)["Id"], {i["Id"] for i in plan.remove_images})
+
+    def test_partial_release_keeps_each_components_own_successful_marker(self):
+        for scope, number in (("cms-staging", 7), ("web-staging", 7), ("crm-staging", 1)):
+            marker = self.paths.state / scope / "last-successful-sha"
+            marker.parent.mkdir()
+            marker.write_text(sha(number))
+        self.crm_manifest("staging", 1, source=1, artifact=2, previous=1)
+        for number in (5, 6, 7):
+            self.crm_manifest("staging", number)
+        plan = self.lifecycle.plan()
+        self.assertIn(self.cmd.find("eth-crm", 1)["Id"], plan.keep)
+        self.assertIn(self.cmd.find("eth-crm", 2)["Id"], plan.keep)
+        for family in storage.CMS_FAMILIES:
+            self.assertIn(self.cmd.find(family, 7)["Id"], plan.keep)
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_recent_crm_manifest_keeps_its_artifacts_only(self):
+        old = self.crm_manifest("staging", 1, artifact=1, previous=0)
+        os.utime(old, (NOW - 30, NOW - 30))
+        for number in (5, 6, 7):
+            self.crm_manifest("staging", number)
+        plan = self.lifecycle.plan()
+        self.assertIn(self.cmd.find("eth-crm", 1)["Id"], plan.keep)
+        self.assertIn(self.cmd.find("eth-cms-api-migrate", 1)["Id"], {i["Id"] for i in plan.remove_images})
+        self.assertNotIn(old, [src for src, _, _ in plan.archive_manifests])
+
+    def recovery_package(self, component="crm", scope="staging", role="accepted", current=1, previous=2):
+        attempt = "a" * 32
+        root = self.paths.state / "config-recovery"
+        base = root / scope / component
+        folder = base / attempt
+        for path in (root, root / scope, base, folder):
+            path.mkdir(mode=0o700, exist_ok=True)
+        pointer = base / "current.json"
+        pointer.write_text(json.dumps(dict(attempt=attempt, role=role)))
+        pointer.chmod(0o600)
+        services = {"crm": ["crm-" + scope], "cms": ["api", "cms"],
+                    "web": ["web" if scope == "production" else "staging-web"]}[component]
+        project = ("eth-web" if scope == "production" else "eth-web-staging") if component == "web" else "eth-" + component + "-" + scope
+        family = {"api": "eth-cms-api", "cms": "eth-cms-web", "web": "eth-web-web",
+                  "staging-web": "eth-web-staging", "crm-" + scope: "eth-crm"}
+        for package_role, number in (("accepted", current), ("snapshot", previous)) if role == "accepted" else (("snapshot", current),):
+            package = folder / package_role
+            package.mkdir(mode=0o700)
+            model = {"name": project, "services": {s: {"image": self.cmd.find(family[s], number)["Id"]} for s in services}, "networks": {}}
+            path = package / "compose.json"
+            path.write_text(json.dumps(model))
+            path.chmod(0o600)
+            metadata = {"version": 1, "scope": scope, "component": component, "project": project,
+                "services": services, "attempt": attempt, "role": package_role, "status": "captured", "sourceSha": sha(7),
+                "checksum": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "baseline": {s: {"image": model["services"][s]["image"], "revision": sha(number)} for s in services}}
+            path = package / "manifest.json"
+            path.write_text(json.dumps(metadata))
+            path.chmod(0o600)
+        return base, folder
+
+    def test_current_recovery_pins_exact_images_and_predecessor_without_cross_family_fanout(self):
+        base, folder = self.recovery_package()
+        # A missing local tag is valid when recovery uses the exact image ID.
+        self.cmd.find("eth-crm", 1)["RepoTags"] = []
+        plan = self.lifecycle.plan()
+        for number in (1, 2):
+            self.assertIn(self.cmd.find("eth-crm", number)["Id"], plan.keep)
+            self.assertIn(sha(number), plan.protected_revisions)
+            self.assertIn(self.cmd.find("eth-cms-api", number)["Id"], {i["Id"] for i in plan.remove_images})
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_recovery_cms_pins_pair_and_migration_and_restored_pointer(self):
+        self.recovery_package(component="cms", scope="production", role="snapshot", current=1)
+        plan = self.lifecycle.plan()
+        for family in storage.CMS_FAMILIES:
+            self.assertIn(self.cmd.find(family, 1)["Id"], plan.keep)
+        self.assertIn(self.cmd.find("eth-crm", 1)["Id"], {i["Id"] for i in plan.remove_images})
+
+    def test_recovery_web_is_scoped_to_the_referenced_environment(self):
+        self.recovery_package(component="web", scope="production", current=1, previous=2)
+        plan = self.lifecycle.plan()
+        for number in (1, 2):
+            self.assertIn(self.cmd.find("eth-web-web", number)["Id"], plan.keep)
+            self.assertIn(self.cmd.find("eth-web-staging", number)["Id"], {i["Id"] for i in plan.remove_images})
+
+    def test_new_recovery_reference_between_plan_and_apply_aborts(self):
+        plan = self.lifecycle.plan()
+        self.recovery_package()
+        with self.assertRaisesRegex(storage.Stop, "inventory changed"):
+            self.lifecycle.apply(plan)
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_recovery_empty_bootstrap_snapshot_and_invalid_pointer(self):
+        base, folder = self.recovery_package()
+        model = folder / "snapshot/compose.json"
+        value = json.loads(model.read_text())
+        value["services"] = {}
+        model.write_text(json.dumps(value))
+        path = folder / "snapshot/manifest.json"
+        meta = json.loads(path.read_text())
+        meta["baseline"] = {}
+        meta["checksum"] = hashlib.sha256(model.read_bytes()).hexdigest()
+        path.write_text(json.dumps(meta))
+        self.assertIn(self.cmd.find("eth-crm", 1)["Id"], self.lifecycle.plan().keep)
+        (base / "current.json").write_text(json.dumps({"role": "accepted", "attempt": "../escape"}))
+        with self.assertRaisesRegex(storage.Stop, "invalid configuration recovery pointer"):
+            self.lifecycle.plan()
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_orphan_recovery_attempt_does_not_pin_images_forever(self):
+        base, folder = self.recovery_package()
+        (base / "current.json").unlink()
+        plan = self.lifecycle.plan()
+        self.assertIn(self.cmd.find("eth-crm", 1)["Id"], {i["Id"] for i in plan.remove_images})
+        self.assertTrue((folder / "snapshot/compose.json").exists())  # No private state GC.
+
+    def test_incomplete_recovery_stops_cleanup_before_any_mutation(self):
+        base, _ = self.recovery_package()
+        (base / "in-flight.json").write_text('{}')
+        with self.assertRaisesRegex(storage.Stop, "swap incomplete"):
+            self.lifecycle.apply(self.lifecycle.plan())
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_invalid_recovery_metadata_stops_cleanup(self):
+        base, folder = self.recovery_package()
+        model = folder / "accepted/compose.json"
+        original = model.read_bytes()
+        model.write_text('{}')
+        with self.assertRaisesRegex(storage.Stop, "checksum mismatch"):
+            self.lifecycle.plan()
+        model.write_bytes(original)
+        model.chmod(0o644)
+        with self.assertRaisesRegex(storage.Stop, "unsafe configuration recovery"):
+            self.lifecycle.plan()
+        model.chmod(0o600)
+        os.link(model, folder / "hardlink")
+        with self.assertRaisesRegex(storage.Stop, "unsafe configuration recovery"):
+            self.lifecycle.plan()
+        (folder / "hardlink").unlink()
+        self.cmd.images.pop(self.cmd.find("eth-crm", 1)["Id"])
+        with self.assertRaisesRegex(storage.Stop, "image missing"):
+            self.lifecycle.plan()
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_recovery_symlink_and_scope_mismatch_stop_cleanup(self):
+        base, folder = self.recovery_package()
+        pointer = base / "current.json"
+        original = pointer.read_bytes()
+        pointer.unlink()
+        pointer.symlink_to(folder / "accepted/manifest.json")
+        with self.assertRaisesRegex(storage.Stop, "symlink"):
+            self.lifecycle.plan()
+        pointer.unlink()
+        pointer.write_bytes(original)
+        pointer.chmod(0o600)
+        path = folder / "accepted/manifest.json"
+        meta = json.loads(path.read_text())
+        meta["scope"] = "production"
+        path.write_text(json.dumps(meta))
+        with self.assertRaisesRegex(storage.Stop, "identity mismatch"):
             self.lifecycle.plan()
         self.assertEqual(self.cmd.changes, [])
 
