@@ -148,8 +148,8 @@ function toggleMobileSection(id: string) {
 
 const linkClass =
   'text-[14px] font-normal text-text-secondary transition-colors hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500'
-const headingClass = 'text-[17px] font-medium text-text-disable'
-const navHeadingClass = 'text-[16px] font-medium text-text-disable'
+const headingClass = 'text-[17px] font-medium text-text-tertiary'
+const navHeadingClass = 'text-[16px] font-medium text-text-tertiary'
 const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
 </script>
 
@@ -476,7 +476,7 @@ const mobileHeadingClass = 'text-[18px] font-semibold text-text-secondary'
         </div>
       </details>
 
-      <div class="mt-10 text-center text-[10px] font-medium text-text-secondary lg:mt-16 lg:text-[12px] lg:font-normal lg:text-text-disable">
+      <div class="mt-10 text-center text-[10px] font-medium text-text-secondary lg:mt-16 lg:text-[12px] lg:font-normal lg:text-text-tertiary">
         <p>
           © {{ currentYear }} ETH Cargo. All rights reserved.
         </p>

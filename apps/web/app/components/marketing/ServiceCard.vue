@@ -38,7 +38,7 @@ defineProps<{
       </p>
 
       <div class="mt-auto flex items-end justify-between gap-3 pt-5">
-        <p class="text-[10px] font-medium leading-snug text-green-700 lg:font-normal lg:text-[#14a444]">
+        <p class="text-[10px] font-medium leading-snug text-green-700 lg:font-normal">
           {{ eyebrow }}
         </p>
 

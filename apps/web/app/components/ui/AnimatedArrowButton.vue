@@ -31,7 +31,7 @@ const rootComponent = computed(() => props.to ? nuxtLink : props.href ? 'a' : 'b
 const rel = computed(() => props.rel ?? (props.target === '_blank' ? 'noopener noreferrer' : undefined))
 
 const toneClasses: Record<Tone, string> = {
-  green: 'bg-green-500 text-bg-0 hover:border-green-700 hover:bg-green-100 hover:text-green-700 focus-visible:border-green-700 focus-visible:bg-green-100 focus-visible:text-green-700 focus-visible:outline-green-700',
+  green: 'bg-green-700 text-bg-0 hover:border-green-700 hover:bg-green-100 hover:text-green-800 focus-visible:border-green-700 focus-visible:bg-green-100 focus-visible:text-green-800 focus-visible:outline-green-700',
   primary: 'bg-primary-500 text-bg-0 hover:border-primary-500 hover:bg-primary-100 hover:text-primary-500 focus-visible:border-primary-500 focus-visible:bg-primary-100 focus-visible:text-primary-500 focus-visible:outline-primary-500',
 }
 </script>

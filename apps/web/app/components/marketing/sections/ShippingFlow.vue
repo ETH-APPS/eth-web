@@ -149,7 +149,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
-      <div class="mx-auto mt-8 grid max-w-[1000px] grid-cols-[24px_minmax(0,1fr)] gap-x-2 gap-y-6 md:mt-14 lg:grid-cols-[380px_64px_minmax(0,1fr)] lg:items-start lg:gap-6">
+      <div class="mx-auto mt-8 grid max-w-[1000px] grid-cols-[44px_minmax(0,1fr)] gap-x-2 gap-y-6 md:mt-14 lg:grid-cols-[380px_64px_minmax(0,1fr)] lg:items-start lg:gap-6">
         <div class="hidden md:col-span-2 md:block md:max-w-[380px] lg:col-span-1 lg:max-w-none">
           <div class="rounded-[22px] border border-border-200 bg-white p-4 shadow-[0_5px_12px_rgba(15,23,42,0.10)]">
             <h3 class="text-[20px] font-medium leading-tight text-text-secondary">
@@ -170,8 +170,8 @@ onBeforeUnmount(() => {
                     Kargo Laut (Sea Freight)
                   </p>
                 </div>
-                <p class="mt-2 text-[12.5px] text-text-disable">
-                  Estimasi&nbsp; — &nbsp;<span class="text-text-tertiary">3 - 4 Minggu</span>
+                <p class="mt-2 text-[12.5px] text-text-tertiary">
+                  Estimasi&nbsp; — &nbsp;3 - 4 Minggu
                 </p>
               </div>
 
@@ -188,14 +188,14 @@ onBeforeUnmount(() => {
                     Kargo Udara (Air Freight)
                   </p>
                 </div>
-                <p class="mt-2 text-[12.5px] text-text-disable">
-                  Estimasi&nbsp; — &nbsp;<span class="text-text-tertiary">± 7 Hari</span>
+                <p class="mt-2 text-[12.5px] text-text-tertiary">
+                  Estimasi&nbsp; — &nbsp;± 7 Hari
                 </p>
               </div>
             </div>
           </div>
 
-          <p class="mt-4 text-[12.5px] text-text-disable">
+          <p class="mt-4 text-[12.5px] text-text-tertiary">
             Sudah punya kode marking?&nbsp; — &nbsp;
             <NuxtLink
               to="/live-tracking"
@@ -208,7 +208,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          class="flex flex-col items-center justify-center gap-4 lg:h-[232px] lg:justify-between lg:gap-0 lg:py-6"
+          class="flex flex-col items-center justify-center lg:h-[232px] lg:justify-between lg:py-4"
           role="group"
           aria-label="Navigasi langkah pengiriman"
           @keydown="handleNavigationKeydown"
@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             aria-label="Langkah sebelumnya"
-            class="hidden rounded-full p-1 text-primary-500 transition-colors hover:bg-primary-50 lg:block"
+            class="hidden rounded-full p-1 text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:block"
             @click="selectStep(activeStep - 1)"
           >
             <ChevronUp
@@ -226,23 +226,28 @@ onBeforeUnmount(() => {
             />
           </button>
 
-          <div class="flex flex-col items-center gap-4 lg:gap-2.5">
+          <div class="flex flex-col items-center gap-1.5 lg:gap-1">
             <button
               v-for="(_, index) in steps"
               :key="index"
               type="button"
               :aria-label="`Tampilkan langkah ${index + 1}`"
               :aria-current="activeStep === index ? 'step' : undefined"
-              class="relative size-2 rounded-full transition-[background-color,transform] duration-200 after:absolute after:-inset-2 after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:size-2.5 lg:after:content-none"
-              :class="activeStep === index ? 'scale-110 bg-primary-500' : 'bg-border-200 hover:bg-primary-200'"
+              class="group grid size-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:size-6"
               @click="selectStep(index)"
-            />
+            >
+              <span
+                aria-hidden="true"
+                class="size-2 rounded-full transition-[background-color,transform] duration-200 lg:size-2.5"
+                :class="activeStep === index ? 'scale-110 bg-primary-500' : 'bg-border-200 group-hover:bg-primary-200'"
+              />
+            </button>
           </div>
 
           <button
             type="button"
             aria-label="Langkah berikutnya"
-            class="hidden rounded-full p-1 text-primary-500 transition-colors hover:bg-primary-50 lg:block"
+            class="hidden rounded-full p-1 text-primary-500 transition-colors hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 lg:block"
             @click="selectStep(activeStep + 1)"
           >
             <ChevronDown

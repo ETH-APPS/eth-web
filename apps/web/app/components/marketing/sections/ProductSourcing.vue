@@ -417,10 +417,10 @@ onBeforeUnmount(() => {
 
           <p class="mt-3 text-[12px] leading-5 text-text-secondary">
             *Anda bisa menempelkan link produk dari
-            <span class="font-bold text-orange-700 lg:font-semibold lg:text-[#ff4b14]">1688</span>,
-            <span class="font-bold text-orange-700 lg:font-semibold lg:text-[#ff4b14]">TaoBao</span>,
+            <span class="font-bold text-orange-700 lg:font-semibold lg:text-[#d63f10]">1688</span>,
+            <span class="font-bold text-orange-700 lg:font-semibold lg:text-[#d63f10]">TaoBao</span>,
             <span class="font-semibold text-black">Aliexpress</span>,
-            <span class="font-bold text-orange-700 lg:font-semibold lg:text-[#ff4b14]">Alibaba</span> dan
+            <span class="font-bold text-orange-700 lg:font-semibold lg:text-[#d63f10]">Alibaba</span> dan
             <span class="font-semibold text-primary-500">Tmall</span>.
           </p>
 
@@ -663,7 +663,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="mt-10 text-center">
-        <p class="mx-auto max-w-[1080px] text-[12px] font-medium italic leading-[1.5] text-primary-500 lg:text-[14px] lg:font-normal lg:text-primary-400">
+        <p class="mx-auto max-w-[1080px] text-[12px] font-medium italic leading-[1.5] text-primary-500 lg:text-[14px] lg:font-normal lg:text-[#d04036]">
           *Harga produk mengikuti data marketplace terkait, sedangkan perhitungan kargo dan transfer RMB bersifat estimasi awal; tarif aktual, kurs, serta ketentuan komoditas atau Lartas dikonfirmasi bersama tim marketing ETH Cargo.
         </p>
         <p class="mt-5 text-[16px] font-normal leading-[1.5] text-text-tertiary lg:text-[20px]">

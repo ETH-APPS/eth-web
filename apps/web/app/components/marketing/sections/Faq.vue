@@ -47,7 +47,7 @@ function toggleFaq(index: number) {
             <h2 :id="titleId" class="text-[56px] font-bold leading-none tracking-tight text-primary-500 lg:text-[120px]">
               {{ title }}
             </h2>
-            <p class="mt-3 text-[14px] font-semibold text-text-tertiary lg:mt-5 lg:text-[24px] lg:font-normal lg:text-text-disable">
+            <p class="mt-3 text-[14px] font-semibold text-text-tertiary lg:mt-5 lg:text-[24px] lg:font-normal">
               {{ content.subtitle }}
             </p>
             <p v-if="content.description?.trim()" class="mt-5 text-[16px] font-medium leading-[1.45] text-text-secondary lg:mt-8 lg:font-normal lg:leading-[1.55]">

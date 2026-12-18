@@ -105,7 +105,7 @@ const optimizedAvatar = computed(() => {
               <use href="#testimonial-star" />
             </svg>
           </div>
-          <p class="shrink-0 text-[11px] font-medium text-text-tertiary lg:font-normal lg:text-text-disable">
+          <p class="shrink-0 text-[11px] font-medium text-text-tertiary lg:font-normal">
             {{ reviewDate }}
           </p>
         </div>
