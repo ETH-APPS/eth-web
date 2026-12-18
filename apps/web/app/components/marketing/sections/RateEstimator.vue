@@ -28,6 +28,7 @@ const props = withDefaults(
     calculatorEnabled?: boolean
     animatedSubmit?: boolean
     showShippingPriceField?: boolean
+    maxBoxInputDigits?: number
     deliveryEstimates?: Readonly<Record<string, string>>
   }>(),
   {
@@ -148,6 +149,16 @@ function handleShippingPriceInput(event: Event) {
   input.value = formatted
   const caret = formatShippingPriceInput(shippingPrice.value.slice(0, digitsBeforeCaret)).length
   input.setSelectionRange(caret, caret)
+}
+
+function limitBoxInput(event: Event, previous: string | number) {
+  if (props.maxBoxInputDigits === undefined) return
+
+  // Check the raw value before v-model converts number inputs.
+  const input = event.target as HTMLInputElement
+  const value = input.value
+  if (!/^\d*(?:\.\d*)?$/.test(value) || value.replace('.', '').length > props.maxBoxInputDigits)
+    input.value = String(previous)
 }
 
 function calculateEstimate(): CargoEstimate {
@@ -361,6 +372,7 @@ watch(cargoService, () => {
               <input
                 name="length"
                 v-model="lengthCm"
+                @input.capture="limitBoxInput($event, lengthCm)"
                 type="number"
                 min="0"
                 step="0.1"
@@ -376,6 +388,7 @@ watch(cargoService, () => {
               <input
                 name="width"
                 v-model="widthCm"
+                @input.capture="limitBoxInput($event, widthCm)"
                 type="number"
                 min="0"
                 step="0.1"
@@ -391,6 +404,7 @@ watch(cargoService, () => {
               <input
                 name="height"
                 v-model="heightCm"
+                @input.capture="limitBoxInput($event, heightCm)"
                 type="number"
                 min="0"
                 step="0.1"
@@ -412,6 +426,7 @@ watch(cargoService, () => {
             <input
               name="weight"
               v-model="weightPerBoxKg"
+              @input.capture="limitBoxInput($event, weightPerBoxKg)"
               type="number"
               min="0"
               step="0.1"
@@ -427,6 +442,7 @@ watch(cargoService, () => {
             <input
               name="box-count"
               v-model="boxCount"
+              @input.capture="limitBoxInput($event, boxCount)"
               type="number"
               min="1"
               step="1"

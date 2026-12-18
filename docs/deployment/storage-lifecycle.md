@@ -1,6 +1,16 @@
 # Lifecycle storage VM
 
-## Revisi planner 18 Desember — lokal, belum dipasang ke VM
+## Revisi planner 18 Desember — diterima di VM
+
+Operator memasang tool dari commit df8cf516… dengan checksum
+`17d38f23a52f1bcfc729356a838ab786a7030a4bf99c54dc8562b3605a8266a7`
+setelah policy dibuat dry-run dan timer dijeda. Dry-run disetujui, lalu cleanup
+manual terbatas menyelesaikan 20 image, 12 worktree dan 4 arsip manifest.
+Aplikasi kedua environment dan PostgreSQL tetap healthy; dry-run ulang
+18 Desember 11:06:17 WIB lulus dengan nol kandidat, 56.82 GiB dan 5434219
+inode bebas. Policy asli enabled=true dipulihkan dan timer enabled/active/waiting
+kembali, jadwal berikut **19 Desember 03:15 WIB**. Bukti run timer baru belum
+tersedia. Lihat [penerimaan operator](../audit/storage-retention-review-2026-12-18.md).
 
 Histori manifest kini dipilih dari referensi tetap per komponen/environment:
 runtime, kandidat branch, marker sukses komponen dan paket recovery yang
@@ -42,15 +52,15 @@ Docker socket. Lima kontrol terhadap source lama gagal sesuai dugaan, sehingga
 regresi membuktikan masalah lama. Semua penghapusan pada tes menggunakan fake
 Docker atau repository/metadata disposable; tidak mengakses VM/data operasional.
 
-**Pemasangan dan cleanup belum dilakukan.** Tool VM dipasang terpisah dari
-merge aplikasi. Karena policy VM sebelumnya enabled=true, sebelum memasang
+**Prosedur update berikutnya:** tool VM dipasang terpisah dari
+merge aplikasi. Jika policy VM enabled=true, sebelum memasang
 versi baru operator harus menjeda pemanggil otomatis dan mengamankan policy
 ke mode dry-run di bawah lock, sambil menyimpan baseline untuk pemulihan.
 Sesudah pemasangan exact source yang direview, jalankan `--dry-run` eksplisit
 dan review setiap KEEP/REMOVE/ARCHIVE sebelum keputusan apply/aktivasi ulang.
 Jangan sekadar mengganti file lalu membiarkan timer/workflow menjalankan
-kandidat baru sebelum review. Riwayat status VM di bawah adalah bukti versi
-sebelumnya, bukan bukti revisi ini sudah terpasang.
+kandidat baru sebelum review. Riwayat status VM di bawah merekam versi
+sebelumnya; checkpoint 18 Desember di atas adalah penerimaan revisi ini.
 
 ## Pembaruan tanpa Caddy — 6 Desember 2026
 

@@ -1,5 +1,622 @@
 # Audit ETH Cargo sambil belajar
 
+## Scope aktif dan backlog — keputusan 18 Desember 2026
+
+Pengguna menetapkan fokus dev/revisi atasan terlebih dahulu. Urutan berikut
+menjadi batas penyelesaian audit ini; tidak menambah audit akses/monitoring
+sebagai syarat baru sebelum rilis atau laporan akhir.
+
+1. Pengguna mengerjakan revisi di dev, lalu PR ke staging, CI dan uji revisi.
+   Pendamping tidak mengubah pekerjaan revisi lokal pengguna tanpa permintaan.
+2. **Penerimaan production:** review seluruh diff staging → main; pastikan
+   revisi yang ikut sudah disetujui, backup dan baseline rollback tersedia,
+   serta kompatibilitas migration bila schema/data berubah. Setelah pengguna
+   merge, periksa rilis, identitas artifact, health, hasil migration dan state
+   recovery production. Flag recovery global sudah aktif; helper production
+   baru akan membacanya. Jalur sukses staging bukan bukti rollback gagal/live
+   production; tidak memicu kegagalan sengaja sebagai efek samping penerimaan.
+3. **Penutupan bukti operasional:** konfirmasi bukti backup/Healthchecks dan
+   timer storage versi baru yang tersedia. Untuk bukti yang jadwal/umur
+   retensinya belum tercapai atau tidak tersedia, catat batas dan tindak lanjut
+   secara eksplisit; jangan menyatakan berhasil atau memperpanjang audit tanpa batas.
+4. **Laporan akhir:** rangkum hasil, perubahan, verifikasi, batas dan backlog.
+   Penutupan berlaku pada scope ini, bukan sertifikasi keamanan menyeluruh.
+
+| Backlog yang dikeluarkan dari scope aktif | Status saat ditunda |
+| --- | --- |
+| Audit lanjutan akses VM/SSH dan aturan rilis GitHub, termasuk required checks/approval | Ditunda atas permintaan pengguna; pemeriksaan dasar sebelumnya tetap menjadi bukti historis, konfigurasi tidak diubah pada keputusan scope ini |
+| Monitoring aplikasi dari luar VM dan notifikasi gangguan akses | Baru inventaris systemd, Docker dan nama file cron; operator mengonfirmasi belum ada layanan selain Healthchecks backup. Belum memilih layanan, memasang, atau mengaktifkan monitoring aplikasi |
+
+Pembatasan RAM juga tetap ditunda sesuai keputusan sebelumnya. Dengan scope
+ini development/rilis boleh dilanjutkan melalui review, CI dan penerimaan
+staging/production. Kelayakan rilis dinilai dari perubahan dan bukti aktual;
+backlog yang ditunda tidak dianggap sudah ditangani. Sementara monitoring
+aplikasi belum ada, gangguan akses masih perlu diketahui lewat pemeriksaan
+manual/laporan pengguna; heartbeat backup bukan bukti semua aplikasi tersedia.
+
+## Riwayat pemeriksaan
+
+**Audit retensi image — 18 Desember, read-only:** source planner dan dry-run VM
+09:49 WIB menunjukkan perlindungan manifest CRM meluas ke seluruh family dengan
+SHA sama. 49 dari 62 baris KEEP memiliki alasan CRM source (40 non-CRM), 16
+hanya memiliki alasan CRM. Simulasi metadata sintetis dua scope menaikkan KEEP
+28 → 34 → 40 tanpa perubahan inventaris, policy atau pemanggilan apply.
+keep_previous=2 bukan batas dua image lama karena perlindungan digabung.
+Rekomendasi: scope retensi per komponen, pisahkan source/worktree dari artifact,
+pertahankan referensi rollback aktif, lalu perkecil migration image sebagai
+paket terpisah. Tidak menghapus atau mengubah policy/kode/VM.
+[Temuan, reproduksi dan rekomendasi](storage-retention-review-2026-12-18.md).
+
+**Recovery aktif dan jalur sukses staging diterima — 18 Desember:** source
+perbaikan 74fc132… masuk staging fcdb3b5…. Setelah preflight dan round-trip
+snapshot tiga komponen, operator membuat flag global lalu rerun rilis staging.
+Ketiga pointer `accepted`, journal swap tidak ada, container staging healthy
+pada 10:22:52 WIB, dan smoke browser operator tidak menunjukkan masalah.
+Production masih helper b9f6d8a… tanpa recovery pada snapshot terakhir; promosi
+helper baru akan membaca flag global yang sudah aktif. Pengujian kegagalan/
+replay VM belum dilakukan. Riwayat checkpoint sebelum aktivasi tetap di bawah.
+Lihat [bukti](configuration-recovery-review-2026-12-17.md) dan
+[kontrak operator](../deployment/configuration-recovery-plan.md#perilaku-otomatis-dan-tindak-lanjut-operator).
+
+**Paket recovery masuk staging — 17 Desember 21:23 WIB:** PR #98 merged
+sebagai `1aa9edf…`; rilis staging 50072472236 success termasuk storage step.
+Belum bukti recovery aktif atau rollback nyata; flag VM dan pembaca storage
+terpasang masih perlu dicek read-only sebelum aktivasi. [Bukti GitHub](configuration-recovery-review-2026-12-17.md#rilis-staging-sebelum-aktivasi--17-desember-2123-wib).
+
+**Review ulang recovery — 17 Desember sekitar 20:58 WIB:** dua temuan metadata
+predecessor dan cakupan sukses ditutup pada source/fixture. Pendamping mengulang
+35 pemeriksaan recovery dan 37 tes storage, semuanya lulus. Recovery default
+off; siap penyiapan commit terpisah, belum aktivasi VM. Sebelum aktif, pembaca
+storage terpasang wajib mendukung predecessor SHA penuh. [Bukti dan prasyarat](configuration-recovery-review-2026-12-17.md#review-ulang--17-desember-sekitar-2058-wib).
+
+**Review recovery lokal — 17 Desember sekitar 15:48 WIB:** pendamping mengulang
+31 pemeriksaan recovery, seluruhnya lulus. Tambahan observasi fixture membuktikan
+metadata predecessor CMS/API dan CRM kosong ketika recovery aktif meskipun
+baseline ada; tes recovery-on sukses lengkap belum tersedia. Perlu revisi
+metadata/coverage sebelum commit atau aktivasi. Satu error backup opt-in agent
+berasal dari guard disk lokal <20 GiB, tidak disembunyikan atau diubah policynya.
+[Temuan, reproduksi dan tindak lanjut](configuration-recovery-review-2026-12-17.md).
+
+**Rancangan pemulihan konfigurasi — 17 Desember:** pengguna meminta pencatatan
+kontrak dan handoff implementasi/tes lokal. Snapshot harus cocok dengan runtime,
+bukan sekadar salinan /etc yang mungkin sudah diedit. Recovery per komponen
+default off, tidak restore DB atau menimpa env operator; perubahan credential
+dipisahkan dari pemulihan otomatis. Tidak mengubah kode/CI/VM atau membuat
+flag aktivasi. [Kontrak dan matriks tes agent](../deployment/configuration-recovery-plan.md).
+
+**Penutupan pemeriksaan dasar production — 17 Desember 11:22:59 WIB:**
+4/4 marker sukses menunjuk main `d800533…`. Bukti operator sudah mencocokkan
+image runtime, artifact staging API/CMS/CRM, manifest CMS/API, backup lokal
+pramigration, image API/CMS sebelumnya, migration selesai dan bundle 7/7.
+Pemeriksaan dasar identitas rilis selesai; bukan uji seluruh fungsi, keamanan
+atau rollback nyata. Pembahasan berikutnya fokus batas rollback image/DB dan
+konfigurasi sebelum mengusulkan perubahan. [Rangkuman dan batas bukti](deployment-rollback-review-2026-12-17.md#penutupan-pemeriksaan-dasar-rilis--17-desember-112259-wib).
+
+**Audit gagal/rollback — 17 Desember sekitar 10:12 WIB:** PR #94 merged ke
+main `d800533…`. Workflow production 49965088181 completed/success, termasuk
+release stack dan maintenance; delapan file source exact SHA cocok dengan
+lokal yang diperiksa. Belum ada inspect runtime VM. Rollback per komponen,
+tidak atomik seluruh stack; migration tetap, Compose/env lama tidak dipulihkan
+utuh. Predeploy dump lokal berbeda dari backup rutin terenkripsi. Tidak
+menjalankan kegagalan/deploy/test atau mengubah kode. [Bukti, dampak dan prioritas](deployment-rollback-review-2026-12-17.md).
+
+**CMS diterima di GitHub / persiapan rilis — 17 Desember 10:02 WIB:** PR #93
+merged sebagai `c3d32e5…`; Check CMS, Check Web dan rilis staging success.
+Check selesai sebelum merge ini. PR juga membawa perubahan menyembunyikan
+badge reCAPTCHA, bukan CI CMS saja. [Bukti CI CMS](cms-ci-review-2026-12-17.md#penerimaan-github--diperiksa-17-desember-1002-wib).
+
+Pengguna ingin mempromosikan perubahan badge ke main. GET GitHub compare
+`9b0b23a…...c3d32e5…` menunjukkan 9 commit staging-only / 23 changed files,
+termasuk CI web/API/CMS, dokumentasi dan source monitoring backup. Tidak ada
+file migration pada daftar tersebut. Branch diverged (41 commit main-only,
+kebanyakan riwayat merge); ini bukan bukti 41 fitur berbeda atau file akan
+ditimpa. Review hasil merge PR tetap diperlukan. Source backup yang ikut
+merge tidak otomatis memasang ulang paket systemd di VM.
+
+Commit badge `36a457f…` hanya menambah `.grecaptcha-badge { visibility: hidden; }`
+di Home. Pencarian source app/shared UI belum menemukan branding pengganti.
+[FAQ resmi Google](https://developers.google.com/recaptcha/docs/faq)
+mengizinkan penyembunyian dengan branding reCAPTCHA yang tetap terlihat di
+alur pengguna. Rekomendasi: lengkapi pemberitahuan tersebut atau pertahankan
+badge, verifikasi pencarian produk di staging, lalu review PR staging → main
+dan tunggu check terkait hijau sebelum merge. Audit menyeluruh tidak harus
+selesai dahulu. Merge main memicu workflow production. Belum membuat PR,
+merge, deploy atau mengubah kode pada pemeriksaan kesiapan ini.
+
+**Review CI CMS — 17 Desember 09:16 WIB:** kandidat tiga file diterima lokal.
+Pendamping mengulang frozen install offline, typecheck, build dan HTTP:
+30 pass, 0 fail, 1 skip browser existing. Actionlint 1.7.12 lulus dan fixture
+selesai tanpa proses tersisa pada salinan review. Belum ada run GitHub,
+commit/push/deploy dari review. [Bukti dan batasnya](cms-ci-review-2026-12-17.md).
+
+**Inventaris CMS — 17 Desember 08:56 WIB:** typecheck, build dan empat script
+tes tersedia; tes HTTP panduan impor belum memiliki script package. Belum ada
+workflow PR CMS pada source lokal dan daftar workflow staging GitHub yang
+diperiksa. Tahap awal disarankan typecheck → build → lima suite HTTP fake,
+tanpa PostgreSQL; browser dan integrasi DB dipisahkan serta skip dilaporkan.
+Tidak menjalankan tes/build atau mengubah kode. [Peta source dan rencana](ci-checks-2026-12-14.md#pemeriksaan-ulang-cms--17-desember-2026-0856-wib).
+
+**CI API diterima di GitHub — diperiksa 17 Desember 08:52 WIB:** PR #92
+head `0dc45ab…` merged ke staging sebagai `8de816d…`, tepat 1 commit/3 file.
+Check API pada ubuntu-latest lulus seluruh langkah termasuk PostgreSQL,
+migration, tes dan build. Rilis staging dan storage step juga success.
+Namun merge 16 Desember 17:21:34 WIB mendahului akhir job CI 17:22:50 WIB;
+run ini tidak ditunggu sebelum merge. Rules/bypass dan runtime VM belum
+diverifikasi. [Bukti GitHub dan dampaknya](api-ci-review-2026-12-16.md#penerimaan-github--diperiksa-17-desember-2026-0852-wib).
+
+**Review CI API — 16 Desember 17:12 WIB:** tiga file kandidat diterima pada
+scope source/lokal. Pengulangan pendamping memakai PostgreSQL 17 disposable:
+16 migration, lint, full typecheck, 236 tes dan build lulus. Guard port dan
+dotenv juga diuji; container fixture sudah dihapus, postgres-local tetap
+sama. Belum ada run GitHub atau aturan merge yang dibuktikan. Tidak ada
+commit/push/deploy dari review. [Bukti review dan batasnya](api-ci-review-2026-12-16.md).
+
+**Inventaris CI API — 16 Desember 16:49:15 WIB:** belum ada workflow PR API.
+Lint, schema validate/generate, full typecheck, 2 spec dan 12 suite HTTP serta
+build tersedia. Suite DB menulis data sintetis dan beberapa mengubah seluruh
+tabel/singleton fitur: rancang PostgreSQL 17 disposable pada runner GitHub,
+bukan database existing VM/Mac. Config env override dan serialisasi suite
+perlu dipertahankan saat implementasi. [Peta source dan batas inventaris](ci-checks-2026-12-14.md#pemeriksaan-ulang-api--16-desember-2026-164915-wib).
+
+**CI web diterima di GitHub — 16 Desember 16:47:25 WIB:** PR #91 dengan head
+`edcd981…` memiliki run Check Web sukses pada ubuntu-latest; install/prepare,
+typecheck, tes logika dan build semuanya sukses. PR sudah merged 16:37:18 WIB
+ke staging sebagai `5e66c44…`, dan rilis staging beserta maintenance sukses.
+Scope PR 3 commit/16 file, termasuk monitoring dan dokumentasi Ducking, bukan
+hanya tiga file CI. Required checks dan runtime VM sesudah merge belum
+diperiksa ulang. [Bukti API dan link run](web-ci-review-2026-12-16.md#penerimaan-github--diperiksa-16-desember-164725-wib).
+
+**Review CI web tahap pertama — 16 Desember:** tiga file kandidat diterima
+pada scope source/lokal. Pendamping mengulang frozen install offline,
+typecheck, 26 tes logika dan build dalam salinan tanpa env; seluruhnya lulus.
+Actionlint dan SHA action juga cocok. Workflow masih untracked, belum run
+GitHub atau required check. [Bukti review dan batasnya](web-ci-review-2026-12-16.md).
+
+**Audit CI web dilanjutkan 16 Desember 11:55:34 WIB:** source lokal HEAD
+`97d0f271…` masih belum memiliki PR check khusus web. Typecheck dan 14 script
+tes web tersedia, sedangkan workflow release membangun/merilis setelah merge
+tanpa memanggil suite tes web secara eksplisit. [Peta pemeriksaan ulang](ci-checks-2026-12-14.md#pemeriksaan-ulang-web--16-desember-2026-115534-wib).
+Ini pembacaan source, bukan bukti run GitHub terbaru atau aturan merge efektif.
+
+Screenshot dashboard Healthchecks yang dikirim operator setelah heartbeat
+manual menunjukkan Check backup Up/hijau dan last ping sekitar satu menit,
+jadwal Cron serta grace 45 menit sesuai. Waktu screenshot tidak tercantum;
+ini melengkapi ACK manual, belum bukti heartbeat terjadwal pukul 12 WIB atau
+alarm failure/missing-ping. URL rahasia yang terlihat tidak disalin ke dokumen.
+
+**Monitoring aktif — 16 Desember 11:26:17 WIB:** satu backup nyata selesai
+lokal+remote dan pengirim memperoleh ACKNOWLEDGED. Event pada Check dashboard,
+heartbeat terjadwal dan alarm gagal/terlewat belum diterima pada checkpoint ini.
+
+### Pengembalian timer, aktivasi dan heartbeat pertama
+
+Setelah uji paket dengan monitoring off, operator mengaktifkan kembali timer;
+output enabled/active/waiting, next 16 Desember 05:00 UTC (12:00 WIB),
+LastTrigger 15 Desember 23:00:24 UTC. Jam pemeriksaan timer tidak tercantum.
+Aktivasi **16 Desember 11:25:08 WIB** memperlihatkan HEALTHCHECKS_CONFIG_OK
+dan HEALTHCHECKS_ENABLED, flag `/etc/eth-release/backup-healthchecks-enabled`
+root:root 600. Command memvalidasi config UUID lewat modul terpasang dan
+membuat flag exclusive di bawah mutex, tanpa mengirim ping pada aktivasi.
+
+Job manual berikutnya mulai **11:26:15 WIB**; journal operator sejak
+04:26:10 UTC menunjukkan local success **11:26:16**, remote success
+**11:26:17**, keduanya ID `age-v1-20261216T042615699510Z-d870c285599b`,
+271736 byte. Sesudah remote success, pada **11:26:17** tercatat
+`[eth-backup-monitor] event=success outcome=sent reason=ACKNOWLEDGED`.
+Pemeriksaan **11:26:27**: MainPID 0, Result success, ExecMainStatus 0,
+inactive/dead. Ini bukti backup nyata diikuti ACK HTTP provider; dashboard
+Check yang dituju, heartbeat terjadwal dan alarm failure/missing-ping masih
+perlu diterima. Tidak ada token/URL rahasia ditampilkan. Snapshot dan
+langkah pemasangan sebelumnya dicatat di bawah sebagai riwayat.
+
+## Pemasangan monitoring — bukti operator 16 Desember 2026
+
+Commit paket `7fbe665d4803dfadfea09e2a7a2a11c1c67e30b9` diambil ke repo
+VM oleh operator; checksum installer dilaporkan cocok dengan review. Installer
+disiapkan root 600 di `/root/eth-backup-monitoring.lIv6PAlP/backup.sh`.
+Timer dinonaktifkan **11:19:28 WIB**, service inactive/MainPID 0. Switch remote
+dipindahkan privat **11:20:05 WIB** di bawah mutex backup. Paket dipasang
+**11:20:45 WIB**, snapshot `21eaa5394dbb4779a00ce96c58bc9282` pada
+`/var/lib/eth-backup-install/`.
+
+Verifikasi **11:21:26 WIB** menunjukkan lima checksum program/unit cocok
+dengan source review, root:root 644, timeout 35min 20s, NeedDaemonReload=no,
+timer disabled dan service inactive. Switch remote dikembalikan **11:22:14
+WIB**, root:root 600; flag monitoring masih tidak ada. Job manual mulai
+**11:22:56 WIB** menghasilkan local success 11:22:57 dan remote success
+11:22:58, ID `age-v1-20261216T042256904788Z-92da5b371299`, 271736 byte.
+Pemeriksaan **11:23:46 WIB**: MainPID 0, inactive/dead, Result success,
+ExecMainStatus 0. Sumber: output operator installer, sha256sum/stat,
+systemctl show dan journal unit sejak 04:22:50 UTC.
+
+Ini bukti paket backup baru berfungsi sebelum monitoring diaktifkan; belum
+heartbeat nyata. Pada checkpoint ini timer masih disabled, perlu dikembalikan
+enabled/active, kemudian aktivasi monitoring dan penerimaan heartbeat dilakukan
+terpisah. Tidak ada nilai URL/credential/key yang ditampilkan. Review source
+tetap dibedakan dari hasil runtime dan bukti alert failure/missing-ping.
+
+**Review monitoring lokal 16 Desember, 11:07:46 WIB:** implementasi diterima
+pada scope source/fixture, 51 tes backup diulang pendamping dan lulus tanpa
+skip. Tidak ditemukan temuan yang menghalangi penyiapan paket. Belum commit,
+push, instalasi VM atau aktivasi. [Bukti review dan batasnya](backup-monitoring-review-2026-12-16.md).
+
+## Persiapan monitoring eksternal — 16 Desember 2026
+
+Menurut laporan operator, akun Healthchecks.io dan Check
+`ETH Cargo — Backup Database Production` sudah dibuat. Jadwal Cron
+`0 0,6,12,18 * * *`, timezone Asia/Jakarta; grace awal salah satuan 45 jam
+kemudian diperbaiki operator menjadi 45 menit. Email pada Check sudah ON dan
+email dari tombol Test! diterima. Ini membuktikan jalur notifikasi percobaan,
+belum heartbeat dari backup VM atau alarm jadwal yang terlewat.
+
+Source backup yang diperiksa belum memiliki pengiriman heartbeat. Ping URL
+harus disimpan privat dan tidak dikirim ke chat/Git/log; menyiapkan penerima
+dan jadwal belum mengaktifkan monitoring backup secara menyeluruh. Integrasi
+VM dan pengujian sukses/gagal/terlewat masih terpisah.
+
+Pada **16 Desember 10:50:23 WIB (03:50:23 UTC)**, operator memperlihatkan
+HEALTHCHECKS_CONFIG_SAVED, url_format UUID, root:root 600 pada
+`/etc/eth-release/backup-healthchecks.json`. Schema satu-field `ping_url`.
+Nilai tidak dikirim ke chat/dokumen. Percobaan sebelumnya gagal sebelum
+pembuatan file akibat placeholder pada URL; operator menggantinya dengan
+URL asli dan memperbarui entri Passwords. Konfigurasi tersimpan belum berarti
+heartbeat terkirim. [Handoff implementasi monitoring](../deployment/database-backup-monitoring-handoff.md)
+disiapkan untuk kode/fixture lokal dahulu, tanpa instalasi atau aktivasi VM.
+
+**Pembaruan 15 Desember 12:10:25 WIB:** backup remote otomatis jadwal 12 WIB
+berhasil setelah dua retry akibat DEPLOY_LOCK_BUSY. Bukti journal dijelaskan
+di bawah. Restore dasar ke Mac PG18.4 dan cleanup latihan juga selesai.
+Expiry nyata 7 hari, monitoring eksternal dan pemulihan PG17/aplikasi tetap terbuka.
+
+**Checkpoint 15 Desember 09:47:04 WIB:** backup production terenkripsi aktif
+lokal dan remote. Satu job nyata off-VM lolos authenticated readback/hash/
+ownership serta anonymous origin/CDN=403. Jadwal 6 jam aktif; remote terjadwal
+berikutnya (12 WIB) dan expiry nyata 7 hari belum dibuktikan.
+Uji restore dasar setelah checkpoint ini sudah lolos, seperti dicatat di bawah.
+Checkpoint lama di bawah menyimpan riwayat, bukan status terkini.
+
+## Backup remote terjadwal dan retry lock — 15 Desember 2026
+
+Sumber: output operator `sudo journalctl -u eth-postgres-backup.service
+--since '2026-12-15 04:59:00 UTC' --until '2026-12-15 05:40:00 UTC'
+--no-pager -o short-iso`. Waktu pengambilan output tidak tercantum;
+timestamp event dipakai sebagai bukti waktu eksekusi.
+
+| Event | Waktu WIB | Hasil |
+| --- | --- | --- |
+| Service mulai | 12:00:24 | Job dimulai pada jadwal 12 WIB |
+| Retry pertama | 12:00:24 | DEPLOY_LOCK_BUSY, retry 1/2 dalam 300 detik |
+| Retry kedua | 12:05:24 | DEPLOY_LOCK_BUSY, retry 2/2 dalam 300 detik |
+| Backup lokal | 12:10:24 | local success, 261896 byte |
+| Backup remote / unit selesai | 12:10:25 | remote success, deactivated/finished successfully |
+
+Kedua success memakai ID `age-v1-20261215T050024364728Z-e5d3aa66ea14`.
+Nama ID merekam awal job; dump terjadi setelah penantian lock, sehingga
+jangan memakai timestamp ID sebagai waktu snapshot DB yang persis. Log
+membuktikan retry lalu keberhasilan run ini; pemegang lock tidak diketahui
+dari output ini saja. Tidak ada backup manual baru yang dijalankan untuk
+memeriksa journal. Hash/ownership/privasi exact objek jadwal ini belum
+diperiksa ulang secara independen. Expiry 7 hari nyata tetap belum terbukti.
+
+## Uji restore dasar di Mac — 15 Desember 2026
+
+Sumber: output operator authenticated GET, SCP/shasum, pipeline age dan
+pg_restore serta query metadata read-only. Backup yang diuji:
+`age-v1-20261215T024539625134Z-2aa0275e465f`, 261795 byte, SHA-256 ciphertext
+`11f2468b084e3b39817405057917713ed6d4d0a8d00874bc17873c1ced9966ff`.
+Objek diambil dari bucket memakai credential VM, diverifikasi, lalu disalin
+ke Mac tanpa memindahkan credential bucket atau identity privat ke VM.
+
+Context `orbstack`, container `postgres-local`, target `eth_restore_test`.
+Server dan pg_restore lokal 18.4; sumber dump PostgreSQL 17. Target diperiksa
+tanpa objek pg_class/fungsi non-sistem pada query awal. Operator mematikan
+Expose ports to LAN dan melaporkan koneksi lokal tetap berfungsi; akses LAN
+tidak diuji dari perangkat lain. Pipeline decrypt/archive-list lolos
+**10:24:35 WIB**. Command restore single-transaction/no-owner/no-privileges
+berjalan **10:26:40–10:26:45 WIB**, output RESTORE_COMMAND_OK.
+
+Query metadata berikutnya (jam tidak tercantum) menghasilkan 21 tabel public,
+16 baris migration, 0 baris dengan finished_at NULL dan rolled_back_at NULL,
+serta migration terakhir secara nama `20261210140300_cargo_shipping_rates`.
+Tidak ada isi pelanggan ditampilkan. Rantai bucket → dekripsi → restore →
+metadata dasar lolos pada PostgreSQL 18.4. Kesetaraan seluruh record terhadap
+snapshot sumber, penggunaan oleh aplikasi dan restore pada PG17 belum diuji.
+Selang lima detik bukan RTO seluruh pemulihan.
+
+Cleanup database selanjutnya disetujui pengguna secara eksplisit, hanya target
+latihan. Koneksi pgAdmin idle diputus lewat Disconnect Database; query nama/OID
+`eth_restore_test`/`80881` lalu menunjukkan 0 koneksi. Guard tepat
+`80881:eth_restore_test:0` mendahului DROP DATABASE tanpa FORCE; operator
+melaporkan DROP DATABASE. Query read-only EXISTS atas nama target menghasilkan
+`f` (jam tidak tercantum). Database latihan sudah tidak ada. Tidak ada perintah
+penghapusan container/volume atau database lain, tetapi kesehatan database
+lain tidak diverifikasi ulang. Cleanup file Mac kemudian selesai: exact set
+empat file (ciphertext dan tiga log), tipe/owner/mode/nlink/ukuran serta hash
+ciphertext diperiksa, unlink nama persis dan rmdir folder latihan kosong.
+Output operator MAC_RESTORE_FILES_REMOVED mengonfirmasi path
+`restore.coG0Cbvp` tidak ada (jam tidak tercantum). Tidak ada penghapusan pada
+identity/recipient atau backup rutin; unlink tidak membuktikan secure erase.
+File unduhan terenkripsi latihan VM kemudian diinventaris sebagai satu file
+reguler 0600, 261795 byte, dalam `eth-restore-download.rx38oqwk`. Command tanpa
+sudo memeriksa owner/tipe/nlink/mode/ukuran, exact set nama dan SHA-256 sebelum
+unlink satu file dan rmdir folder kosong. Output operator
+VM_RESTORE_DOWNLOAD_REMOVED mencakup cek path tidak ada (jam tidak tercantum).
+Cleanup latihan selesai; tidak ada target penghapusan pada backup rutin,
+bucket, recipient atau identity. Ini bukan verifikasi ulang kesehatan layanan,
+backup rutin atau keutuhan key, maupun bukti secure erase.
+[Prosedur dan bukti rinci](../deployment/database-backup-offsite.md#uji-restore-di-mac--prosedur-dan-bukti-operator).
+
+## Konfigurasi bucket — 15 Desember 2026
+
+Pengguna melaporkan akses SSH lokal yang sempat bermasalah sudah kembali
+berfungsi. Tidak ada perubahan password/konfigurasi SSH dari pekerjaan
+pendamping; penyebab gangguan tidak diperiksa atau disimpulkan.
+
+Pada **09:12:19 WIB** (02:12:19 UTC), output script persiapan credential
+operator menunjukkan CREDENTIAL_CONFIG_OK, `/etc/eth-release/backup-spaces.json`
+root:root 600 dan remote tetap nonaktif, tanpa upload. Script menyalin field
+SPACES terpilih dari API production satu kali, memvalidasi bucket/region/
+endpoint, membuat owner_id lokal dan menulis file exclusive. Nilai credential
+tidak dikirim ke chat atau dokumentasi. Ini bukti persiapan config menurut
+output script, belum autentikasi provider/probe privasi atau upload.
+Langkah berikutnya verifikasi job otomatis format terenkripsi yang dijadwalkan
+sejak sore kemarin, kemudian probe dummy dalam tahap terpisah. Tidak perlu
+mengaktifkan switch remote untuk probe; main tetap ditahan.
+
+### Job terenkripsi terjadwal — pemeriksaan 15 Desember, 09:13:35 WIB
+
+Sumber output pengguna `systemctl show` timer/service dan journal unit sejak
+14 Desember 10:59 UTC. Timer active/waiting, LastTriggerUSec=14 Desember
+23:00:05 UTC (**15 Desember 06:00:05 WIB**), next 15 Desember 05:00 UTC
+(**12:00 WIB**). Service inactive/dead, Result=success dan ExecMainStatus=0.
+
+| Waktu log sukses WIB | Backup ID | Bytes |
+| --- | --- | ---: |
+| 14 Desember 18:00:20 | age-v1-20261214T110019943721Z-180a7793d470 | 251286 |
+| 15 Desember 00:00:24 | age-v1-20261214T170024330855Z-fc319bca7ed3 | 251286 |
+| 15 Desember 06:00:05 | age-v1-20261214T230005285018Z-08ef9b39473a | 251286 |
+
+Ketiganya mencatat local success dan systemd Finished/Deactivated successfully.
+Ini menutup bukti pemicu otomatis format baru; bukan pemeriksaan ulang hash/
+permission tiap artifact atau uji restore. Artifact manual sebelumnya sudah
+lolos verifikasi independen. Berikutnya probe private PUT/authenticated
+readback/anonymous access atas satu dummy terenkripsi pada prefix backup,
+tanpa dump database dan tanpa enable remote. Probe belum dijalankan pada
+checkpoint ini; retensi umur 7 hari nyata juga belum terbukti.
+
+### Probe Spaces nyata — 15 Desember, 09:16:22 WIB
+
+Operator menjalankan exact installed entry `sudo /usr/bin/python3 -I
+/usr/local/lib/eth-release/backup-v2/offsite.py --probe`. Output:
+probe ID `age-v1-20261215T021622158039Z-ff4cefa4928d`, diikuti
+`probe passed; activation remains separate`.
+
+Menurut source reviewed yang checksum terpasangnya sudah cocok, keberhasilan
+ini memerlukan private PUT dummy terenkripsi pada pola key backup production,
+authenticated GET dengan ukuran/hash sesuai, ownership HEAD sesuai, anonymous
+origin 403 dan CDN 403/404. Ini bukti probe entry melaporkan sukses terhadap
+Spaces nyata; angka status persis dan metadata receipt belum diperlihatkan
+operator. Tidak membuka PostgreSQL, tidak membuat backup DB baru dan tidak
+menulis switch aktivasi. Objek dummy serta record cleanup masih ada;
+receipt/permission/config binding akan diperiksa pada langkah berikutnya.
+Hasil terbatas objek/jalur/waktu probe, bukan seluruh bucket, seluruh CDN/
+custom domain atau jaminan akses masa depan. Retensi dan restore production
+belum diterima. Jangan mengulang probe tanpa alasan karena membuat objek baru.
+
+Pada **09:17:32 WIB**, script operator membaca receipt schema 2 root:root 600
+(regular file), memvalidasi kind probe, exact ID/key serta readback_verified=true.
+Hasil: checked_at_utc=2026-12-15T02:16:22.869835+00:00, origin=403, cdn=403,
+PROBE_RECEIPT_OK dan switch remote tidak ada. Ini bukti tambahan receipt untuk
+jalur origin/CDN bawaan; tidak memperlihatkan credential/binding secret.
+Langkah berikutnya explicit delete-probe hanya objek dummy ID di atas,
+mempertahankan receipt sebagai histori. Belum ada hasil penghapusan/aktivasi
+atau backup database remote pada checkpoint ini.
+
+Output operator berikutnya menunjukkan `probe deleted` untuk exact ID
+`age-v1-20261215T021622158039Z-ff4cefa4928d`. Waktu tidak ikut dikirim.
+Menurut source, perintah ini memerlukan record lokal dan HEAD ownership/kind/
+hash yang sesuai, kemudian DELETE sukses; record cleanup dihapus dan receipt
+tetap disimpan. Ini bukan konfirmasi purge seluruh object version bila
+provider mengaktifkan versioning. Tidak menghapus media atau backup nyata.
+
+Persiapan lokal dan probe representatif selesai. Remote masih off pada alur
+yang dikerjakan; belum membuat switch. Pendamping meminta persetujuan
+pengguna untuk mengaktifkan upload backup production dan menjalankan satu
+job nyata pertama, karena batas sebelumnya belum mengizinkan upload database.
+Jika disetujui, validasi ulang receipt terhadap config/recipient dan mutex,
+buat switch root 600, lalu manual service dan readback/status remote.
+Tidak perlu mempromosikan staging ke main atau memindahkan identity ke VM.
+
+Pengguna kemudian menyetujui secara eksplisit aktivasi remote dan uji satu
+backup nyata: "oke gas kita aktifin sekarang". Tidak meminta persetujuan ulang.
+Langkah aktivasi disiapkan: cek hash core/offsite installed, ambil mutex backup,
+validasi gate schema 2/binding terhadap credential dan recipient saat ini,
+buat switch root 600 dengan exclusive/no-follow. Ini tidak memicu probe baru
+atau menampilkan credential; hasil operator aktivasi belum tersedia. Job
+manual nyata dan bukti upload/readback menyusul setelah switch terverifikasi.
+
+### Remote diaktifkan — 15 Desember, 09:45:00 WIB
+
+Output script operator: PROBE_BINDING_OK, REMOTE_ENABLED,
+`/etc/eth-release/backup-remote-enabled` root:root 600. Script memeriksa hash
+dua program terpasang terhadap kandidat 3234961…, mengambil mutex backup,
+memvalidasi receipt schema 2/binding terhadap config/recipient saat ini dan
+ID probe yang diterima, lalu membuat switch exclusive/no-follow dengan isi
+enabled+LF dan fsync. Tidak mencetak credential atau memakai identity privat.
+
+Ini bukti aktivasi switch, bukan upload backup database berhasil. Timer yang
+sudah aktif kini dapat menjalankan mode remote. Satu job manual nyata akan
+dijalankan sesuai persetujuan pengguna; hasil local/remote/readback/status
+belum tersedia pada checkpoint ini. Retensi 7 hari nyata dan restore belum
+teruji; probe hanya mewakili objek/jalur pada waktu pengujiannya.
+
+### Backup database remote pertama — 15 Desember, 09:45 WIB
+
+Operator memulai manual service pada **09:45:39 WIB**, MainPID=3318014,
+activating/start. Pemeriksaan **09:45:54 WIB**: MainPID=0, inactive/dead,
+Result=success, ExecMainStatus=0. Journal mencatat **09:45:40 WIB** local success
+dan remote success, keduanya ID
+`age-v1-20261215T024539625134Z-2aa0275e465f`, bytes=261795, diikuti
+Deactivated successfully dan Finished.
+
+Menurut source installed yang hash-nya divalidasi saat aktivasi, remote success
+memerlukan authenticated GET seluruh ciphertext dengan ukuran/hash sesuai,
+ownership metadata dan inventory/retensi remote selesai. Ini bukti job nyata
+melaporkan sukses off-VM, bukan hanya marker enabled atau dummy probe.
+Langkah berikutnya pemeriksaan read-only status point lokal/remote, ciphertext
+readback/hash dan akses anonim exact objek backup DB; belum menjalankan ulang
+job atau mengunduh plaintext/restore. Retensi penghapusan setelah umur 7 hari,
+job remote terjadwal berikutnya dan restore DB nyata tetap belum dibuktikan.
+
+Pada **09:47:04 WIB**, pemeriksaan read-only tambahan operator menghasilkan
+REMOTE_BACKUP_CHECK_OK. Script memeriksa root/bundle mode 700, empat file
+ciphertext/metadata/status root 600, local-status dan remote-status success
+dengan last_success point sama, ukuran 261795, encrypted=true, hash ciphertext
+lokal cocok metadata, recipient fingerprint cocok, gate binding valid,
+authenticated GET ciphertext ukuran/hash cocok serta HEAD ownership kind
+backup sesuai. SHA-256 ciphertext:
+`11f2468b084e3b39817405057917713ed6d4d0a8d00874bc17873c1ced9966ff`.
+Anonymous GET atas exact objek DB menghasilkan origin=403 dan CDN=403.
+Tidak membuat backup kedua, tidak mendekripsi data, tidak menampilkan
+credential atau mengakses isi tabel pelanggan pada langkah ini.
+
+**Penerimaan awal upload database terenkripsi selesai pada scope yang diuji.**
+Kalender 00/06/12/18 WIB aktif; retensi artifact terjadwal lokal/remote
+dikonfigurasi umur 7 hari. Backup lama plaintext/pradeploy tidak ikut
+dimigrasikan/dihapus installer. Remote terjadwal pertama setelah aktivasi,
+expiry nyata 7 hari, restore dan monitoring eksternal belum dibuktikan.
+Kontrol akses terbukti pada objek/jalur/waktu uji, bukan seluruh bucket/domain
+atau perubahan policy masa depan. Perubahan catatan masih lokal; tidak ada
+commit/push/deploy aplikasi oleh pendamping pada pencatatan ini.
+
+### Posisi branch sebelum pembahasan production — 15 Desember, 09:27 WIB
+
+Pengguna menanyakan apakah paket backup masih di dev, karena ingin menaikkan
+perubahan staging ke production. API publik read-only `/branches/{dev,staging,main}`
+dan `/compare/staging...dev`, `/compare/main...staging` pada 02:27:05 UTC:
+
+| Branch | SHA |
+| --- | --- |
+| dev | 3234961b3b32d36a1acc2cd9194532010fc4e621 |
+| staging | c78baaea8e6a387da5083fecf93d77fd6b49db22 |
+| main | 81e59266688a8d787506d2a8ab05b634932d3b28 |
+
+Paket enkripsi/remote backup 3234961 belum masuk staging/main. Refactor rilis
+4ededa34 sudah masuk staging melalui PR #86. Diff main→staging masih sembilan
+commit termasuk fitur tarif kargo, perubahan estimator kargo/RMB, UI artikel/
+CMS, rename workflow, antrean/backup lama dan refactor v2. PR staging→main
+membawa cakupan tersebut, bukan otomatis memilih satu fitur. Status diverged
+adalah riwayat Git, bukan bukti perubahan ekstra tanpa melihat diff.
+
+Job backup yang sudah diinstal operator dari 3234961 berjalan pada database
+production di VM walaupun source Git-nya baru di dev. Workflow/helper rilis
+kandidat staging tidak memasang ulang backup-v2 atau mengaktifkan remote;
+merge aplikasi bukan pemasangan job backup. Aktivasi remote tetap menunggu
+jawaban pengguna sebelumnya; pertanyaan tentang promosi bukan izin upload DB
+atau merge main. Tidak ada PR/merge/deploy pada pemeriksaan ini.
+
+## Persiapan pemasangan backup terenkripsi — 14 Desember 2026
+
+Commit paket `3234961b3b32d36a1acc2cd9194532010fc4e621` dibuat pendamping di
+dev atas permintaan pengguna: 18 file kode/tes/docs. Pemeriksaan isi commit
+memastikan dependency installer tersedia, 226 target tautan lokal ditemukan
+dan byte kode sama dengan yang direview/diuji. File lokal untracked
+`deploy/release-launcher.sh` tidak disertakan dan tetap utuh; pemeriksaan
+berikutnya membuktikan ia salinan launcher ca986495 dengan satu typo, bukan
+dependency aktif (installer mengambil deploy/release/launcher.sh).
+
+Pengguna melakukan push; `git ls-remote origin refs/heads/dev` oleh pendamping
+mengonfirmasi SHA yang sama. Pengguna kemudian mengambil exact SHA ke VM.
+Pada **16:38:01 WIB**, `git show --no-patch` dan checksum blob installer
+di VM sesuai: `31830283b449e7525d3ad1f3c32d53162d407618d3ece377e28cbc319566d62f`.
+
+Persiapan operator berikutnya menghasilkan
+`/root/eth-backup-v2.rVcHMxRz/backup.sh`: checksum OK, bash -n lolos,
+directory root:root 700 dan file root:root 600. Waktu persiapan file tidak
+tercantum. Belum menjalankan installer, menonaktifkan timer, dump baru atau
+upload. Langkah berikutnya preflight status timer/service, kapasitas dan
+ketiadaan switch remote, lalu menjeda timer dalam tahap operator tersendiri.
+Source kandidat tidak mengaktifkan upload; promosi main tetap ditahan.
+
+### Instalasi operator — 14 Desember, 16:39–16:40 WIB
+
+Pada **16:39:13 WIB**, output `systemctl show` pengguna: timer enabled dan
+active/waiting, service inactive/dead Result=success. `df -h` menunjukkan
+50G available, 48% terpakai pada root 98G; `df -i` 5260719 inode free.
+Pemeriksaan keberadaan switch (termasuk symlink) menyatakan
+`backup-remote-enabled` tidak ada. Tidak membaca credential atau data DB.
+
+Pada **16:39:54 WIB**, operator `systemctl disable --now` timer: symlink
+timers.target.wants dihapus, timer disabled/inactive/dead; service MainPID=0,
+inactive/dead/static. Tidak memaksa penghentian service atau menghapus dump.
+
+Pada **16:40:28 WIB**, checksum installer root diperiksa ulang dan OK, lalu
+operator menjalankan installer dengan SHA `3234961…`. Output sukses:
+snapshot `96d83a84f32342d8999b1a5cc9113ba0` pada
+`/var/lib/eth-backup-install/`, paket terpasang, timer remains disabled.
+Belum ada bukti dump terenkripsi production pertama, timer 6 jam aktif,
+probe bucket atau upload. Berikutnya cocokkan checksum/owner/mode file,
+policy yang dipertahankan dan unit efektif sebelum manual backup local-only.
+
+Pada **16:41:18 WIB**, operator memeriksa empat checksum file terpasang dengan
+`sha256sum --check --strict`: backup.py, offsite.py, service dan timer seluruhnya
+OK terhadap blob kandidat. `stat` menunjukkan seluruhnya root:root 644.
+`systemctl show`: service static/inactive/dead, TimeoutStartUSec=35min,
+timer disabled/inactive/dead, NeedDaemonReload=no pada keduanya. Paket dan
+unit terpasang sesuai source; belum bukti eksekusi job baru. Langkah berikutnya
+memastikan remote switch tetap tidak ada lalu satu job manual local-only.
+
+### Backup terenkripsi lokal pertama — 14 Desember, 16:41–16:42 WIB
+
+Pada **16:41:54 WIB**, guard operator memeriksa lexists switch remote dan
+mencetak REMOTE_OFF; `systemctl start --no-block` memulai service, MainPID
+2534816 activating/start. Result awal bukan bukti selesai. Pada **16:42:15
+WIB**, pemeriksaan ulang menunjukkan MainPID=0, inactive/dead, Result=success,
+ExecMainStatus=0. Journal unit mulai 09:41:50 UTC mencatat local success pada
+**16:41:55 WIB**, ID `age-v1-20261214T094155121954Z-4e2e292ef297`, bytes=251286,
+diikuti Deactivated successfully dan Finished. Timer masih disabled sejak
+langkah instalasi; belum diaktifkan kembali pada checkpoint ini.
+
+Ini bukti systemd/job melaporkan sukses lokal, belum pemeriksaan independen
+artifact checksum/permission/status remote. Langkah berikutnya memeriksa
+metadata dan ciphertext di folder encrypted-v1 tanpa membaca plaintext
+database. Belum ada probe/upload bucket atau uji restore backup nyata.
+
+Pada **16:43:04 WIB**, script read-only operator memverifikasi directory
+encrypted-v1 dan bundle root:root 700; ciphertext, metadata dan dua status
+root:root 600, tanpa symlink pada path yang diperiksa. Bundle hanya berisi
+database.dump.age dan backup.json. Header age valid, ukuran 251286, SHA-256
+`b55edef7457746f54c498e4c33e7d3b564723a1612ab9a81f960083d1dca8691` cocok
+metadata. encrypted=true, local outcome success/last_success sesuai point,
+remote disabled dan switch remote tidak ada. Output CIPHERTEXT_CHECK_OK.
+Validation tetap archive-list-only; tidak ada dekripsi/restore data nyata.
+Penerimaan artifact manual lokal selesai, berikutnya aktivasi timer 6 jam;
+retensi setelah 7 hari dan eksekusi terjadwal format baru belum dibuktikan.
+
+Pada **16:43:36 WIB**, operator mengaktifkan timer dengan enable --now.
+Symlink timers.target.wants dibuat. `systemctl show` mengonfirmasi enabled,
+active/waiting dan TimersCalendar `*-*-* 00,06,12,18:00:00 Asia/Jakarta`;
+next_elapse/NextElapseUSecRealtime=14 Desember 11:00 UTC (**18:00 WIB**).
+LastTriggerUSec=09:00:20 UTC (16:00:20 WIB) masih riwayat pemicu sebelum
+update, bukan bukti eksekusi otomatis format terenkripsi. Manual job sudah
+lolos, job terjadwal format baru menunggu pembuktian setelah 18 WIB. Remote
+belum diaktifkan; pemeriksaan curl dan persiapan credential/probe terpisah.
+
+Pada **16:44:27 WIB**, output pengguna `/usr/bin/curl --version` dan stat:
+curl 8.5.0, paket security patched `8.5.0-2ubuntu10.16`, HTTPS tersedia,
+root:root 755. Memenuhi pemeriksaan versi/executable paket remote; belum uji
+SigV4/TLS terhadap Spaces. Pengguna mengklarifikasi secara eksplisit: gunakan
+key existing uploader media, bukan key baru khusus backup, bucket sama dan
+prefix berbeda dengan enkripsi. Ini pilihan deployment, bukan bukti izin
+key dibatasi ke prefix atau objek privat.
+
+Persiapan berikutnya salinan credential satu kali dari field SPACES yang
+sudah terpasang pada API production ke config job root 600, tanpa mencetak
+nilainya atau membaca seluruh env. owner_id HMAC baru dibuat lokal. Job tetap
+membaca config privatnya sendiri, bukan container API pada setiap jadwal.
+Belum ada bukti config dibuat, probe atau upload; perubahan credential pada
+API kelak tidak otomatis memperbarui config backup dan perlu penerimaan ulang.
+
 **Review ulang backup 14 Desember sekitar 16:30 WIB:** P1 scope probe ditutup
 pada lingkup source/fixture. Pendamping menjalankan 78 tes (semua lulus,
 0 skipped) dan mengulang reproduksi lama: probe target public ditolak,

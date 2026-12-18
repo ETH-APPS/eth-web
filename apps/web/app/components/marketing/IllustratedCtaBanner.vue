@@ -108,7 +108,7 @@ const titleId = `illustrated-cta-${useId()}`
               :href="ctaTo"
               target="_blank"
               rel="noopener noreferrer"
-              class="inline-flex min-h-9 items-center justify-center gap-2 rounded-full bg-green-500 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-green-600 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+              class="inline-flex min-h-9 items-center justify-center gap-2 rounded-full bg-green-700 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-green-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
             >
               <span>{{ ctaLabel }}</span>
               <img :src="whatsappIcon" alt="" aria-hidden="true" width="20" height="20" class="size-5 shrink-0 object-contain">
