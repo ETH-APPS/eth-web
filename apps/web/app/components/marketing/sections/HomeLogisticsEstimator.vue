@@ -35,6 +35,7 @@ const stats = [
             id-prefix="home-rmb"
             heading-tag="h3"
             heading-variant="compact"
+            :max-rmb-digits="10"
             shadow-on-focus
             class="mx-auto w-full min-w-0 max-w-[500px] lg:max-w-none"
           />
@@ -45,6 +46,7 @@ const stats = [
             title="Hitung Estimasi Kargo"
             submit-label="Hitung Estimasi Tarif"
             variant="card"
+            :max-box-input-digits="10"
             show-shipping-price-field
             calculator-enabled
             class="mx-auto w-full max-w-[500px] lg:max-w-none"

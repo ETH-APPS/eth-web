@@ -5,13 +5,14 @@ import HeightReveal from '~/components/ui/HeightReveal.vue'
 import { rmbTransferWhatsappUrl } from '~/constants/whatsapp'
 import { calculateRmbTransferTotal, convertIdrToRmb, convertRmbToIdr, formatGroupedRmbInput, formatRmb, formatRmbRate, formatRmbTotal, parseRmbDecimal, RMB_DECIMAL_INPUT_LENGTH } from '~/utils/rmbTransfer'
 
-const { formId, idPrefix, headingTag = 'h2', headingVariant = 'default', labelledBy, shadowOnFocus = false } = defineProps<{
+const { formId, idPrefix, headingTag = 'h2', headingVariant = 'default', labelledBy, shadowOnFocus = false, maxRmbDigits } = defineProps<{
   formId: string
   idPrefix: string
   headingTag?: 'h2' | 'h3'
   labelledBy?: string
   headingVariant?: 'default' | 'compact'
   shadowOnFocus?: boolean
+  maxRmbDigits?: number
 }>()
 
 const accountOptions = [
@@ -55,7 +56,8 @@ const sourceUpdate = computed(() => {
 function updateAmount(currency: Currency, event: Event) {
   const input = event.target as HTMLInputElement
   const raw = input.value.replace(/,/g, '')
-  const valid = (currency === 'IDR' ? /^\d*$/ : /^\d*(?:\.\d{0,2})?$/).test(raw) && raw.length <= RMB_DECIMAL_INPUT_LENGTH
+  const withinDigitLimit = currency !== 'RMB' || maxRmbDigits === undefined || raw.replace('.', '').length <= maxRmbDigits
+  const valid = (currency === 'IDR' ? /^\d*$/ : /^\d*(?:\.\d{0,2})?$/).test(raw) && raw.length <= RMB_DECIMAL_INPUT_LENGTH && withinDigitLimit
   const next = formatGroupedRmbInput(valid ? raw : currency === 'IDR' ? conversionIdr.value : rmbAmount.value)
   if (input.value !== next) {
     const offset = input.value.slice(0, input.selectionStart ?? input.value.length).replace(/,/g, '').length

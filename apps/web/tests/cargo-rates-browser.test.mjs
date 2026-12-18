@@ -171,6 +171,17 @@ test('cargo rate modes calculate correctly and remain usable across viewports', 
         await writeFile(join(screenshotDir, `${path === '/' ? 'home' : 'calculator'}-${width}.png`), Buffer.from(shot.data, 'base64'))
       }
     }
+    for (const name of ['length', 'width', 'height', 'weight', 'box-count']) {
+      const selector = `${section} input[name="${name}"]`
+      const input = `document.querySelector(${JSON.stringify(selector)})`
+      const allowed = name === 'box-count' ? '1234567890' : '123456789.1'
+      const oversized = name === 'box-count' ? '12345678901' : '1234567890.1'
+      await setValue(selector, allowed)
+      assert.equal(await js(`${input}.value`), allowed)
+      await setValue(selector, oversized)
+      assert.equal(await js(`${input}.value`), path === '/' ? allowed : oversized, `${path} ${name} digit limit`)
+      await setValue(selector, '')
+    }
     await setValue(`${section} select[name="shipping-price-option"]`, 'fabric', 'change')
     for (const [name, value] of [['length', '100'], ['width', '50'], ['height', '40'], ['weight', '10'], ['box-count', '5']])
       await setValue(`${section} input[name="${name}"]`, value)
