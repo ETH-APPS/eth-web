@@ -1,9 +1,20 @@
 # Alur rilis terpadu dan launcher VM
 
-Rancangan lanjutan: [paket pemulihan konfigurasi](configuration-recovery-plan.md)
-menentukan snapshot sesuai runtime, pemulihan image+konfigurasi per komponen,
-aturan credential dan tes lokal. Status rancangan 17 Desember 2026; belum
-aktif di VM dan tidak mengganti perilaku rollback existing di bawah.
+[Paket pemulihan konfigurasi](configuration-recovery-plan.md) menentukan
+snapshot sesuai runtime, pemulihan image+konfigurasi per komponen, aturan
+credential dan tes lokal. **Status 18 Desember 2026:** flag global recovery
+sudah aktif; rilis ulang staging fcdb3b5… lolos dengan snapshot `accepted`
+CMS/API, web dan CRM. Production pada pemeriksaan terakhir masih menggunakan
+helper b9f6d8a… yang belum membaca flag; promosi helper baru akan membaca flag
+global yang sama. Rilis sukses ini bukan pengujian rollback live.
+
+Jika kandidat gagal sesudah swap dan pemulihan lolos, exit rilis tetap nonzero
+dan marker komponen gagal tidak maju. Build/preflight gagal sebelum swap
+mempertahankan aplikasi lama. Hanya komponen gagal yang dipulihkan; database
+dan branch Git tidak dikembalikan otomatis. Kesalahan fitur yang tidak terdeteksi
+healthcheck/probe tidak otomatis memicu rollback. Lihat
+[kontrak operator](configuration-recovery-plan.md#perilaku-otomatis-dan-tindak-lanjut-operator)
+untuk membedakan gagal rilis, gagal pemulihan dan gagal maintenance.
 
 ## Bootstrap v2 dan pemulihan
 

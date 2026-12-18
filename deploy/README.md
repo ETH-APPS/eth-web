@@ -1,5 +1,29 @@
 # Deployment ETH Cargo
 
+**Source launcher:** installer aktif menggunakan
+[`release/launcher.sh`](release/launcher.sh). File
+[`release-launcher.sh`](release-launcher.sh) di root direktori ini adalah
+referensi historis v1, bukan source untuk pemasangan atau update v2. Bagian
+riwayat v1 pada runbook tetap menjelaskan kontrak pada waktunya.
+
+**Penerimaan dasar rilis production — 17 Desember 11:22:59 WIB:** bukti
+GitHub dan output read-only operator untuk source main `d800533…` cocok:
+image/label runtime, artifact API/CMS/CRM sama dengan staging, manifest CMS/API,
+metadata backup pramigration, image API/CMS lama, daftar migration selesai,
+bundle 7/7 dan marker sukses 4/4. Tidak menjalankan uji rollback atau seluruh
+fitur. [Bukti dan hal yang masih terbuka](../docs/audit/deployment-rollback-review-2026-12-17.md#penutupan-pemeriksaan-dasar-rilis--17-desember-112259-wib).
+Checkpoint lebih lama di bawah dipertahankan sebagai riwayat.
+
+**Pemeriksaan production, 17 Desember sekitar 10:12 WIB:** PR #94 merged
+staging ke main sebagai `d8005331fbdec3e2642b83265c035418231c294e`.
+[Workflow production](https://github.com/ETH-APPS/eth-web/actions/runs/49965088181)
+completed/success, release stack dan maintenance success. Source helper/Compose/
+workflow exact SHA cocok dengan yang direview; identitas artifact dan container
+VM setelah rilis belum diperiksa langsung. [Review batas rollback](../docs/audit/deployment-rollback-review-2026-12-17.md)
+menjelaskan pemulihan image per komponen, schema DB yang tetap, dan konfigurasi
+yang tidak dipulihkan utuh. Checkpoint lama di bawah adalah riwayat, bukan
+kesimpulan bahwa production atau backup masih berada pada fase 14 Desember.
+
 **Staging v2, 14 Desember sekitar 14:24 WIB:** API GitHub mengonfirmasi
 [PR #86](https://github.com/ETH-APPS/eth-web/pull/86) merged menjadi `c78baaea…`,
 tree identik dengan kandidat reviewed `4ededa34…`.

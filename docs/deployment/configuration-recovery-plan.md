@@ -1,16 +1,46 @@
 # Rancangan paket pemulihan konfigurasi rilis
 
-**17 Desember 2026 — kontrak implementasi lokal, belum aktif di VM.**
-Pengguna meminta rancangan, kemudian implementasi dan tes lokal oleh agent
-pelaksana. Dokumen ini tidak mengotorisasi push, merge, pemasangan VM,
-penulisan konfigurasi operasional atau percobaan rollback production.
+**Kontrak 17 Desember 2026; status operasional diperbarui 18 Desember.**
+Recovery kini aktif melalui flag global VM berdasarkan output operator.
+Staging `fcdb3b57688db18f8d6054965a723ac3db5597a4` sudah melewati preflight,
+round-trip snapshot dengan Compose v5.6.1, rilis ulang dengan flag aktif,
+metadata `accepted` ketiga komponen, health container dan smoke browser.
+Helper production yang diperiksa masih `b9f6d8a2b2f26c109c44746b8a1075f6adac6519`
+dan belum membaca flag. Saat source recovery dipromosikan ke main, flag global
+yang sama akan berlaku di production; penerimaannya tetap terpisah. Belum
+memicu kegagalan atau mencoba replay pada layanan VM. Dokumen ini bukan
+perintah untuk melakukan rollback production.
 
 **Penerimaan lokal 17 Desember:** implementasi dan perbaikan metadata predecessor
 diterima pada scope source/fixture; pendamping mengulang 35 pemeriksaan recovery
-dan 37 tes storage, semuanya lulus. Recovery tetap default off. Pembaca storage
-yang mendukung predecessor SHA penuh harus dipasang dan diverifikasi sebelum
-aktivasi recovery; merge source tidak memperbarui tool storage VM otomatis.
+dan 37 tes storage, semuanya lulus. Default source tetap off; aktivasi operator
+di atas terpisah dari default itu. Pembaca storage yang mendukung predecessor
+SHA penuh sudah diperbarui dan dry-run diverifikasi operator sebelum aktivasi;
+merge source tidak memperbarui tool storage VM otomatis.
 Lihat [command tes dan prasyarat operator](../../deploy/tests/README.config-recovery.md).
+
+## Perilaku otomatis dan tindak lanjut operator
+
+Setelah merge memicu rilis, helper menyiapkan snapshot sebelum mutasi. Jika
+build atau preflight gagal sebelum swap, aplikasi lama dipertahankan; tidak
+perlu melakukan replay. Sesudah swap dimulai, kegagalan healthcheck, probe
+route atau pemeriksaan identitas/configuration yang ditangani trap helper
+memicu upaya rollback komponen itu dari snapshot. Ini bukan detektor seluruh
+bug bisnis: respons sukses dengan hasil perhitungan yang salah, misalnya,
+tidak otomatis dianggap gagal jika pemeriksaan yang tersedia tetap lulus.
+
+| Kondisi | Hasil yang diharapkan | Tindak lanjut |
+| --- | --- | --- |
+| Rilis lolos | Paket `accepted`, marker komponen maju, journal swap hilang | Cek akses dan hasil workflow/storage |
+| Aplikasi kandidat gagal dan pemulihan lolos | Image/config sebelumnya dipakai, pointer `snapshot`, marker komponen gagal tidak maju; exit rilis tetap nonzero | Periksa layanan pulih, perbaiki kandidat melalui dev → staging; jangan menganggap Actions merah berarti pemulihan gagal |
+| Pemulihan gagal atau swap terinterupsi | Pesan URGENT atau journal incomplete; tidak mengklaim pulih | Hentikan rerun otomatis dan periksa state dengan operator; jangan hapus journal/snapshot atau memaksakan flag |
+| Maintenance storage gagal sesudah rilis | Aplikasi yang sudah lolos tetap berjalan | Tangani kapasitas/retensi terpisah; tidak membatalkan aplikasi karena kegagalan cleanup |
+
+Rollback tidak membuat revert commit/PR, tidak mengubah branch GitHub, tidak
+mengembalikan komponen lain yang sudah sukses, dan tidak restore database.
+Kompatibilitas migration tetap prasyarat rilis. Semua langkah gagal dan sukses
+di atas memiliki fixture lokal; hasil rollback nyata pada layanan VM belum
+diterima hanya berdasarkan rilis sukses staging.
 
 ## Tujuan dan batas
 
