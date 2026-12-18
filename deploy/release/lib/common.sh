@@ -146,8 +146,9 @@ artifact_ref_matches() {
 }
 
 recovery_engine() {
-  # Keep code in the existing allowlisted common.sh. fd 3 carries data, never code.
-  /usr/bin/python3 -I - "$STATE_ROOT" "$SCOPE" "$component" "$PROJECT_NAME" "$TARGET_SHA" "$@" 3<&0 <<'PY'
+  # Keep code in the allowlisted bundle and JSON on stdin. Avoid 3<&0, which
+  # can crash Bash 5.2 in command substitutions when the shell reads via -s.
+  /usr/bin/python3 -I /dev/fd/3 "$STATE_ROOT" "$SCOPE" "$component" "$PROJECT_NAME" "$TARGET_SHA" "$@" 3<<'PY'
 import hashlib
 import json
 import os
@@ -435,8 +436,7 @@ def check_db(desired, has_apps):
 
 
 def read_input():
-    with os.fdopen(3, 'rb') as stream:
-        return json.load(stream)
+    return json.load(sys.stdin.buffer)
 
 
 def validate_inputs(model):

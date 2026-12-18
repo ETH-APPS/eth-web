@@ -47,7 +47,10 @@ class PackageTests(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
         self.root.mkdir(mode=0o750)
         self.base = self.root / 'config-recovery/staging/crm'
-        self.attempt = self.invoke('allocate').stdout.strip()
+        result = self.invoke('allocate')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.attempt = result.stdout.strip()
+        self.assertRegex(self.attempt, r'^[0-9a-f]{32}$')
         self.folder = self.base / self.attempt
         self.snapshot = self.folder / 'snapshot'
         self.snapshot.mkdir(mode=0o700)
@@ -65,13 +68,79 @@ class PackageTests(unittest.TestCase):
         path.write_text(json.dumps(obj))
         path.chmod(0o600)
 
-    def invoke(self, *args):
-        result = subprocess.run(['bash', '-c', '''source /work/deploy/release/lib/common.sh
-STATE_ROOT=/var/lib/eth-release SCOPE=staging component=crm PROJECT_NAME=eth-crm-staging TARGET_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    def invoke(self, *args, body='recovery_engine "$@"', component='crm', stub_path=None):
+        script = '''set -euo pipefail
+source "$1"
+STATE_ROOT=/var/lib/eth-release SCOPE=staging component="$2" PROJECT_NAME="eth-$2-staging" TARGET_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+shift 2
 ln -sf /usr/local/bin/python3 /usr/bin/python3
-recovery_engine "$@"''', '_', *args], capture_output=True, text=True)
+''' + body + '\n'
+        path = '/usr/local/bin:/usr/bin:/bin'
+        if stub_path is not None:
+            path = f'{stub_path}:{path}'
+        common = os.environ.get('RECOVERY_TEST_COMMON', '/work/deploy/release/lib/common.sh')
+        result = subprocess.run(['/usr/bin/env', '-i', f'PATH={path}', '/bin/bash', '-s', '--',
+                                 common, component, *args], input=script, capture_output=True, text=True, timeout=30)
         self.assertNotIn('SECRET_SENTINEL', result.stderr + result.stdout)
         return result
+
+    capture = 'result="$(recovery_engine "$@")" || exit "$?"\nprintf "%s\\n" "$result"'
+
+    def test_allocate_command_substitution(self):
+        result = self.invoke('allocate', body=self.capture)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        attempt = result.stdout.strip()
+        self.assertRegex(attempt, r'^[0-9a-f]{32}$')
+        self.assertNotEqual(attempt, self.attempt)
+        self.assertEqual((self.base / attempt).stat().st_mode & 0o777, 0o700)
+
+    def test_origin_command_substitution(self):
+        for expected in ('template', 'current'):
+            if expected == 'current':
+                self.write(self.base / 'current.json', {'role': 'snapshot', 'attempt': self.attempt})
+            result = self.invoke('origin', self.attempt, body=self.capture)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected + '\n', ''))
+
+    def test_predecessor_command_substitution(self):
+        # Successful empty predecessor is bootstrap, not a lost error/status.
+        # The launcher scenarios exercise populated CMS and CRM predecessors.
+        with tempfile.TemporaryDirectory() as tmp:
+            docker = Path(tmp) / 'docker'
+            docker.write_text('#!/bin/sh\n[ "$1" = ps ] && [ "$2" = --all ]\n')
+            docker.chmod(0o700)
+            for component, services in (('cms', ['api', 'cms']), ('crm', ['crm-staging'])):
+                with self.subTest(component=component):
+                    project = f'eth-{component}-staging'
+                    folder = self.root / 'config-recovery/staging' / component / self.attempt
+                    if component == 'cms':
+                        folder.mkdir(parents=True, mode=0o700)
+                        (folder / 'snapshot').mkdir(mode=0o700)
+                        self.write(folder / 'candidate.json', {})
+                        model = folder / 'snapshot/compose.json'
+                        self.write(model, {'services': {}, 'networks': {}, 'name': project})
+                        manifest = json.loads(self.manifest.read_bytes())
+                        self.write(folder / 'snapshot/manifest.json', dict(manifest, component=component,
+                                   project=project, services=services, checksum=hashlib.sha256(model.read_bytes()).hexdigest()))
+                    body = '''declare -A RECOVERY_ATTEMPTS=([$component]="$1")
+result="$(recovery_predecessor)" || exit "$?"
+printf '%s\\n' "$result"'''
+                    result = self.invoke(self.attempt, body=body, component=component, stub_path=tmp)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '\n', ''))
+
+    def test_json_pipe_and_engine_failure_status(self):
+        body = '''result="$(cat <<'JSON' | recovery_engine "$@"
+{"name":"eth-crm-staging","services":{"crm-staging":{"environment":{"SYNTHETIC":"SECRET_SENTINEL"}}}}
+JSON
+)" || exit "$?"
+printf '%s' "$result"'''
+        result = self.invoke('inputs', body=body)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+        result = self.invoke('inputs', body=body.replace('eth-crm-staging', 'wrong-project'))
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('configuration recovery:', result.stderr)
+        result = self.invoke('origin', '../SECRET_SENTINEL', body=self.capture)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('invalid recovery identity', result.stderr)
 
     def rejects(self, message, *args):
         result = self.invoke(*args)
