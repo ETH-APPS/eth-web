@@ -1,6 +1,6 @@
 # Peta dokumentasi ETH Cargo
 
-**Indeks diperbarui 14 Desember 2026.** Mulai dari [README utama](../README.md)
+**Indeks diperbarui 18 Desember 2026.** Mulai dari [README utama](../README.md)
 untuk gambaran sederhana dan [README audit](audit/README.md) untuk urutan audit
 sambil belajar. Catatan deployment diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
@@ -10,7 +10,15 @@ Pengembangan rutin dilakukan langsung di `dev`. Promosi ke `staging` dan `main`
 melalui PR `dev` → `staging` → `main`, dengan review, approval, dan merge oleh
 pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
-**Status terbaru, 14 Desember 14:31:50 WIB:** refactor deployment v2 sudah
+**Status backup, 15 Desember 09:47:04 WIB:** backup production terenkripsi
+lokal dan Spaces aktif; backup nyata pertama lolos readback/hash/ownership dan
+anonymous origin/CDN 403/403. Restore dasar ke Mac PG18.4 selesai 10:26:45 WIB;
+metadata berikutnya menunjukkan 21 tabel dan 16 catatan migration. Journal
+berikutnya membuktikan job remote jadwal 12 WIB sukses 12:10:25 WIB setelah
+dua retry lock. Expiry 7 hari nyata serta pemulihan PG17/aplikasi masih perlu
+dibuktikan. [Runbook dan bukti terbaru](deployment/database-backup-offsite.md).
+
+**Checkpoint deployment, 14 Desember 14:31:50 WIB:** refactor deployment v2 sudah
 direview, launcher/sudoers dipasang dan pemeriksaan dasar mekanisme staging
 selesai. Promosi main dibahas sesudah meninjau cakupan diff; uji seluruh fitur,
 audit keamanan dan backup off-VM masih terpisah. Kode dikerjakan agent pelaksana;
@@ -24,7 +32,7 @@ agent terkena limit, menyelesaikan commit paket. Target dan batas tiap tahap ada
 | --- | --- |
 | Merapikan deployment sebelum pembahasan ulang | [Rencana struktur, transisi dan kriteria penerimaan](deployment-restructure-plan.md) |
 | Audit bertahap dan belajar memahami project | [README audit dan catatan pemahaman](audit/README.md) |
-| Menambahkan alarm backup di luar VM | [Handoff monitoring Healthchecks](deployment/database-backup-monitoring-handoff.md) dan [kontrak pengirim](deployment/database-backup-offsite.md#monitoring-healthchecks); kode lokal siap direview, belum dipasang atau diaktifkan |
+| Memahami alarm backup di luar VM | [Handoff monitoring Healthchecks](deployment/database-backup-monitoring-handoff.md) dan [kontrak pengirim](deployment/database-backup-offsite.md#monitoring-healthchecks); dipasang dan diaktifkan operator, heartbeat backup nyata diterima pada 16 Desember |
 | Hasil inventaris repository, GitHub dan VM bertanggal | [Snapshot 13 Desember 2026](audit/inventory-2026-12-13.md) |
 | Pemeriksaan PR, build, test dan health tiap aplikasi | [Peta pemeriksaan CI 14 Desember 2026](audit/ci-checks-2026-12-14.md); pembahasan bertahap dimulai dari web |
 | Menjalankan semua aplikasi lokal / memperbaiki dependency | [Panduan development lokal](development.md) |
@@ -114,7 +122,8 @@ kompatibilitas v1, prosedur bootstrap dan bukti penerimaan dasar staging.
 | [deploy/direct-tunnel-cutover-plan.md](deployment/direct-tunnel-cutover-plan.md) | Hasil cutover tanpa Caddy, tujuh route aktif, SHA rilis, noindex aplikasi, verifikasi, dan cleanup VM. |
 | [Alur rilis dan bootstrap](deployment/release-flow.md) | Launcher exact SHA, transisi v1/v2, workflow CMS/API → web → CRM, dan pemulihan instalasi. |
 | [deploy/storage-lifecycle.md](deployment/storage-lifecycle.md) | Retensi image/source, proteksi promosi dan rollback, dry-run, serta pemeriksaan kapasitas VM. |
-| [deploy/database-backup.md](deployment/database-backup.md) | Source/runbook paket backup lokal. Manual lolos checksum; journal yang diperlihatkan 14:36:31 WIB menunjukkan empat job otomatis sukses pukul 11/12/13/14 WIB. Backup off-VM/restore belum diterima. |
+| [Backup terenkripsi lokal dan Spaces](deployment/database-backup-offsite.md) | Runbook aktif: jadwal 6 jam, retensi 7 hari, backup nyata pertama terverifikasi dan restore dasar ke Mac PG18.4 lolos; pemulihan PG17/aplikasi masih terbuka. |
+| [deploy/database-backup.md](deployment/database-backup.md) | Riwayat paket lokal per jam, digantikan paket terenkripsi. Baca runbook aktif di atas untuk status terbaru. |
 | [deploy/crm.md](deployment/crm.md) | CI, deploy/promosi CRM, serta routing Named Tunnel langsung ke CRM staging/production. |
 | [deploy/cms-production.md](deployment/cms-production.md) | Runbook detail helper, env, promosi artifact, backup, dan penerimaan CMS production; bagian lama ditandai sebagai riwayat. |
 | [web-staging-plan.md](web-staging-plan.md) | Konfigurasi web staging aktif, aturan branch/PR, helper deployment, dan hasil verifikasi alias serta canonical. |

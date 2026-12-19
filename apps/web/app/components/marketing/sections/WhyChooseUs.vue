@@ -7,6 +7,7 @@ import paymentIcon from '~/assets/icons/payment.png'
 import routeIcon from '~/assets/icons/route.png'
 import trackingIcon from '~/assets/icons/tracking-24-7.png'
 import warehouseIcon from '~/assets/icons/warehouse.png'
+import rriLogo from '~/assets/images/brand/rri.webp'
 import tribunnewsLogo from '~/assets/images/marketing/Tribunnews.webp'
 
 const benefits = [
@@ -52,7 +53,16 @@ const mediaOutlets = [
   {
     name: 'Tribunnews.com',
     image: tribunnewsLogo,
+    width: 512,
+    height: 125,
     url: 'https://www.tribunnews.com/bisnis/2024/05/29/membongkar-peluang-emas-jelajahi-bisnis-import-barang-dari-china-jadi-lebih-mudah',
+  },
+  {
+    name: 'RRI (Radio Republik Indonesia)',
+    image: rriLogo,
+    width: 320,
+    height: 320,
+    url: 'https://rri.co.id/ekonomi/bisnis/2981689/impor-bahan-baku-dari-china-ini-yang-perlu-disiapkan-pelaku-usaha',
   },
 ]
 
@@ -231,10 +241,10 @@ onBeforeUnmount(() => {
                     <img
                       :src="outlet.image"
                       alt=""
-                      width="512"
-                      height="125"
+                      :width="outlet.width"
+                      :height="outlet.height"
                       loading="lazy"
-                      class="h-auto w-full object-contain"
+                      class="aspect-[512/125] h-auto w-full object-contain"
                     >
                   </a>
                 </div>
@@ -243,11 +253,11 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Static: digunakan jika outlet <= 4 -->
-          <div v-else class="flex flex-wrap justify-center gap-y-6">
+          <div v-else class="flex flex-wrap items-center justify-center gap-x-4 gap-y-6 px-4 sm:px-6">
             <div
               v-for="outlet in mediaOutlets"
               :key="outlet.name"
-              class="flex w-1/2 min-w-0 items-center justify-center px-2 lg:w-1/4 lg:px-3"
+              class="flex w-[calc(50%-0.5rem)] min-w-0 max-w-[230px] items-center justify-center lg:w-[calc(25%-0.75rem)]"
             >
               <a
                 :href="outlet.url"
@@ -259,10 +269,10 @@ onBeforeUnmount(() => {
                 <img
                   :src="outlet.image"
                   alt=""
-                  width="512"
-                  height="125"
+                  :width="outlet.width"
+                  :height="outlet.height"
                   loading="lazy"
-                  class="h-auto w-full object-contain"
+                  class="block aspect-[512/125] h-auto w-full object-contain object-center"
                 >
               </a>
             </div>

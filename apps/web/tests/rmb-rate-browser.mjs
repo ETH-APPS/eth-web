@@ -443,8 +443,16 @@ async function matrix(tab) {
         const shot = await tab.c('Page.captureScreenshot', { format: 'png' })
         await writeFile(join(artifacts, `${['home', 'transfer', 'calculator'][i]}-${width}.png`), Buffer.from(shot.data, 'base64'))
       }
-      await calculate(tab, page, '999999999999999999999.99')
-      await total(tab, page, 'Rp 2.941.150.000.000.000.000.147.028')
+      if (page.path === '/') {
+        await calculate(tab, page, '99999999.99')
+        await total(tab, page, 'Rp 294.115.147.028')
+        await calculate(tab, page, '999999999.99')
+        assert.equal(await tab.js(`${q(page.amount)}.value`), '99,999,999.99', `${width}: Home rejects an eleventh RMB digit`)
+        await total(tab, page, 'Rp 294.115.147.028')
+      } else {
+        await calculate(tab, page, '999999999999999999999.99')
+        await total(tab, page, 'Rp 2.941.150.000.000.000.000.147.028')
+      }
       assert.deepEqual((await metrics()).overflow, [], `${page.path} ${width} long number overflow`)
       state.mode = 'disconnect'
       const error = bodyHas('Kurs estimasi gagal dimuat')

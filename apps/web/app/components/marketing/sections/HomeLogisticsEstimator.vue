@@ -25,7 +25,7 @@ const stats = [
           </h2>
 
           <p class="mx-auto mt-4 max-w-[850px] text-[16px] font-normal leading-[1.5] text-text-secondary lg:text-[20px]">
-            Cari referensi produk dari marketplace China, hitung estimasi pengiriman kargo, dan perkirakan transfer RMB untuk perencanaan impor bisnis Anda.
+            Hitung estimasi pengiriman kargo dan simulasi transfer RMB untuk perencanaan impor bisnis Anda.
           </p>
         </div>
 
@@ -35,6 +35,7 @@ const stats = [
             id-prefix="home-rmb"
             heading-tag="h3"
             heading-variant="compact"
+            :max-rmb-digits="10"
             shadow-on-focus
             class="mx-auto w-full min-w-0 max-w-[500px] lg:max-w-none"
           />
@@ -45,6 +46,7 @@ const stats = [
             title="Hitung Estimasi Kargo"
             submit-label="Hitung Estimasi Tarif"
             variant="card"
+            :max-box-input-digits="10"
             show-shipping-price-field
             calculator-enabled
             class="mx-auto w-full max-w-[500px] lg:max-w-none"

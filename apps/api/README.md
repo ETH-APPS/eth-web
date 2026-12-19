@@ -122,6 +122,67 @@ Rehearsal berurutan ini belum membuktikan dua versi menulis bersamaan,
 durasi/lock pada data besar, atau rollback konfigurasi/seluruh deployment.
 Tes hanya lokal, bukan gate CI atau jaminan semua migration berikutnya cocok.
 
+## Image migration deployment
+
+Target `migration` pada [Dockerfile](Dockerfile) memakai runtime Node terpisah
+dari build API. Paket private
+[`@eth/api-migration`](../../packages/api-migration/package.json) hanya
+mendeklarasikan Prisma CLI dan dotenv dengan versi tooling yang sama dengan
+API; lockfile root tetap menjadi sumber resolusi frozen. Dependency baru atau
+upgrade tooling harus menjaga kedua manifest tetap selaras.
+Pemisahan mengikuti paket portable dari
+[pnpm deploy](https://github.com/pnpm/pnpm/blob/main/pnpm/docs/cli/deploy.md).
+
+Image akhirnya berisi dependency CLI, `prisma.config.ts`, schema dan migration,
+tanpa source API, output Nest, pnpm store atau seluruh build workspace. Proses
+tetap berjalan sebagai `node` dan menjalankan
+`node node_modules/prisma/build/index.js migrate deploy` langsung. Working
+directory target migration kini `/app`; helper/Compose tidak bergantung pada
+path lama `/repo/apps/api`. Runtime tidak memasang paket, tidak menjalankan
+Prisma generate dan tidak memerlukan akses registry. OpenSSL tetap tersedia.
+Permission input migration dinormalisasi saat COPY untuk release worktree
+yang memakai umask ketat, tanpa `chmod -R` seluruh repository.
+
+Tag/label release dan alur promosi staging tetap dikelola helper existing.
+Target `build`/`runtime` API, schema dan SQL migration tidak diubah oleh
+pemisahan ini. [Prisma migrate deploy](https://www.prisma.io/docs/cli/v7/migrate/deploy)
+tetap menerapkan migration committed, bukan restore database atau membuat
+down migration.
+
+Verifikasi lokal dari root repository, dengan image Node/PostgreSQL tersedia:
+
+```sh
+docker build --target migration --tag eth-cms-api-migrate:candidate --file apps/api/Dockerfile .
+bash deploy/tests/test-migration-image.sh eth-cms-api-migrate:candidate BASELINE_MIGRATION_IMAGE
+```
+
+Ganti argumen kedua dengan image migration baseline lokal yang sudah tersedia
+dan berisi tabel ArticleTag untuk data sintetis upgrade. Tes memakai Docker
+Unix socket lokal, network internal, PostgreSQL 17 tmpfs baru, tanpa publish
+port atau URL database dari operator. Tes memeriksa database kosong, upgrade
+dengan data contoh, ledger migration, idempotensi, non-root, ketiadaan build
+tree dan error koneksi. Container/network fixture dibersihkan setelah selesai;
+database operasional tidak menjadi target. Ini bukan verifikasi VM x86_64,
+ukuran layer unik antarsemua rilis, atau kompatibilitas schema aplikasi lama.
+
+**Verifikasi lokal 18 Desember 2026:** konteks source yang sama dibangun dengan
+Dockerfile lama dan baru pada Linux arm64/Node 24. Image migration turun dari
+**2.355.458.867 byte** menjadi **700.031.754 byte** (sekitar **70,28%**).
+Angka image ini bukan prediksi ruang bebas VM karena layer dapat berbagi.
+Tes PostgreSQL 17 lulus untuk 16 migration pada DB kosong, upgrade baseline
+empat ke 16 migration dengan ArticleTag sintetis tetap utuh, serta rerun pada
+DB lengkap tanpa perubahan ledger. Baseline Dockerfile lama dengan 16 migration
+juga lulus sebagai target setup upgrade. Source config/schema/SQL cocok dengan
+checksum file di image, termasuk build ulang dari config/file 0600 dan folder
+0700. Error koneksi menghasilkan exit nonzero dengan P1001. Kontrol image lama
+ditolak oleh pemeriksaan build tree.
+
+Pada salinan bersih terpisah, frozen install, schema validate/generate, lint,
+typecheck, 14 tes unit, 222 tes HTTP/integrasi dan build API lulus. Target
+runtime Docker API juga berhasil dibangun dan memuat modul Nest tanpa jaringan.
+Ini belum deploy atau penerimaan VM x86_64. Image fixture lokal dipertahankan
+untuk review; PostgreSQL/network tes dibersihkan dan postgres-local tidak diubah.
+
 ## Database lokal
 
 Backend menggunakan PostgreSQL dan Prisma. Siapkan database lokal, lalu salin

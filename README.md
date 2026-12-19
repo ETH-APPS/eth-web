@@ -3,9 +3,25 @@
 Repository website publik, CMS, API, dan fondasi CRM. Panduan teknis lengkap ada
 di [peta dokumentasi](docs/README.md).
 
-## Pekerjaan sekarang — 14 Desember 2026
+## Prioritas sekarang — keputusan 18 Desember 2026
 
-**Staging v2 lolos pemeriksaan dasar; promosi main ditahan karena fitur belum disetujui.**
+Fokus pengembangan: pengguna menyelesaikan revisi atasan di dev dan mengujinya
+di staging, lalu penerimaan production, penutupan bukti operasional dan laporan
+akhir audit. Review seluruh diff PR staging → main tetap dilakukan karena
+semua perubahan yang belum ada di main ikut dipromosikan. CI, pengujian revisi,
+backup dan kesiapan migration/recovery tetap menjadi pemeriksaan rilis.
+
+**Backlog setelah tahap ini:** audit lanjutan akses VM/SSH dan aturan rilis
+GitHub, serta monitoring aplikasi dari luar VM. Keduanya dikeluarkan dari
+scope aktif atas keputusan pengguna, bukan dinyatakan selesai. Healthchecks
+backup existing tetap dipertahankan; monitoring gangguan akses aplikasi belum
+dipasang. Tidak perlu menunggu dua backlog itu untuk menutup scope audit ini.
+Rincian penerimaan, batas bukti dan tindak lanjut ada di
+[README audit](docs/audit/README.md#scope-aktif-dan-backlog--keputusan-18-desember-2026).
+
+## Pekerjaan sekarang — 15 Desember 2026
+
+**Staging v2 lolos pemeriksaan dasar; backup production terenkripsi lokal dan bucket sudah aktif.**
 Rancangan dan kontrak pekerjaan ada di
 [rencana penyederhanaan deployment](docs/deployment-restructure-plan.md).
 Kode dikerjakan agent pelaksana melalui prompt terpisah, lalu direview ulang
@@ -31,20 +47,29 @@ Urutan kerja:
 1. Implementasi dan review ulang lokal selesai; dua temuan awal sudah diperbaiki.
 2. Commit, pemasangan launcher/sudoers dan verifikasi izin selesai; service
    runner sudah aktif kembali. Catat kondisi awal sebelum promosi.
-3. PR `dev` → `staging` sudah merged dan mekanismenya lolos. Diff staging →
-   main juga membawa fitur tarif kargo dan perubahan UI; pengguna menyatakan
-   belum disetujui production. Pertahankan fitur di staging sampai disetujui.
+3. PR `dev` → `staging` sudah merged dan mekanismenya lolos. Pada 15 Desember,
+   pengguna menyatakan akan mempromosikan staging → main, lalu melaporkan
+   sejauh ini berjalan baik. Run dan identitas runtime production sesudahnya
+   belum diverifikasi ulang pada tahap backup ini.
 4. Paket [backup 6 jam/7 hari terenkripsi ke bucket](docs/deployment/database-backup-offsite.md)
-   sudah diimplementasikan dan direview lokal, 78 tes lulus; disiapkan sebagai
-   commit kandidat. Recipient root-owned tersedia, identity terlindungi di
-   Mac/Drive, password di Passwords. Instalasi job, privasi bucket dan aktivasi
-   upload masih tahap terpisah; program backup VM saat ini tetap lokal per jam.
+   dari commit 3234961… sudah dipasang dan manual job ciphertext lokal lolos.
+   Timer 6 jam aktif; journal 15 Desember 09:13 WIB mengonfirmasi tiga job
+   otomatis sukses pukul 18/00/06 WIB, pemicu berikutnya 12 WIB.
+   Identity terlindungi di Mac/Drive, password di Passwords. Credential job dan
+   probe dummy sudah diterima; switch remote aktif 15 Desember 09:45 WIB.
+   Backup nyata pertama lolos readback ukuran/hash/ownership dan pemeriksaan
+   anonymous origin/CDN (403/403) pada 09:47:04 WIB. Job otomatis jadwal
+   12 WIB sukses lokal/remote 12:10:24–25 WIB setelah dua retry lock;
+   expiry nyata 7 hari masih menunggu bukti. Restore dasar ke Mac PG18.4
+   selesai 10:26:45 WIB; pemeriksaan sesudahnya menunjukkan 21 tabel dan 16
+   catatan migration. Uji aplikasi, kesetaraan seluruh data dan restore PG17
+   tetap terpisah.
 
 | Bagian | Rancangan | Kode | VM / bukti |
 | --- | --- | --- | --- |
-| Struktur deployment baru | Diterima pada lingkup review lokal dan mekanisme staging | Commit 4ededa34…; staging c78baaea… | Pemeriksaan dasar selesai 14:31:50 WIB; promosi main ditahan atas keputusan pengguna, uji fitur menyeluruh terpisah |
-| Backup lokal dan antrean existing | Diterima pada lingkup instalasi dan eksekusi job | Commit ca986495… | Manual lolos checksum; journal 14:36:31 WIB membuktikan job otomatis sukses pukul 11/12/13/14 WIB, pemicu berikutnya 15 WIB; restore belum diuji |
-| Backup off-VM | Bucket sama; target 6 jam, retensi 7 hari, terenkripsi | Paket kandidat direview, 78 tes lulus; [bukti](docs/audit/backup-offsite-rereview-2026-12-14.md) | age/kunci/recipient tersedia; job baru belum dipasang, privasi/upload/restore DB belum dibuktikan |
+| Struktur deployment baru | Diterima pada lingkup review lokal dan mekanisme staging | Commit 4ededa34…; staging c78baaea… | Pemeriksaan dasar selesai 14 Desember 14:31:50 WIB; pengguna melaporkan promosi berjalan baik pada 15 Desember, runtime production sesudahnya belum diperiksa ulang |
+| Backup lokal terenkripsi dan antrean | Instalasi/manual dan job terjadwal diterima | Commit 3234961… menggantikan job per jam ca986495… | Manual lolos hash/permission, journal tiga job 18/00/06 WIB sukses; retensi 7 hari nyata belum dibuktikan |
+| Backup off-VM | Bucket sama, terenkripsi; retensi target 7 hari | Paket direview, 78 tes lulus; [bukti](docs/audit/backup-offsite-rereview-2026-12-14.md) | Remote aktif; backup pertama lolos readback/403 dan restore dasar ke Mac PG18.4; job remote jadwal 12 WIB sukses setelah retry lock; expiry nyata, aplikasi dan restore PG17 belum dibuktikan |
 
 Kondisi yang belum diperiksa tetap terbuka. Kualitas deployment, keamanan dan
 kesiapan pemulihan keseluruhan belum disimpulkan. Bukti bertanggal dan catatan

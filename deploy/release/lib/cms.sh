@@ -77,7 +77,10 @@ production_unchanged() {
 }
 
 protected_unchanged() {
-  if [[ "$SCOPE" == staging ]]; then production_unchanged; return; fi
+  if [[ "$SCOPE" == staging ]]; then
+    production_unchanged || return 1
+    return 0
+  fi
   production_unchanged || return 1
   [[ "$(single_container_id api "$STAGING_PROJECT_NAME")" == "$STAGING_API_ID" \
     && "$(single_container_id cms "$STAGING_PROJECT_NAME")" == "$STAGING_CMS_ID" ]] || return 1
@@ -136,7 +139,8 @@ release_cms() {
   MIGRATION_IMAGE_ID="$(image_id "$MIGRATION_IMAGE")"
   CMS_IMAGE_ID="$(image_id "$CMS_IMAGE")"
   if [[ "$SCOPE" == production ]]; then
-    [[ "$(docker inspect --format '{{.Config.Image}}' "$STAGING_API_ID")" == "$API_IMAGE" && "$(docker inspect --format '{{.Config.Image}}' "$STAGING_CMS_ID")" == "$CMS_IMAGE" ]] || fail 'staging artifact tag differs'
+    artifact_ref_matches "$STAGING_API_ID" "$API_IMAGE" "$API_IMAGE_ID" &&
+      artifact_ref_matches "$STAGING_CMS_ID" "$CMS_IMAGE" "$CMS_IMAGE_ID" || fail 'staging artifact tag differs'
     runtime_image_is "$STAGING_API_ID" "$API_IMAGE_ID" && runtime_image_is "$STAGING_CMS_ID" "$CMS_IMAGE_ID" || fail 'staging artifact image ID differs'
     validate_environment
   fi
@@ -151,7 +155,9 @@ release_cms() {
   fi
 
   OLD_TAG=''
-  if [[ -n "$OLD_API_ID" ]]; then
+  if [[ "$RECOVERY_ENABLED" == true ]]; then
+    OLD_TAG="$(recovery_predecessor)" || fail 'cannot verify previous API/CMS identity'
+  elif [[ -n "$OLD_API_ID" ]]; then
     OLD_API_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$OLD_API_ID")"
     OLD_CMS_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$OLD_CMS_ID")"
     [[ "$OLD_API_IMAGE" == "${API_IMAGE_NAME}:"* ]] || fail "unexpected existing production API image: ${OLD_API_IMAGE}"
@@ -167,6 +173,8 @@ release_cms() {
       || fail 'previous artifacts must remain available for application rollback'
   fi
   readonly OLD_TAG
+  recovery_guard
+  recovery_candidate_images "$API_IMAGE_ID" "$CMS_IMAGE_ID" "$MIGRATION_IMAGE_ID"
   BACKUP_ROOT=/var/backups/eth-cms/production
   MANIFEST_ROOT=/var/lib/eth-cms-deploy/production/manifests
   POSTGRES_ID="$(optional_container_id postgres "$PROJECT_NAME")"
@@ -216,7 +224,16 @@ release_cms() {
     set +e
 
     if [[ "$swap_started" == true ]]; then
-      if [[ -n "$OLD_TAG" ]]; then
+      if [[ "$RECOVERY_ENABLED" == true && -n "$OLD_API_ID" ]]; then
+        if recovery_restore && rollback_api_id="$(single_container_id api "$PROJECT_NAME")" &&
+          rollback_cms_id="$(single_container_id cms "$PROJECT_NAME")" &&
+          wait_healthy "$rollback_api_id" 180 && wait_healthy "$rollback_cms_id" 180 &&
+          web_path_ok "$rollback_cms_id" /api/health && protected_unchanged && recovery_restored; then
+          log 'API/CMS rollback succeeded from verified snapshot; release remains failed and operator inputs were retained'
+        else
+          log 'URGENT: API/CMS configuration rollback failed'
+        fi
+      elif [[ -n "$OLD_TAG" ]]; then
         log "deployment failed; restoring applications to ${OLD_TAG}"
         if compose "$OLD_TAG" up --detach --no-build --pull never --no-deps --force-recreate api cms \
           && rollback_api_id="$(single_container_id api "$PROJECT_NAME")" \
@@ -231,15 +248,16 @@ release_cms() {
         fi
       else
         log "first $SCOPE deployment failed; removing only new application containers"
-        compose "$TARGET_TAG" stop api cms
-        compose "$TARGET_TAG" rm --force api cms
+        compose "$TARGET_TAG" stop api cms && compose "$TARGET_TAG" rm --force api cms && recovery_bootstrap_cleaned ||
+          log 'URGENT: API/CMS bootstrap cleanup failed'
       fi
     fi
 
-    protected_unchanged || log 'URGENT: production container identity changed unexpectedly'
+    protected_unchanged || log 'URGENT: protected container identity changed unexpectedly'
     exit "$exit_code"
   }
 
+  recovery_start
   trap 'rollback_on_exit $?' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -266,6 +284,7 @@ release_cms() {
       > "$temporary_manifest"
     mv -fT -- "$temporary_manifest" "$MANIFEST_PATH"
   fi
+  recovery_accept
   swap_started=false
   log "deployed source=$TARGET_SHA artifact=$ARTIFACT_SHA"
 }

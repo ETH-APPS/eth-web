@@ -1,5 +1,32 @@
 # Rancangan backup database lokal dan off-VM
 
+**Status 15 Desember 2026, 09:47:04 WIB:** backup terenkripsi lokal dan
+Spaces aktif. Backup database nyata pertama lolos pemeriksaan readback,
+hash, ownership dan anonymous origin/CDN (403/403). Jadwal 6 jam dan retensi
+7 hari dikonfigurasi. Pembaruan journal: job jadwal 12 WIB sukses lokal dan
+remote pada 12:10:24–25 WIB setelah dua retry lock; expiry nyata masih perlu
+dibuktikan. Restore dasar ke Mac PG18.4 selesai 10:26:45 WIB;
+metadata sesudahnya menunjukkan 21 tabel dan 16 catatan migration. Uji aplikasi,
+kesetaraan seluruh data dan pemulihan PG17 tetap terpisah.
+Lihat [runbook terbaru](database-backup-offsite.md).
+
+## Riwayat rancangan dan penerimaan
+
+Checkpoint berikut adalah kondisi pada waktunya, bukan status terbaru.
+
+**15 Desember 09:13:35 WIB:** journal operator membuktikan tiga job format
+terenkripsi sukses terjadwal pukul 14 Desember 18 WIB, 15 Desember 00/06 WIB.
+Timer menunggu 12 WIB. Config key existing root 600 sudah dibuat, tetapi
+probe privasi/upload bucket belum diterima dan remote tetap off. Baca
+[runbook/bukti terbaru](database-backup-offsite.md); checkpoint di bawah riwayat.
+
+**Status operator terbaru, 14 Desember 16:43:36 WIB:** commit `3234961…`
+sudah dipasang, manual backup production terenkripsi local-only sukses dan
+lolos checksum/permission. Timer kalender 00/06/12/18 WIB enabled/active,
+menunggu pemicu pertama format baru pukul 18 WIB. Remote belum diaktifkan;
+credential khusus job, probe privasi dan upload belum diterima. Riwayat
+rancangan/review di bawah tidak menggantikan [bukti operator](../audit/README.md).
+
 **Checkpoint review ulang sekitar 16:30 WIB:** revisi gate privasi diterima
 pada scope source/fixture, pendamping mengulang 78 tes dan reproduksi P1.
 [Hasil review ulang](../audit/backup-offsite-rereview-2026-12-14.md).

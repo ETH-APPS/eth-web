@@ -10,6 +10,7 @@ import argparse
 from contextlib import ExitStack, contextmanager
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 FAMILIES = ("eth-cms-api", "eth-cms-api-migrate", "eth-cms-web",
             "eth-web-web", "eth-web-staging", "eth-crm")
+CMS_FAMILIES = FAMILIES[:3]
 LOCK_NAMES = ("eth-release-deploy", "eth-cms-production-deploy",
               "eth-cms-staging-deploy", "eth-web-deploy", "eth-web-staging-deploy",
               "eth-crm-staging-deploy", "eth-crm-production-deploy", "eth-crm-staging-promotion")
@@ -219,6 +221,10 @@ class Lifecycle:
         plan.inventory = by_id
         protected = set()
         reasons = {}
+        # Only explicit runtime/branch/marker/recovery references select manifests.
+        # Historical manifest dependencies must not become seeds for another scope.
+        scope_revisions = {scope: set() for scope in SCOPES}
+        anchors = {family: set() for family in FAMILIES}
 
         def protect(image_id, reason):
             if image_id not in by_id:
@@ -226,12 +232,12 @@ class Lifecycle:
             protected.add(image_id)
             reasons.setdefault(image_id, set()).add(reason)
 
-        def protect_sha(sha, reason):
+        def protect_sha(sha, reason, families=FAMILIES):
             if not SHA.fullmatch(sha):
                 raise Stop("invalid protected source revision")
             plan.protected_revisions.add(sha)
             for image in images:
-                if revision(image) == sha:
+                if revision(image) == sha and managed_family(image) in families:
                     protect(image["Id"], reason)
 
         for item in containers:  # Protect stopped containers and other projects too.
@@ -239,6 +245,25 @@ class Lifecycle:
             rev = revision(by_id[item["Image"]])
             if SHA.fullmatch(rev):
                 protect_sha(rev, "container release and sibling artifacts")
+                family = managed_family(by_id[item["Image"]])
+                for sibling in CMS_FAMILIES if family in CMS_FAMILIES else (family,):
+                    if sibling in anchors:
+                        anchors[sibling].add(rev)
+
+        for (project, service), item in services.items():
+            if project.startswith("eth-cms-") and service in ("api", "cms"):
+                component, scope = "cms", project.removeprefix("eth-cms-")
+            elif (project, service) == ("eth-web", "web"):
+                component, scope = "web", "production"
+            elif (project, service) == ("eth-web-staging", "staging-web"):
+                component, scope = "web", "staging"
+            elif project.startswith("eth-crm-") and service == project.removeprefix("eth-"):
+                component, scope = "crm", project.removeprefix("eth-crm-")
+            else:
+                continue
+            rev = revision(by_id[item["Image"]])
+            if SHA.fullmatch(rev):
+                scope_revisions[component + "-" + scope].add(rev)
 
         for scope in ("staging", "production"):
             api = by_id[services[("eth-cms-" + scope, "api")]["Image"]]
@@ -253,23 +278,32 @@ class Lifecycle:
         for branch in ("main", "staging"):
             sha = self.cmd.git(self.paths.repo, "rev-parse", "--verify", "refs/remotes/origin/%s^{commit}" % branch).strip()
             protect_sha(sha, "branch candidate " + branch)
+            scope = "production" if branch == "main" else "staging"
+            for component in ("cms", "web", "crm"):
+                scope_revisions[component + "-" + scope].add(sha)
         for scope in SCOPES:
             marker = self.paths.state / scope / "last-successful-sha"
             plain_path(marker)
             if marker.exists():
-                protect_sha(marker.read_text().strip(), "last successful " + scope)
+                sha = marker.read_text().strip()
+                family = CMS_FAMILIES if scope.startswith("cms-") else (
+                    "eth-crm" if scope.startswith("crm-") else
+                    "eth-web-web" if scope == "web-production" else "eth-web-staging",)
+                protect_sha(sha, "last successful " + scope, family)
+                scope_revisions[scope].add(sha)
 
-        self.manifests(plan, protect, protect_sha, images)
-        self.crm_manifests(plan, protect, protect_sha)
+        self.recovery(plan, protect, protect_sha, scope_revisions)
+        seeds = {scope: frozenset(revisions) for scope, revisions in scope_revisions.items()}
+        self.manifests(plan, protect, protect_sha, images, seeds["cms-production"])
+        self.crm_manifests(plan, protect, protect_sha, seeds)
         cutoff = self.now - self.policy.min_age_hours * 3600
         for family in FAMILIES:
             candidates = sorted((image for image in images if managed_family(image) == family), key=image_time, reverse=True)
             # Retain at least N older images for every running family. Also keep
             # the newest N+1 as a conservative fallback for pre-history web releases.
             retain = {image["Id"] for image in candidates[:self.policy.keep_previous + 1]}
-            active_revisions = {revision(by_id[item["Image"]]) for item in containers}
-            anchors = [image for image in candidates if revision(image) in active_revisions]
-            for anchor in anchors:
+            family_anchors = [image for image in candidates if revision(image) in anchors[family]]
+            for anchor in family_anchors:
                 older = [image for image in candidates if image_time(image) < image_time(anchor)]
                 retain.update(image["Id"] for image in older[:self.policy.keep_previous])
             for image_id in retain:
@@ -291,7 +325,101 @@ class Lifecycle:
         self.worktrees(plan, cutoff)
         return plan
 
-    def manifests(self, plan, protect, protect_sha, images):
+    def recovery(self, plan, protect, protect_sha, scope_revisions):
+        """Pin only referenced recovery packages; never garbage-collect private state.
+
+        The CLI requires root. Using the executing owner here also permits
+        unprivileged tests against their own disposable metadata.
+        """
+        def private(path, directory=False):
+            plain_path(path)
+            info = path.stat()
+            group = 0 if os.geteuid() == 0 else os.getegid()
+            if (info.st_uid != os.geteuid() or info.st_gid != group or
+                stat.S_IMODE(info.st_mode) != (0o700 if directory else 0o600) or
+                not (stat.S_ISDIR(info.st_mode) if directory else
+                     stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
+                raise Stop("unsafe configuration recovery metadata")
+
+        root = self.paths.state / "config-recovery"
+        plain_path(root)
+        if not root.exists():
+            return
+        private(root, True)
+        for scope in ("staging", "production"):
+            env_root = root / scope
+            plain_path(env_root)
+            if not env_root.exists():
+                continue
+            private(env_root, True)
+            for component in ("cms", "web", "crm"):
+                base = env_root / component
+                plain_path(base)
+                if not base.exists():
+                    continue
+                private(base, True)
+                journal = base / "in-flight.json"
+                plain_path(journal)
+                if journal.exists():
+                    # Interrupted replay is an operator incident, not permission
+                    # to reclaim any baseline or candidate image.
+                    raise Stop("configuration recovery swap incomplete; cleanup stopped")
+                pointer = base / "current.json"
+                plain_path(pointer)
+                if not pointer.exists():
+                    continue
+                private(pointer)
+                current = json_file(pointer)
+                attempt, role = current.get("attempt", ""), current.get("role")
+                if not re.fullmatch(r"[0-9a-f]{32}", attempt) or role not in ("accepted", "snapshot"):
+                    raise Stop("invalid configuration recovery pointer")
+                folder = base / attempt
+                private(folder, True)
+                services = {"cms": ["api", "cms"], "web": ["web" if scope == "production" else "staging-web"],
+                            "crm": ["crm-" + scope]}[component]
+                project = ("eth-web" if scope == "production" else "eth-web-staging") if component == "web" else "eth-" + component + "-" + scope
+                families = CMS_FAMILIES if component == "cms" else ("eth-crm" if component == "crm" else
+                            "eth-web-web" if scope == "production" else "eth-web-staging",)
+                # An accepted attempt also owns the immediately preceding baseline.
+                for package_role in (("accepted", "snapshot") if role == "accepted" else ("snapshot",)):
+                    package = folder / package_role
+                    private(package, True)
+                    for name in ("manifest.json", "compose.json"):
+                        private(package / name)
+                    meta = json_file(package / "manifest.json")
+                    expected = dict(version=1, scope=scope, component=component, project=project,
+                                    services=services, attempt=attempt, role=package_role, status="captured")
+                    if any(meta.get(key) != value for key, value in expected.items()) or not SHA.fullmatch(meta.get("sourceSha", "")):
+                        raise Stop("configuration recovery package identity mismatch")
+                    model = json_file(package / "compose.json")
+                    if hashlib.sha256((package / "compose.json").read_bytes()).hexdigest() != meta.get("checksum"):
+                        raise Stop("configuration recovery package checksum mismatch")
+                    baseline = meta.get("baseline")
+                    model_services = model.get("services")
+                    if (not isinstance(baseline, dict) or set(baseline) not in (set(), set(services)) or
+                        not isinstance(model_services, dict) or model.get("name") != project or
+                        set(model_services) != set(baseline) or
+                        (package_role == "accepted" and not baseline)):
+                        raise Stop("invalid configuration recovery baseline")
+                    scope_key = component + "-" + scope
+                    plan.protected_revisions.add(meta["sourceSha"])
+                    scope_revisions[scope_key].add(meta["sourceSha"])
+                    reason = "configuration recovery " + scope_key + " " + attempt + " " + package_role
+                    for service, entry in baseline.items():
+                        if not isinstance(entry, dict) or not isinstance(model_services[service], dict):
+                            raise Stop("invalid configuration recovery baseline")
+                        ident, rev = entry.get("image", ""), entry.get("revision", "")
+                        if (not IMAGE_ID.fullmatch(ident) or not SHA.fullmatch(rev) or
+                            model["services"][service].get("image") != ident or ident not in plan.inventory or
+                            revision(plan.inventory[ident]) != rev):
+                            raise Stop("configuration recovery image missing or identity mismatch")
+                        protect(ident, reason)
+                        protect_sha(rev, reason, families)
+                        scope_revisions[scope_key].add(rev)
+                    if component == "cms" and baseline and baseline["api"]["revision"] != baseline["cms"]["revision"]:
+                        raise Stop("configuration recovery API/CMS revisions differ")
+
+    def manifests(self, plan, protect, protect_sha, images, seeds):
         root = self.paths.manifests
         plain_path(root)
         if not root.is_dir():
@@ -325,10 +453,9 @@ class Lifecycle:
                 retained.append(record["artifactSourceSha"])
         retained = set(retained[:self.policy.keep_previous + 1])
         cutoff = self.now - self.policy.min_age_hours * 3600
-        initial_protected = set(plan.protected_revisions)
         for path, record in records:
             keep = record["artifactSourceSha"] in retained or path.stat().st_mtime > cutoff
-            keep |= record["sourceSha"] in initial_protected or record["artifactSourceSha"] in initial_protected
+            keep |= record["sourceSha"] in seeds or record["artifactSourceSha"] in seeds
             if not keep:
                 destination = root / "archive" / path.name
                 plain_path(destination)
@@ -336,20 +463,26 @@ class Lifecycle:
                     raise Stop("manifest archive destination already exists")
                 plan.archive_manifests.append((path, destination, path.read_bytes()))
                 continue
-            protect_sha(record["sourceSha"], "retained production manifest source")
-            protect_sha(record["artifactSourceSha"], "retained production manifest artifacts")
+            reason = "production manifest " + path.name
+            # Source commits retain worktrees, not unrelated application images.
+            plan.protected_revisions.add(record["sourceSha"])
+            protect_sha(record["artifactSourceSha"], reason + " artifacts", CMS_FAMILIES)
             for key in ("apiImageId", "migrationImageId", "cmsImageId"):
                 if record[key] in plan.inventory:
-                    protect(record[key], "retained production manifest image")
+                    protect(record[key], reason + " " + key)
                 else:
                     plan.notes.append("historical rollback image already unavailable: %s" % record[key])
             old_tag = record.get("previousImageTag", "")
+            # A full SHA also identifies the previous revision when a verified
+            # exact-ID baseline has no release tags left on API/CMS.
+            if SHA.fullmatch(old_tag):
+                protect_sha(old_tag, reason + " predecessor", CMS_FAMILIES)
             if old_tag:
                 for image in images:
                     if any(tag == family + ":" + old_tag for family in FAMILIES[:3] for tag in image.get("RepoTags") or []):
-                        protect_sha(revision(image), "previous image in retained manifest")
+                        protect_sha(revision(image), reason + " predecessor", CMS_FAMILIES)
 
-    def crm_manifests(self, plan, protect, protect_sha):
+    def crm_manifests(self, plan, protect, protect_sha, seeds):
         for releases in self.paths.crm_releases:
             root = releases.parent / "manifests"
             plain_path(root)
@@ -371,7 +504,10 @@ class Lifecycle:
                 records.append((path, value))
             distinct = list(dict.fromkeys(value["artifactSourceSha"] for _, value in records))
             retained = set(distinct[:self.policy.keep_previous + 1])
-            initial = set(plan.protected_revisions)
+            scope = releases.parent.name
+            if scope not in ("staging", "production"):
+                raise Stop("invalid CRM release scope")
+            initial = seeds["crm-" + scope]
             for path, value in records:
                 if (value["artifactSourceSha"] not in retained and value["sourceSha"] not in initial
                     and value["artifactSourceSha"] not in initial
@@ -382,12 +518,14 @@ class Lifecycle:
                         raise Stop("CRM manifest archive destination exists")
                     plan.archive_manifests.append((path, destination, path.read_bytes()))
                     continue
-                for key in ("sourceSha", "artifactSourceSha", "previousArtifactSha"):
+                reason = "CRM " + scope + " manifest " + path.name
+                plan.protected_revisions.add(value["sourceSha"])
+                for key in ("artifactSourceSha", "previousArtifactSha"):
                     if value.get(key):
-                        protect_sha(value[key], "retained CRM manifest source")
+                        protect_sha(value[key], reason + " " + key, ("eth-crm",))
                 for key in ("imageId", "previousImageId"):
                     if value.get(key) in plan.inventory:
-                        protect(value[key], "retained CRM manifest image")
+                        protect(value[key], reason + " " + key)
                     elif value.get(key):
                         plan.notes.append("historical CRM rollback image already unavailable: %s" % value[key])
 
