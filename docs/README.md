@@ -1,6 +1,6 @@
 # Peta dokumentasi ETH Cargo
 
-**Indeks diperbarui 18 Desember 2026.** Mulai dari [README utama](../README.md)
+**Indeks diperbarui 19 Desember 2026.** Mulai dari [README utama](../README.md)
 untuk gambaran sederhana dan [README audit](audit/README.md) untuk urutan audit
 sambil belajar. Catatan deployment diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
@@ -30,6 +30,7 @@ agent terkena limit, menyelesaikan commit paket. Target dan batas tiap tahap ada
 
 | Kebutuhan | Baca |
 | --- | --- |
+| Status penutupan audit dan backlog berikutnya | [Laporan akhir 19 Desember 2026](audit/closure-2026-12-19.md) |
 | Merapikan deployment sebelum pembahasan ulang | [Rencana struktur, transisi dan kriteria penerimaan](deployment-restructure-plan.md) |
 | Audit bertahap dan belajar memahami project | [README audit dan catatan pemahaman](audit/README.md) |
 | Memahami alarm backup di luar VM | [Handoff monitoring Healthchecks](deployment/database-backup-monitoring-handoff.md) dan [kontrak pengirim](deployment/database-backup-offsite.md#monitoring-healthchecks); dipasang dan diaktifkan operator, heartbeat backup nyata diterima pada 16 Desember |

@@ -6,6 +6,13 @@
 referensi historis v1, bukan source untuk pemasangan atau update v2. Bagian
 riwayat v1 pada runbook tetap menjelaskan kontrak pada waktunya.
 
+**Penutupan scope — 19 Desember 2026:** production `5dbfcc7…` diterima pada
+pemeriksaan dasar health, artifact, metadata recovery dan ledger migration.
+Maintenance storage terjadwal serta backup lokal/remote dan Healthchecks
+setelah rilis sukses. [Laporan akhir](../docs/audit/closure-2026-12-19.md)
+memuat bukti, batas verifikasi dan backlog. Checkpoint lama berikut adalah
+riwayat, bukan status bahwa penerimaan production terbaru masih menunggu.
+
 **Penerimaan dasar rilis production — 17 Desember 11:22:59 WIB:** bukti
 GitHub dan output read-only operator untuk source main `d800533…` cocok:
 image/label runtime, artifact API/CMS/CRM sama dengan staging, manifest CMS/API,
