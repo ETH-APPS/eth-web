@@ -9,8 +9,11 @@ manual terbatas menyelesaikan 20 image, 12 worktree dan 4 arsip manifest.
 Aplikasi kedua environment dan PostgreSQL tetap healthy; dry-run ulang
 18 Desember 11:06:17 WIB lulus dengan nol kandidat, 56.82 GiB dan 5434219
 inode bebas. Policy asli enabled=true dipulihkan dan timer enabled/active/waiting
-kembali, jadwal berikut **19 Desember 03:15 WIB**. Bukti run timer baru belum
-tersedia. Lihat [penerimaan operator](../audit/storage-retention-review-2026-12-18.md).
+kembali. Journal berikutnya membuktikan run **19 Desember 03:15 WIB** selesai
+sukses pada 03:15:26: empat image expired tercatat DELETED, nol worktree
+kandidat dan dua manifest kandidat arsip. Kapasitas saat itu 52.44 GiB dan
+5.264.604 inode bebas. Lihat [penerimaan operator](../audit/storage-retention-review-2026-12-18.md)
+dan [batas bukti penutupan](../audit/closure-2026-12-19.md#maintenance-storage-terjadwal).
 
 Histori manifest kini dipilih dari referensi tetap per komponen/environment:
 runtime, kandidat branch, marker sukses komponen dan paket recovery yang

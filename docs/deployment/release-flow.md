@@ -2,11 +2,11 @@
 
 [Paket pemulihan konfigurasi](configuration-recovery-plan.md) menentukan
 snapshot sesuai runtime, pemulihan image+konfigurasi per komponen, aturan
-credential dan tes lokal. **Status 18 Desember 2026:** flag global recovery
-sudah aktif; rilis ulang staging fcdb3b5… lolos dengan snapshot `accepted`
-CMS/API, web dan CRM. Production pada pemeriksaan terakhir masih menggunakan
-helper b9f6d8a… yang belum membaca flag; promosi helper baru akan membaca flag
-global yang sama. Rilis sukses ini bukan pengujian rollback live.
+credential dan tes lokal. **Status 19 Desember 2026:** flag global recovery
+aktif; jalur sukses staging dan production `5dbfcc7…` diterima dengan paket
+`accepted` CMS/API, web dan CRM. Checker metadata production memvalidasi
+checksum dan tidak menemukan journal swap tertinggal. [Laporan penutupan](../audit/closure-2026-12-19.md)
+memuat bukti dan backlog. Rilis sukses ini bukan pengujian rollback live.
 
 Jika kandidat gagal sesudah swap dan pemulihan lolos, exit rilis tetap nonzero
 dan marker komponen gagal tidak maju. Build/preflight gagal sebelum swap

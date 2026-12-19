@@ -3,6 +3,20 @@
 Repository website publik, CMS, API, dan fondasi CRM. Panduan teknis lengkap ada
 di [peta dokumentasi](docs/README.md).
 
+## Status audit — 19 Desember 2026
+
+**Scope audit deployment/backup yang disepakati sudah ditutup.** Production
+`5dbfcc7…` diterima pada pemeriksaan dasar: aplikasi/database healthy, artifact
+API/CMS/CRM cocok dengan staging, metadata recovery accepted dan ledger migration
+sesuai. Maintenance storage terjadwal serta backup lokal/remote dan Healthchecks
+setelah rilis juga sukses. [Laporan akhir dan bukti](docs/audit/closure-2026-12-19.md)
+menjelaskan batas verifikasi dan backlog untuk pekerjaan/PR berikutnya.
+
+Audit akses/aturan rilis dan monitoring aplikasi eksternal tetap ditunda;
+penutupan ini bukan sertifikasi keamanan menyeluruh. Development dapat
+dilanjutkan melalui review dan penerimaan rilis biasa. Bagian bertanggal
+18/15 Desember di bawah dipertahankan sebagai riwayat keputusan dan pekerjaan.
+
 ## Prioritas sekarang — keputusan 18 Desember 2026
 
 Fokus pengembangan: pengguna menyelesaikan revisi atasan di dev dan mengujinya
