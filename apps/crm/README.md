@@ -4,6 +4,25 @@ Fondasi aplikasi dashboard CRM berbasis Nuxt, terpisah dari CMS dan web publik.
 Saat ini `/` dan `/login` menampilkan kartu **Segera hadir** dengan logo ETH Cargo
 serta warna, font, dan bentuk kartu mengikuti login CMS.
 
+## CI dan rilis
+
+[Check CRM](../../.github/workflows/ci-crm.yml) memakai runner GitHub-hosted
+untuk PR yang cocok dengan filter CRM, shared UI dan source deployment terkait.
+Workflow juga dapat dipicu manual. Smoke memeriksa runtime lokal terisolasi,
+bukan login bisnis atau database operasional.
+
+```mermaid
+flowchart LR
+    PR["PR sesuai filter CRM"] --> CHECK["Docker target check<br/>Typecheck dan build"]
+    CHECK --> RUNTIME["Build image runtime"]
+    RUNTIME --> SMOKE["Smoke HTTP<br/>Container network none"]
+```
+
+Rilis stack menjalankan CRM sebagai komponen wajib sesudah web. Marker `ready`
+adalah prasyarat provisioning, bukan toggle untuk melewati CRM. Staging
+menyiapkan image; production mempromosikan exact image ID staging setelah
+guard. Diagram lengkap ada di [peta deployment](../../docs/deployment-map.md).
+
 ## Menjalankan lokal
 
 Dari root repository:
@@ -44,7 +63,7 @@ di repository dan sudah aktif di VM. Sejak 6 Desember 2026 Named Tunnel langsung
 ke `crm-staging:3000` / `crm-production:3000`, dengan HTTPS dan noindex terverifikasi
 tanpa Caddy. Hostname aktif: `crm-staging.ethcargoindo.com` dan
 `crm.ethcargoindo.com`. Alur rilis dan catatan aktivasi ada di
-[runbook deployment CRM](../../deploy/crm.md).
+[runbook deployment CRM](../../docs/deployment/crm.md).
 
 ## Verifikasi
 

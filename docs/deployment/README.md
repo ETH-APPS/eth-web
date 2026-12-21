@@ -8,6 +8,18 @@ Lihat [laporan akhir dan backlog](../audit/closure-2026-12-19.md),
 [kontrak recovery](configuration-recovery-plan.md) dan [status storage](storage-lifecycle.md).
 Checkpoint bertanggal di bawah dipertahankan sebagai riwayat.
 
+## Pilih alur yang ingin dipelajari
+
+| Alur visual | Detail operasional |
+| --- | --- |
+| [PR dan CI](../deployment-map.md#ikuti-satu-perubahan-ke-staging) | [Workflow ke runner VM](../deployment-map.md#siapa-menjalankan-apa) |
+| [Promosi artifact](../deployment-map.md#saat-kandidat-masuk-production-bedakan-tiga-identitas) | [Alur rilis teknis](release-flow.md) |
+| [Kegagalan dan recovery](../deployment-map.md#alur-kegagalan-dan-recovery) | [Kontrak konfigurasi](configuration-recovery-plan.md) |
+| [Backup](../deployment-map.md#alur-backup-database) dan [restore latihan](../deployment-map.md#alur-restore-latihan) | [Runbook backup](database-backup-offsite.md) |
+| [Maintenance storage](../deployment-map.md#alur-maintenance-storage) | [Policy, dry-run dan penerimaan](storage-lifecycle.md) |
+
+## Runbook dan bukti bertanggal
+
 **15 Desember 2026, 09:47:04 WIB:** backup production terenkripsi lokal dan
 Spaces aktif. Satu backup nyata lolos readback/hash/ownership serta anonymous
 origin/CDN 403/403. Restore dasar ke Mac PG18.4 kemudian selesai 10:26:45 WIB;

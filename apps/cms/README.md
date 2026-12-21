@@ -12,6 +12,18 @@ pengaturan glosarium, margin kurs RMB, tarif kargo, dan halaman panduan impor.
 `packages/ui`, konfigurasi dependency root, atau workflow ini. Workflow juga
 bisa dipicu manual. Workflow ini tidak melakukan deployment.
 
+```mermaid
+flowchart LR
+    PR["PR sesuai filter CMS"] --> INSTALL["Frozen install<br/>CMS dan shared UI"]
+    INSTALL --> TYPES["Typecheck"]
+    TYPES --> BUILD["Build CMS"]
+    BUILD --> HTTP["Tes HTTP<br/>CMS dan API simulasi di loopback"]
+```
+
+Run GitHub telah diterima pada 17 Desember; [laporan CI CMS](../../docs/audit/cms-ci-review-2026-12-17.md)
+menjelaskan bukti dan cakupannya. Untuk alur sesudah merge, baca
+[peta deployment](../../docs/deployment-map.md).
+
 Untuk mengulang pemeriksaan dari root salinan bersih tanpa dotenv atau
 kredensial operasional, gunakan Node.js 24 dan pnpm `12.14.0`. Jalankan berurutan
 dan berhenti bila ada langkah gagal:

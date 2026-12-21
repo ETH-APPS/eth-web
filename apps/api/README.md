@@ -1,4 +1,8 @@
-# Logging project
+# ETH Cargo API
+
+Backend NestJS + Prisma untuk autentikasi, konten CMS, glosarium, serta
+pengaturan tarif dan kurs. Mulai dari [peta deployment](../../docs/deployment-map.md)
+untuk membedakan CI dengan database sementara dan deployment database VM.
 
 Cara menjalankan FE/BE, konfigurasi Pino, contoh request, dan panduan menambahkan
 log ada di [docs/logging.md](../../docs/logging.md).
@@ -10,6 +14,18 @@ ke `dev`, `staging`, dan `main` yang mengubah API, konfigurasi dependency
 root, atau workflow ini; ada juga trigger manual. Job GitHub-hosted memakai
 Node 24, pnpm dari `packageManager` root, dan service `postgres:17-bookworm`
 baru per job. Datanya di tmpfs, tanpa volume host atau data operasional.
+
+```mermaid
+flowchart TD
+    PR["PR sesuai filter API"] --> JOB["Job GitHub-hosted"]
+    JOB --> PG[("PostgreSQL 17<br/>Fixture sementara")]
+    PG --> PREP["Guard fixture<br/>Validate + generate"]
+    PREP --> STATIC["Lint dan typecheck"]
+    STATIC --> MIG["Migration fixture"]
+    MIG --> TEST["Spec + HTTP / integrasi"]
+    TEST --> BUILD["Build API"]
+    BUILD --> CLEAN["Cleanup service fixture"]
+```
 
 Untuk mengulang dari root salinan source tanpa `.env` atau `.env.test`, gunakan
 container baru dengan label `io.ethcargo.api-ci=true`, tmpfs
@@ -41,7 +57,9 @@ kargo; fixture upgrade glossary lama tidak dijalankan. Hapus hanya container
 fixture setelah selesai. Tidak ada tes browser atau akses layanan runtime.
 
 **Verifikasi lokal, 16 Desember 2026:** rangkaian di atas lulus pada macOS dengan
-Node 24.18.1, pnpm 12.14.0, dan PostgreSQL 17 sintetis. Run GitHub belum terbukti.
+Node 24.18.1, pnpm 12.14.0, dan PostgreSQL 17 sintetis. Run GitHub kemudian
+dikonfirmasi sukses pada penerimaan 17 Desember; lihat
+[bukti runner dan batas pemeriksaan](../../docs/audit/api-ci-review-2026-12-16.md#penerimaan-github--diperiksa-17-desember-2026-0852-wib).
 Required status checks dan aturan merge tidak diubah atau diverifikasi.
 
 ## Rehearsal lokal kompatibilitas migration
@@ -377,7 +395,7 @@ aktif yang jelas, scheduler tidak mengirim request.
 
 Compose CMS/API sudah menjalankan migration sebelum API dan memakai `api.env`
 per environment. Rilis awal dengan scheduler tetap disabled. Untuk aktivasi,
-ikuti [runbook production](../../deploy/cms-production.md#aktivasi-kurs-estimasi-rmb).
+ikuti [runbook production](../../docs/deployment/cms-production.md#aktivasi-kurs-estimasi-rmb).
 Rollback image tidak perlu menghapus tabel, mereset margin, atau menghapus ledger.
 
 Untuk verifikasi staging, gunakan fixture di database staging saja dengan
@@ -786,127 +804,33 @@ terpisah dengan nama berakhiran `_test`, lalu terapkan migration dengan
 `pnpm --filter api test:e2e` dari root. Tes menolak database yang tidak
 berakhiran `_test`.
 
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+## Development dan verifikasi dari root
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Ikuti [setup lokal](../../docs/development.md) dan konfigurasi database pada
+bagian di atas. Gunakan pnpm versi repository, bukan contoh starter framework.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+| Kebutuhan | Command dari root repository |
+| --- | --- |
+| Install | `pnpm install --frozen-lockfile` |
+| Development API | `pnpm --filter api dev` |
+| Lint | `pnpm --filter api lint` |
+| Typecheck | `pnpm --filter api exec tsc --noEmit -p tsconfig.json` |
+| Build, termasuk generate Prisma Client | `pnpm --filter api build` |
+| Spec existing | `pnpm --filter api test` |
+| HTTP/integrasi dengan database test terpisah | `pnpm --filter api test:e2e` |
 
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
-
-```bash
-$ pnpm install
-```
-
-## Compile and run the project
-
-```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
-```
-
-## Run tests
-
-```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
-```
+Tes database mengikuti guard dan konfigurasi test yang dijelaskan di atas.
+Untuk rangkaian tanpa dotenv pengguna, gunakan fixture disposable pada bagian
+[CI API](#ci-api-dengan-postgresql-disposable). Pengujian tidak diarahkan ke
+DB staging/production atau dump pelanggan.
 
 ## Deployment
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Rilis API di project ini memakai Docker dan helper stack, melalui dev → PR
+staging → PR main. API/migration/CMS production memakai artifact staging yang
+sesuai; tidak memakai perintah deployment generik starter NestJS. Lihat
+[diagram promosi artifact](../../docs/deployment-map.md#saat-kandidat-masuk-production-bedakan-tiga-identitas)
+dan [runbook production](../../docs/deployment/cms-production.md).
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project:
-
-```bash
-$ pnpm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/overview) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Pedoman perubahan backend ada di [backend guidelines](../../docs/backend-guidelines.md).
+Konfigurasi Pino dan cara membaca log ada di [logging](../../docs/logging.md).
