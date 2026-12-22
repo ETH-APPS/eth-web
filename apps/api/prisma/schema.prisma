@@ -47,6 +47,7 @@ model User {
   email           String               @unique
   firstName       String
   lastName        String?
+  avatarUrl       String?
   whatsapp        String?
   passwordHash    String?
   googleSub       String?              @unique

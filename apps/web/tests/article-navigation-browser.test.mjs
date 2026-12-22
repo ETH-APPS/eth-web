@@ -23,8 +23,8 @@ const cards = slugs.map(slug => ({
 }))
 const catalog = { items: cards, pagination: { page: 1, limit: 100, total: cards.length, totalPages: 1 } }
 
-async function until(read, message) {
-  const end = Date.now() + 5_000
+async function until(read, message, timeout = 5_000) {
+  const end = Date.now() + timeout
   do {
     const value = await read()
     if (value) return value
@@ -33,7 +33,7 @@ async function until(read, message) {
   assert.fail(message)
 }
 
-async function start(t, command, args, stream, pattern, env = process.env) {
+async function start(t, command, args, stream, pattern, env = process.env, timeout) {
   const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
   t.after(async () => {
     if (child.exitCode !== null || child.signalCode !== null || !child.pid) return
@@ -51,7 +51,7 @@ async function start(t, command, args, stream, pattern, env = process.env) {
     if (failure) throw failure
     assert.equal(child.exitCode, null, output)
     return output.match(pattern)?.[1]
-  }, `No listening address from ${command}`)
+  }, `No listening address from ${command}`, timeout)
 }
 
 test('article navigation keeps the loading shell stable and cached content visible', { timeout: 60_000 }, async (t) => {
@@ -60,6 +60,7 @@ test('article navigation keeps the loading shell stable and cached content visib
   const requests = []
   let fail = true
   let failPrimary = false
+  let authorAvatarUrl = cover.url
   const api = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://fixture.test')
     const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
@@ -75,8 +76,13 @@ test('article navigation keeps the loading shell stable and cached content visib
     if (!card) return send(null, 404)
     send({
       ...card, seoTitle: `SEO ${slug}`, seoDescription: `Deskripsi ${slug}`, seoKeywords: ['logistik'], keyPoints: [],
+      author: { ...card.author, avatarUrl: authorAvatarUrl },
       bodyHtml: `<h2>Pengantar</h2><p>Isi ${slug}.</p>`,
       banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
+      faq: slug === primary ? {
+        subtitle: 'Pertanyaan umum',
+        items: [{ question: 'Apa itu delivery order?', answerHtml: '<p>Jawaban fixture.</p>' }],
+      } : undefined,
     })
   })
   api.listen(0, '127.0.0.1')
@@ -95,7 +101,7 @@ test('article navigation keeps the loading shell stable and cached content visib
   const debuggerUrl = await start(t, process.env.CHROME_BIN, [
     '--headless', '--no-first-run', '--disable-background-networking', '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, 'about:blank',
-  ], 'stderr', /DevTools listening on (ws:\/\/\S+)/)
+  ], 'stderr', /DevTools listening on (ws:\/\/\S+)/, process.env, 20_000)
   t.after(() => rm(profile, { recursive: true, force: true, maxRetries: 5 }))
   const [target] = (await (await fetch(`http://${new URL(debuggerUrl).host}/json/list`)).json()).filter(target => target.type === 'page')
   const socket = new WebSocket(target.webSocketDebuggerUrl)
@@ -245,14 +251,54 @@ test('article navigation keeps the loading shell stable and cached content visib
     await checkLayout(width, height, 'success')
     assert.deepEqual(await dates(), [['Terakhir Diperbarui', '2 Januari 2025'], ['Diterbitkan', '1 Januari 2025']])
     const banner = '.article-body + section[aria-labelledby^="illustrated-cta-"]'
-    assert.equal(await js(visible(banner)), width >= 1024)
+    const mobileBanner = '#article-mobile-quote'
+    const toc = 'button[aria-controls="mobile-blog-toc"]'
+    const authorBox = 'section[aria-labelledby="article-author-title"]'
+    assert.equal(await js(visible(banner)), width >= 1024, `${width}px: CTA is desktop-only`)
+    assert.equal(await js(visible(mobileBanner)), width < 1024, `${width}px: show only the matching CTA variant`)
+    assert.equal(await js(visible('#article-faq')), true)
+    assert.equal(await js(visible(authorBox)), true)
+    assert.ok(await js(`(() => {
+      const [body, cta, faq, author] = [${q('.article-body')}, ${q(width >= 1024 ? banner : mobileBanner)}, ${q('#article-faq')}, ${q(authorBox)}].map(el => el.getBoundingClientRect())
+      return body.bottom <= cta.top && cta.bottom <= faq.top && faq.bottom <= author.top
+    })()`), `${width}px: expected body → CTA → FAQ → author box`)
     if (width >= 1024) {
       const gap = await js(`${q(banner)}.getBoundingClientRect().top - ${q('.article-body > p:last-child')}.getBoundingClientRect().bottom`)
       assert.equal(gap, width >= 1280 ? 40 : 32, `${width}px: spacing between the last paragraph and CTA`)
     }
-    if (process.env.ARTICLE_BROWSER_ARTIFACTS && width === 1440) {
+    assert.equal(await js(visible(toc)), width < 1024)
+    if (width < 1024) {
+      assert.equal(await js(`${q(toc)}.textContent.trim()`), 'Daftar isi')
+      assert.equal(await js(`${q('#mobile-blog-toc')}.getAttribute('aria-label')`), 'Daftar isi')
+      const cta = `${mobileBanner} a[href^="https://wa.me/"]`
+      assert.equal(await js(`${q(cta)}.textContent.trim()`), 'Konsultasi Gratis')
+      assert.ok(await js(`${q(cta)}.getBoundingClientRect().height >= 44`))
+      assert.ok(await js(visible(`${mobileBanner} a[href="mailto:ethcargo@hotmail.com"]`)))
+      assert.ok(await js(`(() => {
+        const images = ${q(mobileBanner)}.querySelectorAll('img, [role="img"]')
+        return images.length === 1 && ${q(cta)}.contains(images[0])
+      })()`), `${width}px: the CTA icon should be the only image in the mobile banner`)
+      assert.deepEqual(await js(`(() => {
+        const { left, right } = ${q(mobileBanner)}.getBoundingClientRect()
+        return left === 0 && right === document.documentElement.clientWidth
+      })()`), true, `${width}px: mobile banner should span the viewport excluding the scrollbar`)
+      assert.ok(await js(`(() => {
+        const card = ${q(authorBox)}
+        const bounds = card.firstElementChild.getBoundingClientRect()
+        const name = card.querySelector('h2').getBoundingClientRect()
+        const profile = card.querySelector('a[href="/artikel/author/penulis"]')
+        const link = profile.getBoundingClientRect()
+        const bioBounds = [...card.querySelectorAll('p')].at(-1).getBoundingClientRect()
+        return name.left > bounds.left && link.left === bounds.left && bioBounds.left === bounds.left
+          && bioBounds.right === bounds.right && link.height >= 44
+          && link.bottom <= bioBounds.top && bioBounds.top - link.bottom <= 4
+      })()`), `${width}px: profile link and bio should align with the avatar and have a compact gap`)
+    }
+    if (process.env.ARTICLE_BROWSER_ARTIFACTS && [390, 1440].includes(width)) {
       await js(`${q('.article-body > p:last-child')}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
       await checkLayout(width, height, 'cta-spacing')
+      await js(`${q(authorBox)}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+      await checkLayout(width, height, 'article-author')
     }
     t.diagnostic(`${width}×${height}: white loading, readable navbar, footer below fold, no horizontal overflow`)
   }
@@ -263,6 +309,8 @@ test('article navigation keeps the loading shell stable and cached content visib
   releaseSecond()
   await wait(heading('kedua'))
   assert.deepEqual(await dates(), [['Diterbitkan', '1 Januari 2025']])
+  assert.ok(await js(gone('#article-faq')))
+  assert.ok(await js(visible('section[aria-labelledby="article-author-title"]')))
   await js('history.back()')
   await wait(`${path(route(primary))} && ${heading(primary)}`)
   await js('history.back()')
@@ -360,5 +408,40 @@ test('article navigation keeps the loading shell stable and cached content visib
   await cdp('Page.reload')
   await wait(`performance.timeOrigin !== ${direct} && ${hydrated} && ${heading(primary)}`)
   assert.equal(count(primary), before + 3, 'Hydration must not repeat the fresh SSR detail query')
+  const authorPath = '/artikel/author/penulis'
+  const avatar = 'img[alt="Foto profil Penulis Uji"]'
+  const authorSearch = 'main form[role="search"] input[type="search"]'
+  const authorReady = `${q('#author-name')}?.textContent.trim() === 'Penulis Uji'`
+  await open(authorPath, `${authorReady} && ${q(avatar)}?.naturalWidth > 0`)
+  await cdp('Runtime.evaluate', { expression: 'document.fonts.ready.then(() => true)', awaitPromise: true })
+  for (const width of [320, 390, 768, 1023, 1024, 1280, 1440]) {
+    await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 })
+    const size = width < 1024 ? 48 : 64
+    await wait(`innerWidth === ${width}`)
+    assert.deepEqual(await js(`[${q(avatar)}.width, ${q(avatar)}.height]`), [size, size])
+    assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'), `Author profile overflows at ${width}px`)
+    const searchFit = await js(`(() => {
+      const input = ${q(authorSearch)}
+      const style = getComputedStyle(input)
+      const placeholder = getComputedStyle(input, '::placeholder')
+      const context = document.createElement('canvas').getContext('2d')
+      context.font = [placeholder.fontStyle, placeholder.fontWeight, placeholder.fontSize, placeholder.fontFamily].join(' ')
+      const available = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      return { available, text: context.measureText(input.placeholder).width }
+    })()`)
+    assert.ok(searchFit.text > 0 && searchFit.text <= searchFit.available, `Author search placeholder is clipped at ${width}px: ${JSON.stringify(searchFit)}`)
+  }
+  await js(`${q(authorSearch)}.focus()`)
+  await cdp('Input.insertText', { text: 'kedua' })
+  assert.equal(await js(`${q(authorSearch)}.value`), 'kedua')
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await wait(`${path(authorPath + '/search')} && new URLSearchParams(location.search).get('q') === 'kedua'`, 'Enter should open the author search URL')
+  await wait(`${visible('#all-articles a[href="/artikel/kedua"]')} && ${gone(`#all-articles a[href="${route(primary)}"]`)}`, 'Author search should only show matching articles')
+  assert.equal(await js(`${q(authorSearch)}.placeholder`), 'Cari artikel')
+  await open(authorPath, authorReady)
+  authorAvatarUrl = '/favicon-eth.png/not-an-image'
+  await cdp('Page.reload')
+  await wait(`${hydrated} && ${authorReady} && ${gone(avatar)}`)
   assert.deepEqual(hydrationWarnings, [])
 })

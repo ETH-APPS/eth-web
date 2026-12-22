@@ -15,7 +15,7 @@ test('import guide reads the current published snapshot on every SSR and preserv
     tags: [{ id: 'sample', name: 'Sea Freight', slug: 'sea-freight' }],
     faq: { title: 'Tanya Jawab', subtitle: 'Impor', items: [{ question: 'Pertanyaan pertama?', answerHtml: '<p>Jawaban <strong>pertama</strong>.</p>' }] },
     seoTitle: 'SEO satu', seoDescription: 'Deskripsi satu', seoKeywords: ['impor'],
-    author: { id: 'guide-only-author', name: 'Penulis Khusus Panduan', slug: 'penulis-panduan', jobTitle: 'Editor', bio: 'Biodata profil panduan.', linkedinUrl: '' },
+    author: { id: 'guide-only-author', name: 'Penulis Khusus Panduan', slug: 'penulis-panduan', avatarUrl: 'https://media.example.test/guide.webp', jobTitle: 'Editor', bio: 'Biodata profil panduan.', linkedinUrl: '' },
     publishedAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T01:00:00.000Z', revision: 1,
   }
   const backend = createServer((req, res) => {
@@ -65,10 +65,13 @@ test('import guide reads the current published snapshot on every SSR and preserv
   assert.match(html, /Jawaban <strong>pertama<\/strong>/)
   assert.doesNotMatch(html, /application\/ld\+json/)
   assert.match(html, /id="complete-guide-author"[^>]*>Penulis Khusus Panduan<\/h2>/)
+  assert.match(html, /<img[^>]*src="https:\/\/media\.example\.test\/guide\.webp"[^>]*alt="Foto profil Penulis Khusus Panduan"/)
   assert.match(html, /href="\/artikel\/author\/penulis-panduan"[^>]*>\s*Lihat Profil/)
   const profile = await get('/artikel/author/penulis-panduan')
   assert.equal(profile.status, 200)
-  assert.match(await profile.text(), /id="author-name"[^>]*>Penulis Khusus Panduan<\/h1>/)
+  const profileHtml = await profile.text()
+  assert.match(profileHtml, /id="author-name"[^>]*>Penulis Khusus Panduan<\/h1>/)
+  assert.match(profileHtml, /<img[^>]*src="https:\/\/media\.example\.test\/guide\.webp"[^>]*alt="Foto profil Penulis Khusus Panduan"/)
   assert.equal((await get('/artikel/author/tidak-dikenal')).status, 404)
   const alias = await get('/cara-order')
   assert.equal(alias.status, 301)

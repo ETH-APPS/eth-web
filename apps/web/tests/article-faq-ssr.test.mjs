@@ -6,6 +6,12 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const site = 'https://web-fixture.test'
+const widya = { id: 'fa81fc25-129a-40fc-a413-517a886b2b98', name: 'Widya Nuraini', slug: 'widya-nuraini', avatarUrl: 'https://media.example.test/widya.webp', jobTitle: 'Editor', bio: 'Tentang Widya', linkedinUrl: '' }
+const baariq = { id: 'a1c9a905-ba09-41ed-a0f6-b20175884ca7', name: 'Baariq Ayumi', slug: 'baariq-ayumi', jobTitle: 'Editor', bio: 'Tentang Baariq', linkedinUrl: '' }
+const authorArticle = (author, slug) => ({
+  id: slug, slug, title: `Artikel ${slug}`, author,
+  publishedAt: '2025-01-01T00:00:00Z', tags: [], cover: { url: '/cover.png' }, coverImageAlt: 'Sampul fixture',
+})
 const nofollowLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer nofollow">Referensi pilihan</a>'
 const ordinaryLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Referensi biasa</a>'
 const answer = '<p><strong>Tebal</strong> dan <em>miring</em> — 中文 📦<br>Baris kedua</p>'
@@ -20,7 +26,8 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
     const { pathname } = new URL(req.url, 'http://localhost')
     const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
     if (pathname === '/articles')
-      return send({ items: [], pagination: { page: 1, limit: 100, total: 0, totalPages: 0 } })
+      return send({ items: [authorArticle(widya, 'pertama'), authorArticle(baariq, 'kedua')], pagination: { page: 1, limit: 100, total: 2, totalPages: 1 } })
+    if (!pathname.startsWith('/articles/')) return send(null, 404)
     const slug = pathname.split('/').at(-1)
     detailRequests.push(slug)
     if (slug === 'upstream-error') return send(null, 503)
@@ -32,7 +39,7 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
       publishedAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-02T00:00:00Z',
       cover, coverImageAlt: 'Sampul fixture', tags: [], keyPoints: [],
       bodyHtml: `<h2>Bagian isi fixture</h2><p>Isi artikel tetap tampil. ${nofollowLink} ${ordinaryLink}</p><h3>Subbagian isi fixture</h3>`,
-      author: { id: 'author', name: 'Penulis Uji', slug: 'penulis', jobTitle: 'Editor', bio: '', linkedinUrl: '' },
+      author: slug === 'kedua' ? baariq : widya,
       banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
     }
     if (slug === 'baru-terbit') article.updatedAt = article.publishedAt
@@ -82,6 +89,7 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   }
   const section = html => html.match(/<section id="article-faq"[^>]*>[\s\S]*?<\/section>/)?.[0]
   const html = await read('pertama')
+  assert.match(html, /<img[^>]*src="https:\/\/media\.example\.test\/widya\.webp"[^>]*alt="Foto profil Widya Nuraini"/)
   assert.ok(html.includes(`<h2 id="article-section-1">Bagian isi fixture</h2><p>Isi artikel tetap tampil. ${nofollowLink} ${ordinaryLink}</p>`))
   const faq = section(html)
   assert.ok(faq)
@@ -122,7 +130,9 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
     else assert.doesNotMatch(hero, /Terakhir Diperbarui/, slug)
   }
 
-  const second = section(await read('kedua'))
+  const secondHtml = await read('kedua')
+  assert.doesNotMatch(secondHtml, /<img[^>]*alt="Foto profil Baariq Ayumi"/)
+  const second = section(secondHtml)
   assert.match(second, /Pertanyaan kedua\?/)
   assert.match(second, /id="article-faq-answer-0" aria-hidden="false"/)
   assert.doesNotMatch(second, /Pertanyaan pertama\?/)
@@ -152,4 +162,40 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   assert.equal(bff.status, 200)
   assert.equal(bff.headers.get('cache-control'), 'no-store')
   assert.equal((await bff.json()).data.faq.subtitle, subtitle)
+
+  await t.test('legacy author URLs redirect in one hop to canonical profiles and search', async () => {
+    const get = path => fetch(origin + path, { redirect: 'manual' })
+    assert.ok(html.includes('href="/artikel/author/widya-nuraini"'))
+    assert.ok(html.includes(`"url":"${site}/artikel/author/widya-nuraini"`))
+
+    for (const author of [widya, baariq]) {
+      const oldPath = `/artikel/author/author-${author.id}`
+      const newPath = `/artikel/author/${author.slug}`
+      const alias = await get(oldPath)
+      assert.equal(alias.status, 301)
+      assert.equal(alias.headers.get('location'), newPath)
+
+      const profile = await get(alias.headers.get('location'))
+      assert.equal(profile.status, 200)
+      const profileHtml = await profile.text()
+      assert.match(profileHtml, new RegExp(`id="author-name"[^>]*>${author.name}</h1>`))
+      const avatar = profileHtml.match(/<img\b[^>]*alt="Foto profil [^"]+"[^>]*>/)?.[0]
+      if (author.avatarUrl) assert.ok(avatar?.includes(`src="${author.avatarUrl}"`))
+      else assert.equal(avatar, undefined)
+      assert.deepEqual([...profileHtml.matchAll(/rel="canonical" href="([^"]+)"/g)].map(match => match[1]), [site + newPath])
+
+      const searchAlias = await get(`${oldPath}/search?q=artikel%20uji&topic=impor`)
+      assert.equal(searchAlias.status, 301)
+      const searchLocation = searchAlias.headers.get('location')
+      const searchUrl = new URL(searchLocation, origin)
+      assert.equal(searchUrl.pathname, `${newPath}/search`)
+      assert.equal(searchUrl.searchParams.get('q'), 'artikel uji')
+      assert.equal(searchUrl.searchParams.get('topic'), 'impor')
+      const search = await get(searchLocation)
+      assert.equal(search.status, 200)
+      assert.match(await search.text(), /name="robots" content="noindex, follow"/)
+    }
+
+    assert.equal((await get('/artikel/author/author-00000000-0000-4000-8000-000000000000')).status, 404)
+  })
 })

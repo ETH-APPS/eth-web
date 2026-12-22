@@ -3,5 +3,6 @@
   "keep_previous": 2,
   "min_age_hours": 24,
   "min_free_gib": 20,
-  "min_free_inodes": 500000
+  "min_free_inodes": 500000,
+  "snapshot_cleanup_enabled": false
 }

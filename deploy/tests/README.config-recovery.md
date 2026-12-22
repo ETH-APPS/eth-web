@@ -61,3 +61,46 @@ Paket disimpan privat di `/var/lib/eth-release/config-recovery/`; jangan
 mengekspor paket atau log debug yang memuat resolved Compose. Journal swap yang
 tertinggal memerlukan pemeriksaan operator, bukan retry atau replay otomatis.
 Jangan mengubah credential eksternal atau mengembalikan database lewat recovery.
+
+## Retensi folder attempt di maintenance storage
+
+Revisi lokal maintenance menambah switch `snapshot_cleanup_enabled=false`.
+Default dan policy lama tidak menghapus snapshot, termasuk jika global enabled
+true atau operator menjalankan --apply. --dry-run tetap tidak memutasi.
+Aturan dan prosedur review VM ada di
+[runbook storage](../../docs/deployment/storage-lifecycle.md#retensi-snapshot-recovery--revisi-lokal-belum-dipasang).
+Fitur ini tidak dipasang atau diaktifkan oleh tes.
+
+Jalankan suite owning fixture dari root repository:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover \
+  -s deploy/tests -p test_storage_lifecycle.py -v
+```
+
+Fixture membentuk candidate/db-baseline/images/templates/result dan manifest
+snapshot/accepted dengan data sintetis sesuai format helper. Cakupan meliputi:
+
+- current accepted beserta snapshot baseline dan current snapshot setelah replay;
+- terminal historis accept/restored/cleaned, termasuk bootstrap, kedua environment
+  dan ketiga komponen; klasifikasi capture-only/incomplete tetap KEEP;
+- cutoff tujuh hari memakai perubahan file/direktori terbaru, termasuk ctime;
+- compatibility policy lama, switch off, --apply, dry-run dan current pointer
+  yang hilang (histori tetap KEEP untuk review operator);
+- perubahan pointer, journal, isi/file/path antara plan dan apply serta sesudah
+  precheck; penggantian symlink tidak menyentuh sentinel luar;
+- hardlink, mode/scope/checksum/JSON tidak valid dan file asing;
+- signature, laporan tanpa sentinel secret, penghapusan idempotent dan kegagalan
+  filesystem nonzero; sentinel backup/volume/credential/bundle tetap utuh.
+
+Pengujian apply hanya pada path disposable yang diinjeksi; CLI operasional tetap
+root-only dan memakai path VM tetap. Jalankan pula regresi recovery di atas,
+`bash deploy/tests/test-storage-install.sh` untuk preservasi policy dan
+`bash deploy/tests/test-build-storage.sh` untuk kapasitas/build cache.
+Sandbox systemd memakai stub; kelulusan lokal bukan hasil eksekusi unit di VM.
+
+Script `test-config-recovery.sh` juga menjalankan classifier storage atas
+metadata hasil helper asli sesudah masing-masing dari 26 skenario. Ini menutup
+risiko fixture buatan yang berbeda dari format candidate/snapshot/accepted/result
+helper. Checker ini hanya berjalan sebagai root di sandbox Linux tanpa socket
+Docker host; tidak menghapus metadata atau mengakses VM.

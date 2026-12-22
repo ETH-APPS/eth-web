@@ -63,6 +63,9 @@ export class ArticleAuthorResponseDto {
   @ApiProperty()
   slug!: string;
 
+  @ApiProperty({ type: String, format: 'uri', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty()
   jobTitle!: string;
 

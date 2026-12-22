@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
                   <a
                     :href="outlet.url"
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel="noopener noreferrer nofollow"
                     :tabindex="group > 1 ? -1 : undefined"
                     :aria-label="`Baca liputan ETH Cargo di ${outlet.name}`"
                     class="block w-full max-w-[230px] rounded transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
@@ -262,7 +262,7 @@ onBeforeUnmount(() => {
               <a
                 :href="outlet.url"
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="noopener noreferrer nofollow"
                 :aria-label="`Baca liputan ETH Cargo di ${outlet.name}`"
                 class="block w-full max-w-[230px] rounded transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
               >

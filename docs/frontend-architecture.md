@@ -318,6 +318,29 @@ Ketika Swagger/OpenAPI backend sudah stabil:
   serta daftar halaman final sudah diketahui.
 - Gambar Open Graph diletakkan di `public/` jika membutuhkan URL publik yang stabil.
 
+### URL profil penulis blog
+
+`/artikel/author/<slug>` menggunakan `author.slug` dari API, bukan nama tampilan.
+Foto profil berasal dari `User.avatarUrl`, bukan `AuthorProfile` atau galeri
+artikel. API detail artikel dan panduan impor mengirimnya sebagai
+`author.avatarUrl`. Isi dengan URL HTTPS gambar yang boleh tampil publik;
+halaman author mempertahankan placeholder jika URL kosong atau gagal dimuat.
+
+Saat slug profil publik berubah, pertahankan URL lama sebagai redirect HTTP 301
+langsung ke slug baru di `apps/web/nuxt.config.ts`, termasuk varian `/search`.
+
+Untuk migrasi Widya Nuraini dan Baariq Ayumi, cek di environment target bahwa
+profil yang cocok masih memakai slug lama (atau sudah memakai slug tujuan) dan
+slug tujuan tidak dimiliki akun lain. Rilis migrasi CMS/API dan web dalam jendela
+yang sama: migrasi harus selesai sebelum web mulai mengirim 301. Verifikasi
+URL lama → 301 → profil baru 200, canonical, dan query di `/search`. Di environment
+tanpa kedua profil tersebut, migrasi tidak membuat profil baru.
+
+Setelah 301 dipublikasikan, jangan hanya mengembalikan image web ke versi tanpa
+alias atau membalik redirect; browser mungkin sudah menyimpan 301. Pertahankan
+slug baru dan alias saat memperbaiki atau menyiapkan rollback web. Kesiapan
+rollback rilis tetap mengikuti [checklist migrasi](deployment/release-flow.md#checklist-migration-sebelum-rilis).
+
 Contoh page yang tetap tipis:
 
 ```vue

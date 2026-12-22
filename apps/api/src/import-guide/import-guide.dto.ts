@@ -127,6 +127,9 @@ export class GuideAuthorOptionDto {
 }
 
 class GuideAuthorDto extends GuideAuthorOptionDto {
+  @ApiProperty({ type: String, format: 'uri', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty() jobTitle!: string;
   @ApiProperty() bio!: string;
   @ApiProperty() linkedinUrl!: string;

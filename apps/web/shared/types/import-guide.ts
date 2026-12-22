@@ -2,6 +2,7 @@ export interface ImportGuideAuthor {
   id: string
   name: string
   slug: string
+  avatarUrl?: string | null
   jobTitle: string
   bio: string
   linkedinUrl: string

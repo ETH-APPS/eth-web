@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { EditorContent, useEditor } from '@tiptap/vue-3'
-import { faqExtensions, faqLimits, inspectFaqAnswer, isFaqHref } from '~/utils/article-faq'
+import { faqExtensions, faqLimits, inspectFaqAnswer, isFaqHref, normalizeFaqPaste } from '~/utils/article-faq'
 
 const model = defineModel<string>({ required: true })
 const props = defineProps<{ id: string; disabled: boolean; error?: string }>()
@@ -9,26 +9,23 @@ const dialog = ref<HTMLDialogElement>()
 const href = ref('')
 const linkError = ref('')
 const selection = ref<{ from: number; to: number; linked: boolean }>()
-const pasted = ref(false)
 const editor = useEditor({
   extensions: faqExtensions(),
   content: answer.value.editorHtml,
   editable: !props.disabled && answer.value.supported,
   editorProps: {
     attributes: { class: 'faq-prose min-h-24 px-3 py-2 outline-hidden', role: 'textbox', 'aria-multiline': 'true' },
+    transformPastedHTML: normalizeFaqPaste,
     handleDOMEvents: {
       drop: (_view, event) => {
         if (!event.dataTransfer?.files.length && !event.dataTransfer?.getData('text/html')) return false
         event.preventDefault()
         return true
       },
-      paste: (view, event) => {
+      paste: (_view, event) => {
         const data = event.clipboardData
-        if (!data || (!data.files.length && !data.getData('text/html'))) return false
+        if (!data?.files.length || data.getData('text/html') || data.getData('text/plain')) return false
         event.preventDefault()
-        pasted.value = true
-        const text = data.getData('text/plain')
-        if (text && view.editable) view.pasteText(text)
         return true
       },
     },
@@ -128,7 +125,7 @@ function recoverAnswer() {
       <pre class="my-2 max-h-40 overflow-y-auto whitespace-pre-wrap wrap-anywhere text-text-tertiary">{{ model }}</pre>
       <button type="button" :disabled="disabled" class="min-h-11 rounded border border-border-200 px-3 text-primary-600 focus-visible:outline-2 focus-visible:outline-primary-500" @click="recoverAnswer">Ubah ke teks biasa</button>
     </div>
-    <p v-if="pasted" class="mt-1 text-[11px] text-text-tertiary" role="status">Tempelan berformat disederhanakan ke teks biasa; media tidak dimasukkan.</p>
+    <p class="mt-1 text-[11px] text-text-tertiary">Tempel teks beserta format tebal, miring, daftar, dan tautan. Gambar dan format lain tidak ikut dimasukkan.</p>
     <p :id="`${id}-count`" class="mt-1 text-[11px] text-text-tertiary">{{ [...answer.html].length.toLocaleString('id-ID') }} / {{ faqLimits.answerHtml.toLocaleString('id-ID') }} karakter HTML input</p>
     <p v-if="error" :id="`${id}-error`" class="mt-1 text-[11px] wrap-anywhere text-error-700">{{ error }}</p>
 
