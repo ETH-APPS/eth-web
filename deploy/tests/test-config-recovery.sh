@@ -18,7 +18,7 @@ docker cp "$node_container:/usr/local/bin/node" "$tmp/node" >/dev/null
 docker rm "$node_container" >/dev/null
 node_container=''
 for scope in staging stack; do
-  for scenario in api cms web crm rotate mismatch invalid replay_fail bootstrap missing_image drift success bootstrap_success; do
+  for scenario in api cms web crm rotate mismatch invalid replay_fail bootstrap missing_image drift success bootstrap_success avatar_remove avatar_wrong_scope avatar_invalid avatar_non_api spaces_rotate spaces_unknown; do
     docker run --rm --name "$run-$scope-$scenario" --pull never --network none \
       --mount "type=bind,src=$tmp/node,dst=/usr/local/bin/node,readonly" \
       --mount "type=bind,src=$tmp/deploy,dst=/baseline,readonly" \

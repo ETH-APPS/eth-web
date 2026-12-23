@@ -283,6 +283,12 @@ def credentials(old, new, service):
     # Explicit non-credential list only; unknown additions/removals/changes
     # require maintenance too. Database/credential-bearing URLs are not exempt.
     nonsecret = set('PATH NODE_VERSION YARN_VERSION NODE_ENV PORT NITRO_HOST NITRO_PORT LOG_FORMAT LOG_LEVEL LOG_HTTP_BODY RMB_RATE_DEPLOYMENT_ENV RMB_RATE_SCHEDULER_ENABLED'.split())
+    if service == 'api':
+        # An object namespace, not a credential. Absence supports the legacy
+        # runtime; any configured value must stay in this environment's prefix.
+        for value in (old.get('SPACES_AVATAR_PREFIX'), new.get('SPACES_AVATAR_PREFIX')):
+            require(value is None or value == f'avatars/{scope}', 'avatar prefix requires maintenance: SPACES_AVATAR_PREFIX')
+        nonsecret.add('SPACES_AVATAR_PREFIX')
     if service in ('cms', 'web', 'staging-web'):
         nonsecret |= set('NUXT_API_BASE_URL NUXT_CMS_ORIGIN NUXT_PUBLIC_SITE_URL NUXT_PUBLIC_GLOSSARY_ENABLED NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY NUXT_NOINDEX'.split())
         for key in ('NUXT_API_BASE_URL', 'NUXT_CMS_ORIGIN', 'NUXT_PUBLIC_SITE_URL'):
