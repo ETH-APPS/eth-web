@@ -100,6 +100,7 @@ describe('Import guide HTTP workflow', () => {
             email: `${prefix}-author@example.test`,
             firstName: 'Penulis',
             lastName: 'Panduan',
+            avatarUrl: 'https://example.test/guide-author.webp',
           },
         },
       },
@@ -260,6 +261,8 @@ describe('Import guide HTTP workflow', () => {
       },
     });
     expect(second.published.author).not.toHaveProperty('email');
+    expect((await http.get(publicPath).expect(200)).body.data.author.avatarUrl)
+      .toBe('https://example.test/guide-author.webp');
     expect(second.published.updatedAt).not.toBe(first.updatedAt);
     await http.get('/articles/cara-import-barang-dari-china').expect(404);
     await prisma.authorProfile.delete({ where: { userId: authorId } });

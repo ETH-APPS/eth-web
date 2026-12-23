@@ -1,6 +1,6 @@
 # Peta dokumentasi ETH Cargo
 
-**Indeks diperbarui 18 Desember 2026.** Mulai dari [README utama](../README.md)
+**Indeks diperbarui 19 Desember 2026.** Mulai dari [README utama](../README.md)
 untuk gambaran sederhana dan [README audit](audit/README.md) untuk urutan audit
 sambil belajar. Catatan deployment diringkas di [deploy/README.md](../deploy/README.md).
 Dokumen fase dan audit menyimpan keputusan/riwayat; snapshot lama tidak otomatis
@@ -10,31 +10,23 @@ Pengembangan rutin dilakukan langsung di `dev`. Promosi ke `staging` dan `main`
 melalui PR `dev` → `staging` → `main`, dengan review, approval, dan merge oleh
 pengguna di GitHub. Tidak ada push langsung oleh agent ke kedua branch rilis.
 
-**Status backup, 15 Desember 09:47:04 WIB:** backup production terenkripsi
-lokal dan Spaces aktif; backup nyata pertama lolos readback/hash/ownership dan
-anonymous origin/CDN 403/403. Restore dasar ke Mac PG18.4 selesai 10:26:45 WIB;
-metadata berikutnya menunjukkan 21 tabel dan 16 catatan migration. Journal
-berikutnya membuktikan job remote jadwal 12 WIB sukses 12:10:25 WIB setelah
-dua retry lock. Expiry 7 hari nyata serta pemulihan PG17/aplikasi masih perlu
-dibuktikan. [Runbook dan bukti terbaru](deployment/database-backup-offsite.md).
+## Status dan alur baca
 
-**Checkpoint deployment, 14 Desember 14:31:50 WIB:** refactor deployment v2 sudah
-direview, launcher/sudoers dipasang dan pemeriksaan dasar mekanisme staging
-selesai. Promosi main dibahas sesudah meninjau cakupan diff; uji seluruh fitur,
-audit keamanan dan backup off-VM masih terpisah. Kode dikerjakan agent pelaksana;
-pendamping menangani Markdown/review dan, atas permintaan pengguna setelah
-agent terkena limit, menyelesaikan commit paket. Target dan batas tiap tahap ada di
-[rencana penyederhanaan deployment](deployment-restructure-plan.md).
+Scope audit deployment/backup ditutup dengan bukti 19 Desember 2026. Mulai dari
+[peta visual PR → container](deployment-map.md), lalu buka runbook sesuai
+komponen. [Laporan akhir](audit/closure-2026-12-19.md) memisahkan penerimaan,
+batas bukti dan backlog; dokumen fase/audit lama tetap catatan pada waktunya.
 
 ## Mulai dari mana?
 
 | Kebutuhan | Baca |
 | --- | --- |
-| Merapikan deployment sebelum pembahasan ulang | [Rencana struktur, transisi dan kriteria penerimaan](deployment-restructure-plan.md) |
+| Status penutupan audit dan backlog berikutnya | [Laporan akhir 19 Desember 2026](audit/closure-2026-12-19.md) |
+| Belajar mekanisme deployment yang diterima | [Peta visual PR, CI, VM, recovery dan backup](deployment-map.md); [rencana struktur](deployment-restructure-plan.md) menyimpan kontrak dan riwayat refactor |
 | Audit bertahap dan belajar memahami project | [README audit dan catatan pemahaman](audit/README.md) |
 | Memahami alarm backup di luar VM | [Handoff monitoring Healthchecks](deployment/database-backup-monitoring-handoff.md) dan [kontrak pengirim](deployment/database-backup-offsite.md#monitoring-healthchecks); dipasang dan diaktifkan operator, heartbeat backup nyata diterima pada 16 Desember |
 | Hasil inventaris repository, GitHub dan VM bertanggal | [Snapshot 13 Desember 2026](audit/inventory-2026-12-13.md) |
-| Pemeriksaan PR, build, test dan health tiap aplikasi | [Peta pemeriksaan CI 14 Desember 2026](audit/ci-checks-2026-12-14.md); pembahasan bertahap dimulai dari web |
+| Pemeriksaan PR, build, test dan health tiap aplikasi | [Peta pemeriksaan CI 14 Desember 2026](audit/ci-checks-2026-12-14.md); lihat juga diagram CI pada README tiap aplikasi |
 | Menjalankan semua aplikasi lokal / memperbaiki dependency | [Panduan development lokal](development.md) |
 | Kondisi layanan, alur branch, dan deployment | [Peta deployment dari PR ke container](deployment-map.md), lalu [ringkasan deployment](../deploy/README.md) dan [web staging dan alur branch](web-staging-plan.md) |
 | Mengubah backend/API | [AGENTS.md](../AGENTS.md), [backend guidelines](backend-guidelines.md), [API README](../apps/api/README.md) |
@@ -61,7 +53,7 @@ agent terkena limit, menyelesaikan commit paket. Target dan batas tiap tahap ada
 | [apps/api/README.md](../apps/api/README.md) | Menjalankan API, database lokal, auth, artikel, dan endpoint lain. |
 | [apps/cms/README.md](../apps/cms/README.md) | Menjalankan CMS lokal dan lokasi halaman/komponen UI. |
 | [apps/crm/README.md](../apps/crm/README.md) | Fondasi CRM, placeholder Segera hadir, port 3003, dan arah integrasi backend bersama. |
-| [apps/web/README.md](../apps/web/README.md) | Integrasi artikel API, glosarium, kurs RMB, tarif kargo, dan command verifikasi; bagian starter Nuxt masih tersisa. |
+| [apps/web/README.md](../apps/web/README.md) | Integrasi artikel API, glosarium, kurs RMB, tarif kargo, diagram CI dan command pnpm dari root. |
 | [apps/web/app/content/README.md](../apps/web/app/content/README.md) | Katalog artikel lokal lama sebagai sumber migrasi; pembaca publik menggunakan API sesuai README web. |
 
 ## Artikel dan CMS
@@ -72,35 +64,34 @@ agent terkena limit, menyelesaikan commit paket. Target dan batas tiap tahap ada
 | [article-cms/01-api-plan.md](article-cms/01-api-plan.md) | Kontrak API artikel, media, kategori, tag, banner, dan public read. |
 | [article-cms/02-frontend-plan.md](article-cms/02-frontend-plan.md) | Rencana mengalihkan pembaca web dari katalog lokal ke API. |
 | [article-cms/03-faq-api-plan.md](article-cms/03-faq-api-plan.md) | Rencana, verifikasi API lokal, dan handoff FAQ per artikel. CMS/web dan deployment menyusul. |
-| [article-cms/04-faq-cms-plan.md](article-cms/04-faq-cms-plan.md) | Form/editor FAQ CMS, hasil verifikasi lokal, dan handoff ke web. Belum dirilis. |
-| [article-cms/05-faq-web-plan.md](article-cms/05-faq-web-plan.md) | Implementasi dan verifikasi lokal render FAQ publik, SSR, aksesibilitas, responsive, dan regresi layanan. Belum dirilis. |
-| [article-cms/09-import-guide-cms-plan.md](article-cms/09-import-guide-cms-plan.md) | Implementasi dan verifikasi lokal API → CMS → web untuk panduan impor tanpa perubahan URL atau kewajiban cover. Belum dirilis. |
+| [article-cms/04-faq-cms-plan.md](article-cms/04-faq-cms-plan.md) | Form/editor FAQ CMS, hasil verifikasi lokal, dan handoff ke web pada fase tersebut. |
+| [article-cms/05-faq-web-plan.md](article-cms/05-faq-web-plan.md) | Implementasi dan verifikasi lokal FAQ publik, SSR, aksesibilitas, responsive, dan regresi layanan. |
+| [article-cms/09-import-guide-cms-plan.md](article-cms/09-import-guide-cms-plan.md) | Implementasi dan verifikasi lokal API → CMS → web untuk panduan impor tanpa perubahan URL atau kewajiban cover. |
 | [cms/00-phases.md](cms/00-phases.md) | Fase UI, sesi, create, dan rilis dashboard CMS; beberapa catatan branch lama bersifat riwayat. |
 | [cms/01-frontend-plan.md](cms/01-frontend-plan.md) | Struktur halaman CMS, integrasi form, HTTP, dan sesi. |
 | [cms/02-deployment-plan.md](cms/02-deployment-plan.md) | Checklist serta catatan rinci bootstrap CMS/API/database. Baca status terbaru di bagian atas. |
 
 ## Glosarium
 
-**Revisi kebutuhan 8 Desember 2026: keyword boleh disimpan tanpa artikel.**
-API/CMS versi artikel wajib sudah diimplementasikan dan direview lokal.
-Penyesuaian articleId nullable, simpan/lepas artikel di CMS, serta render teks
-tanpa tautan di web masih rencana dan belum diuji. Revisi ini hanya dokumentasi;
-tidak mengubah aplikasi/database atau memverifikasi deployment. Riwayat handoff
-lama dipertahankan terpisah dari kontrak target baru. Setiap tahap memberi
-laporan perubahan dan hasil tes sebelum dilanjutkan.
+Keyword dapat disimpan tanpa artikel pada source saat penutupan audit;
+`GlossaryEntry.articleId` nullable dan migration opsional tercatat pada ledger.
+Dokumen fase di bawah menyimpan kebutuhan serta hasil tes pada tahap masing-masing.
+Penerimaan deployment dasar bukan pengujian ulang seluruh interaksi glosarium
+production; lihat [batas bukti](audit/closure-2026-12-19.md).
 
 | File | Fungsi |
 | --- | --- |
 | [glossary/00-overview.md](glossary/00-overview.md) | Keputusan produk, urutan lintas project, dan format laporan handoff agent. |
-| [glossary/01-api-plan.md](glossary/01-api-plan.md) | Rencana migration nullable, kontrak null/object, validasi, kompatibilitas rilis, serta riwayat tes API versi artikel wajib. |
-| [glossary/02-cms-plan.md](glossary/02-cms-plan.md) | Rencana simpan keyword tanpa artikel, pasang/lepas tujuan, sesi/BFF, serta riwayat verifikasi CMS sebelumnya. |
+| [glossary/01-api-plan.md](glossary/01-api-plan.md) | Kontrak migration nullable, null/object, validasi, kompatibilitas rilis dan riwayat tes API. |
+| [glossary/02-cms-plan.md](glossary/02-cms-plan.md) | Kontrak keyword tanpa artikel, pasang/lepas tujuan, sesi/BFF dan riwayat verifikasi CMS. |
 | [glossary/03-web-plan.md](glossary/03-web-plan.md) | Render keyword sebagai teks atau link, filter huruf/pencarian, SSR/SEO, responsive, dan sitemap. |
 
 ## Kurs estimasi RMB
 
 API dan CMS sudah direview. Web telah diimplementasikan dan diuji lokal,
 termasuk [smoke CMS → NestJS/PostgreSQL → web](rmb-rate/03-web-plan.md#10-hasil-verifikasi-lokal).
-Review FE, integrasi provider nyata, dan rilis masih terpisah.
+Catatan fase tersebut terpisah dari bukti deployment terbaru. Konteks provider
+production dan kuota staging ada di [ringkasan operasional](../deploy/README.md#kurs-rmb-dan-pekerjaan-operasional-terbuka).
 
 | File | Fungsi |
 | --- | --- |
@@ -113,7 +104,7 @@ Review FE, integrasi provider nyata, dan rilis masih terpisah.
 ## Deployment dan operasional
 
 Lihat [indeks teknis deployment](deployment/README.md) untuk entry stack v2,
-kompatibilitas v1, prosedur bootstrap dan bukti penerimaan dasar staging.
+kompatibilitas v1, prosedur bootstrap dan bukti penerimaan dasar staging/production.
 
 | File | Fungsi |
 | --- | --- |
@@ -156,3 +147,24 @@ tersebut; cocokkan dengan source, run GitHub, dan VM sebelum menyimpulkan status
 sekarang. Inventaris awal dan batas buktinya ada di [README audit](audit/README.md).
 Keberhasilan pipeline belum membuktikan identitas image runtime, penerimaan
 konten/sesi/UI, atau kesiapan pemulihan data.
+
+<details>
+<summary>Checkpoint indeks sebelum penutupan audit</summary>
+
+**Status backup, 15 Desember 09:47:04 WIB:** backup production terenkripsi
+lokal dan Spaces aktif; backup nyata pertama lolos readback/hash/ownership dan
+anonymous origin/CDN 403/403. Restore dasar ke Mac PG18.4 selesai 10:26:45 WIB;
+metadata berikutnya menunjukkan 21 tabel dan 16 catatan migration. Journal
+berikutnya membuktikan job remote jadwal 12 WIB sukses 12:10:25 WIB setelah
+dua retry lock. Expiry 7 hari nyata serta pemulihan PG17/aplikasi masih perlu
+dibuktikan. [Runbook dan bukti terbaru](deployment/database-backup-offsite.md).
+
+**Checkpoint deployment, 14 Desember 14:31:50 WIB:** refactor deployment v2 sudah
+direview, launcher/sudoers dipasang dan pemeriksaan dasar mekanisme staging
+selesai. Promosi main dibahas sesudah meninjau cakupan diff; uji seluruh fitur,
+audit keamanan dan backup off-VM masih terpisah. Kode dikerjakan agent pelaksana;
+pendamping menangani Markdown/review dan, atas permintaan pengguna setelah
+agent terkena limit, menyelesaikan commit paket. Target dan batas tiap tahap ada di
+[rencana penyederhanaan deployment](deployment-restructure-plan.md).
+
+</details>

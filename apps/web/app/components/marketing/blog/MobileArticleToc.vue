@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
       <button
         v-if="isOpen"
         type="button"
-        aria-label="Tutup Table of Content"
+        aria-label="Tutup Daftar isi"
         class="fixed inset-x-0 bottom-0 top-16 z-10 bg-white/30 backdrop-blur-[6px] lg:hidden"
         @click="isOpen = false"
       />
@@ -96,7 +96,7 @@ onBeforeUnmount(() => {
         :aria-expanded="isOpen"
         @click="isOpen = !isOpen"
       >
-        <span>Table of Content</span>
+        <span>Daftar isi</span>
         <ChevronDown :size="20" class="shrink-0 transition-transform duration-200" :class="isOpen ? 'rotate-180' : ''" aria-hidden="true" />
       </button>
     </div>
@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
       <nav
         v-show="isOpen"
         id="mobile-blog-toc"
-        aria-label="Table of Content"
+        aria-label="Daftar isi"
         class="absolute inset-x-0 top-full max-h-[calc(100dvh-7rem)] overflow-y-auto bg-white px-4 pb-4 pt-3 shadow-[0_14px_28px_rgba(15,23,42,0.14)]"
       >
         <label class="relative block">

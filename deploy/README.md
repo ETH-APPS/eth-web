@@ -6,6 +6,163 @@
 referensi historis v1, bukan source untuk pemasangan atau update v2. Bagian
 riwayat v1 pada runbook tetap menjelaskan kontrak pada waktunya.
 
+**Penutupan scope — 19 Desember 2026:** production `5dbfcc7…` diterima pada
+pemeriksaan dasar health, artifact, metadata recovery dan ledger migration.
+Maintenance storage terjadwal serta backup lokal/remote dan Healthchecks
+setelah rilis sukses. [Laporan akhir](../docs/audit/closure-2026-12-19.md)
+memuat bukti, batas verifikasi dan backlog. Checkpoint lama berikut adalah
+riwayat, bukan status bahwa penerimaan production terbaru masih menunggu.
+
+## Mulai dari diagram
+
+| Pertanyaan | Baca |
+| --- | --- |
+| Apa yang terjadi saat PR dan merge? | [Alur PR dan CI](../docs/deployment-map.md#ikuti-satu-perubahan-ke-staging) |
+| Apa beda runner, launcher, helper dan Compose? | [Alur di VM](../docs/deployment-map.md#siapa-menjalankan-apa) |
+| Apa yang dipulihkan ketika rilis gagal? | [Diagram recovery](../docs/deployment-map.md#alur-kegagalan-dan-recovery) |
+| Apa yang berjalan terjadwal? | [Backup](../docs/deployment-map.md#alur-backup-database) dan [maintenance storage](../docs/deployment-map.md#alur-maintenance-storage) |
+
+## Layanan dan akses
+
+| Layanan | Production | Staging | Kondisi terakhir yang tercatat |
+| --- | --- | --- | --- |
+| Web publik | `ethcargoindo.com` (`www` menuju domain utama) | `staging.ethcargoindo.com` | Artikel dibaca dari API masing-masing environment; rilis terpadu pernah dikonfirmasi berhasil. |
+| CMS | `cms.ethcargoindo.com` | `cms-staging.ethcargoindo.com` | Keduanya dapat diakses; akun penulis production telah diprovisi. Penerimaan browser dan konten production belum lengkap. |
+| API dan PostgreSQL | Internal, di belakang CMS/web | Internal, terpisah dari production | Health API/database pernah lulus. `api.ethcargoindo.com` masih dipakai layanan lain. |
+| CRM | `crm.ethcargoindo.com` | `crm-staging.ethcargoindo.com` | Kedua halaman dan health HTTPS merespons 200 pada pemeriksaan 4 Desember. Aplikasi masih menampilkan **Segera hadir**. |
+
+Staging dan production memakai database, secret sesi, konfigurasi, serta prefix
+objek Spaces terpisah. Source code yang sama tidak berarti data atau image
+runtime-nya sama. Hostname staging memakai `noindex, nofollow`; Cloudflare Access
+belum aktif, sehingga header tersebut tidak membatasi akses pengunjung.
+
+## Jalur trafik di VM
+
+```mermaid
+flowchart TD
+    BROWSER["Browser"] --> EDGE["Cloudflare HTTPS"]
+    EDGE --> TUNNEL["Named Tunnel ethcargo<br/>cloudflared di VM"]
+    TUNNEL --> WEB["Web staging / production"]
+    TUNNEL --> CMS["CMS staging / production"]
+    TUNNEL --> CRM["CRM staging / production"]
+    WEB --> API["API sesuai environment"]
+    CMS --> API
+    API --> DB[("PostgreSQL sesuai environment")]
+    API --> SPACES["Spaces untuk media"]
+```
+
+Tunnel membuat koneksi keluar dari VM kantor ke Cloudflare; port web tidak
+dibuka langsung ke internet. Service URL tunnel menuju web production `web:3000`,
+web staging ke `web-staging:3000`, CMS ke `cms-production`/`cms-staging`, dan CRM
+ke `crm-production`/`crm-staging`. Web terhubung ke network API environment
+yang sesuai untuk artikel dan kurs RMB; PostgreSQL tetap berada pada network
+internal CMS. Detail jaringan ada di [alur akses website](../docs/alur-akses-website.md).
+
+Named Tunnel memakai override HTTP/2 sejak 3 Desember. Empat koneksi sempat
+terverifikasi dan pemeriksaan HTTPS sesudah aktivasi berhasil. Pengguna masih
+melaporkan error Cloudflare sesekali pada 4 Desember; sampel pemeriksaan dari
+luar belum menangkap gangguan itu. Penyebabnya belum dipastikan. Lihat
+[diagnosis dan status CRM](../docs/deployment/crm.md#diagnosis-gangguan-sesekali--4-desember).
+
+## Alur rilis
+
+Baru belajar CI/CD? Mulai dari [peta deployment dari PR ke container](../docs/deployment-map.md).
+
+Backup terjadwal production kini terenkripsi, setiap enam jam ke lokal dan
+Spaces; Heartbeat Healthchecks sesudah local+remote sukses diterima pada
+19 Desember 12 WIB. [Diagram backup dan restore](../docs/deployment-map.md#alur-backup-database)
+memisahkan mekanisme tersebut dari dump pramigration saat deployment.
+
+1. Pekerjaan rutin masuk ke `dev`. Push ke `dev` tidak merilis VM.
+2. Setelah bootstrap v2 diterima, pengguna review dan merge PR `dev` → `staging`.
+   Workflow v2 merilis CMS/API, web, dan CRM di satu entry stack.
+3. Setelah staging diterima, pengguna review dan merge PR `staging` → `main`.
+   Workflow production mempromosikan artifact CMS/API staging, merilis web dari
+   source `main`, lalu mempromosikan image CRM staging. Marker CRM wajib; jika
+   provisioning belum lengkap rilis gagal, bukan dilewati.
+4. Kedua workflow menjalankan maintenance storage setelah langkah aplikasi.
+   Keduanya berbagi antrean VM `eth-vm-release`.
+
+Launcher VM mengambil helper dan Compose dari exact SHA pemicu. Bootstrap v2
+sudah diterima; pemasangan launcher/sudoers berikutnya tetap merupakan tindakan
+operator terpisah dari merge aplikasi. Promosi CMS/API dan CRM mensyaratkan
+artifact staging yang sesuai dan sehat. Merge PR dapat
+menghasilkan SHA source berbeda meski seluruh tree sama; SHA source, SHA
+artifact, dan image ID runtime harus dibedakan. Keberhasilan workflow tidak
+otomatis membuktikan penerimaan browser, konten, atau HTTPS. Prosedur dan
+rollback ada di [alur rilis terpadu](../docs/deployment/release-flow.md),
+[runbook CMS production](../docs/deployment/cms-production.md), dan [runbook CRM](../docs/deployment/crm.md).
+
+| Workflow | Pemicu |
+| --- | --- |
+| [Release staging](../.github/workflows/deploy-staging.yml) | Push `staging` atau dispatch manual |
+| [Release production](../.github/workflows/deploy.yml) | Push `main` atau dispatch manual |
+
+Agent tidak push langsung atau merge ke `staging` maupun `main`. Merge kedua PR
+dan penerimaan rilis dilakukan pengguna di GitHub.
+
+## Operasional VM
+
+| Bagian | Lokasi / aturan |
+| --- | --- |
+| Checkout VM | `/opt/eth-web`; pertahankan perubahan lokal. Pengarsipan konfigurasi Caddy tercatat pada cutover. |
+| Launcher | `/usr/local/sbin/deploy-eth-*`; payload dan Compose disinkronkan dari SHA rilis. Env, tunnel, sudoers, dan launcher sendiri memerlukan pemeliharaan terpisah. |
+| Konfigurasi web | `/etc/eth-web/` dan `/etc/eth-web/staging/`; URL site, signing secret dan konfigurasi CAPTCHA disimpan sesuai environment di VM, bukan di Git. Perubahan credential dipisahkan dari pemulihan otomatis. |
+| Konfigurasi CMS/API | `/etc/eth-cms/staging/` dan `/etc/eth-cms/production/`; env dan database terpisah. |
+| Konfigurasi CRM | `/etc/eth-crm/<environment>/`; marker `ready` adalah prasyarat wajib. Hilang/tidak aman membuat rilis gagal, bukan melewati CRM. |
+| Backup dan manifest CMS production | `/var/backups/eth-cms/production/` dan `/var/lib/eth-cms-deploy/production/manifests/`. |
+
+Lifecycle storage telah dipasang dengan `enabled=true`. Maintenance berjalan
+setelah rilis dan melalui timer harian pukul **03.15 WIB**. Eksekusi timer
+19 Desember dengan planner baru terkonfirmasi selesai sukses, termasuk empat
+image expired tercatat DELETED. Kapasitas saat ini perlu dibaca ulang dari VM,
+bukan diambil dari angka lama.
+Tool melindungi image aktif, artifact promosi/rollback, dan volume database.
+Runbook kebijakan, dry-run, serta pemeriksaan kapasitas ada di
+[lifecycle storage](../docs/deployment/storage-lifecycle.md).
+
+Cutover langsung sudah selesai; helper rilis dan storage tidak lagi memerlukan
+gateway. Bukti verifikasi dan cleanup ada di
+[catatan cutover](../docs/deployment/direct-tunnel-cutover-plan.md).
+
+## Kurs RMB dan pekerjaan operasional terbuka
+
+Bagian ini mencatat konteks provider dan backlog. Audit akses/aturan rilis dan
+monitoring aplikasi ditunda sesuai [keputusan scope](../docs/audit/closure-2026-12-19.md#backlog-dan-batas-penutupan);
+butir historis berikut tidak otomatis menjadi pekerjaan audit baru.
+
+Runbook mencatat scheduler production diaktifkan operator pada **7 Desember**;
+lihat [aktivasi kurs RMB](../docs/deployment/cms-production.md#aktivasi-kurs-estimasi-rmb).
+Pemeriksaan publik 11 Desember sekitar 10.48 WIB menghasilkan kurs production
+HTTP 200 dan staging HTTP 503 `RMB_RATE_EXPIRED`; ini tidak memverifikasi
+konfigurasi scheduler atau ledger provider dalam VM. Pengguna mengonfirmasi
+provider sengaja hanya untuk production karena kuota; jangan mengaktifkannya
+di staging sebagai perbaikan. Bootstrap 5 Desember adalah riwayat, bukan kurs
+atau status scheduler terkini.
+
+- Periksa log VM terbaru untuk gangguan Cloudflare sesekali; diagnosis belum
+  menentukan penyebab akhir.
+- Lengkapi penerimaan browser/sesi dan upload → create → read CMS production
+  bila menjadi scope fitur berikutnya. Backup berkala terenkripsi lokal/remote
+  dan Heartbeat terjadwal sudah diterima; expiry backup nyata tujuh hari dan
+  restore PG17/aplikasi penuh tetap belum dibuktikan.
+- Rantai metadata CRM production sudah cocok pada pemeriksaan 12 Desember
+  2026 11:28:47 WIB: source rilis `81e5926…`, artifact `c3f3e4a…`, image ID
+  manifest sama dengan container aktif. Bukti dan batas verifikasi ada di
+  [README audit](../docs/audit/README.md); ini bukan verifikasi real-time terus-menerus.
+- Tinjau Cloudflare Access untuk staging; tujuh service URL aktif dicatat
+  pada runbook tunnel langsung.
+
+Untuk langkah VM yang rinci, gunakan runbook terkait. Setiap angka kesehatan,
+kapasitas, atau image di dokumen ini adalah **bukti bertanggal**, bukan status
+real-time.
+
+<details>
+<summary>Riwayat penerimaan dan keputusan sebelum penutupan 19 Desember</summary>
+
+Checkpoint berikut adalah bukti pada waktunya; gunakan ringkasan terbaru di
+atas dan laporan penutupan untuk keputusan scope yang sudah diterima.
+
 **Penerimaan dasar rilis production — 17 Desember 11:22:59 WIB:** bukti
 GitHub dan output read-only operator untuk source main `d800533…` cocok:
 image/label runtime, artifact API/CMS/CRM sama dengan staging, manifest CMS/API,
@@ -125,126 +282,4 @@ di `/var/backups/eth-caddy-retired/20261206.O2fyhz`. Lihat
 terakhir yang tercatat, bukan pemeriksaan langsung VM. Untuk kronologi insiden,
 SHA lama, dan bukti rilis terdahulu, lihat [arsip deployment](../docs/deployment/history.md).
 
-## Layanan dan akses
-
-| Layanan | Production | Staging | Kondisi terakhir yang tercatat |
-| --- | --- | --- | --- |
-| Web publik | `ethcargoindo.com` (`www` menuju domain utama) | `staging.ethcargoindo.com` | Artikel dibaca dari API masing-masing environment; rilis terpadu pernah dikonfirmasi berhasil. |
-| CMS | `cms.ethcargoindo.com` | `cms-staging.ethcargoindo.com` | Keduanya dapat diakses; akun penulis production telah diprovisi. Penerimaan browser dan konten production belum lengkap. |
-| API dan PostgreSQL | Internal, di belakang CMS/web | Internal, terpisah dari production | Health API/database pernah lulus. `api.ethcargoindo.com` masih dipakai layanan lain. |
-| CRM | `crm.ethcargoindo.com` | `crm-staging.ethcargoindo.com` | Kedua halaman dan health HTTPS merespons 200 pada pemeriksaan 4 Desember. Aplikasi masih menampilkan **Segera hadir**. |
-
-Staging dan production memakai database, secret sesi, konfigurasi, serta prefix
-objek Spaces terpisah. Source code yang sama tidak berarti data atau image
-runtime-nya sama. Hostname staging memakai `noindex, nofollow`; Cloudflare Access
-belum aktif, sehingga header tersebut tidak membatasi akses pengunjung.
-
-## Jalur trafik di VM
-
-```text
-Browser → Cloudflare HTTPS → Named Tunnel ethcargo → cloudflared di VM → container web, CMS, atau CRM sesuai service URL route
-Web → API environment yang sesuai → PostgreSQL environment tersebut
-CMS → API environment yang sesuai → PostgreSQL / Spaces
-```
-
-Tunnel membuat koneksi keluar dari VM kantor ke Cloudflare; port web tidak
-dibuka langsung ke internet. Service URL tunnel menuju web production `web:3000`,
-web staging ke `web-staging:3000`, CMS ke `cms-production`/`cms-staging`, dan CRM
-ke `crm-production`/`crm-staging`. Web terhubung ke network API environment
-yang sesuai untuk artikel dan kurs RMB; PostgreSQL tetap berada pada network
-internal CMS. Detail jaringan ada di [alur akses website](../docs/alur-akses-website.md).
-
-Named Tunnel memakai override HTTP/2 sejak 3 Desember. Empat koneksi sempat
-terverifikasi dan pemeriksaan HTTPS sesudah aktivasi berhasil. Pengguna masih
-melaporkan error Cloudflare sesekali pada 4 Desember; sampel pemeriksaan dari
-luar belum menangkap gangguan itu. Penyebabnya belum dipastikan. Lihat
-[diagnosis dan status CRM](../docs/deployment/crm.md#diagnosis-gangguan-sesekali--4-desember).
-
-## Alur rilis
-
-Baru belajar CI/CD? Mulai dari [peta deployment dari PR ke container](../docs/deployment-map.md).
-
-Paket perbaikan pertama setelah inventaris: [backup lokal per jam](../docs/deployment/database-backup.md)
-dipasang operator pada 14 Desember; timer aktif, backup manual lolos verifikasi.
-Journal 14:36:31 WIB membuktikan empat job otomatis sukses sejak pukul 11 WIB.
-Penggunaan bucket yang sama dilaporkan disetujui pengelola; enkripsi, akses
-privat efektif dan upload tidak termasuk implementasi lokal ini.
-[Rancangan enkripsi/off-VM](../docs/deployment/database-backup-plan.md) tetap tahap berikutnya.
-
-1. Pekerjaan rutin masuk ke `dev`. Push ke `dev` tidak merilis VM.
-2. Setelah bootstrap v2 diterima, pengguna review dan merge PR `dev` → `staging`.
-   Workflow v2 merilis CMS/API, web, dan CRM di satu entry stack.
-3. Setelah staging diterima, pengguna review dan merge PR `staging` → `main`.
-   Workflow production mempromosikan artifact CMS/API staging, merilis web dari
-   source `main`, lalu mempromosikan image CRM staging. Marker CRM wajib; jika
-   provisioning belum lengkap rilis gagal, bukan dilewati.
-4. Kedua workflow menjalankan maintenance storage setelah langkah aplikasi.
-   Keduanya berbagi antrean VM `eth-vm-release`.
-
-Launcher VM mengambil helper dan Compose dari exact SHA pemicu. Bootstrap v1
-sudah dilakukan; v2 memerlukan update tersendiri sebelum promosi workflow.
-Promosi CMS/API dan
-CRM mensyaratkan artifact staging yang sesuai dan sehat. Merge PR dapat
-menghasilkan SHA source berbeda meski seluruh tree sama; SHA source, SHA
-artifact, dan image ID runtime harus dibedakan. Keberhasilan workflow tidak
-otomatis membuktikan penerimaan browser, konten, atau HTTPS. Prosedur dan
-rollback ada di [alur rilis terpadu](../docs/deployment/release-flow.md),
-[runbook CMS production](../docs/deployment/cms-production.md), dan [runbook CRM](../docs/deployment/crm.md).
-
-| Workflow | Pemicu |
-| --- | --- |
-| [Release staging](../.github/workflows/deploy-staging.yml) | Push `staging` atau dispatch manual |
-| [Release production](../.github/workflows/deploy.yml) | Push `main` atau dispatch manual |
-
-Agent tidak push langsung atau merge ke `staging` maupun `main`. Merge kedua PR
-dan penerimaan rilis dilakukan pengguna di GitHub.
-
-## Operasional VM
-
-| Bagian | Lokasi / aturan |
-| --- | --- |
-| Checkout VM | `/opt/eth-web`; pertahankan perubahan lokal. Pengarsipan konfigurasi Caddy tercatat pada cutover. |
-| Launcher | `/usr/local/sbin/deploy-eth-*`; payload dan Compose disinkronkan dari SHA rilis. Env, tunnel, sudoers, dan launcher sendiri memerlukan pemeliharaan terpisah. |
-| Konfigurasi web | `/etc/eth-web/` dan `/etc/eth-web/staging/`; secret Ducking staging, production lama, dan kandidat gateway disimpan terpisah di VM, bukan di Git. Siapkan kandidat sebelum promosi ke `main`. |
-| Konfigurasi CMS/API | `/etc/eth-cms/staging/` dan `/etc/eth-cms/production/`; env dan database terpisah. |
-| Konfigurasi CRM | `/etc/eth-crm/<environment>/`; marker `ready` mengaktifkan langkah rilis CRM. |
-| Backup dan manifest CMS production | `/var/backups/eth-cms/production/` dan `/var/lib/eth-cms-deploy/production/manifests/`. |
-
-Lifecycle storage telah dipasang dengan `enabled=true`. Maintenance berjalan
-setelah rilis dan melalui timer harian pukul **03.15 WIB**. Eksekusi timer
-3 Desember serta cleanup setelah rilis staging pernah terverifikasi berhasil;
-kapasitas saat ini perlu dibaca ulang dari VM, bukan diambil dari angka lama.
-Tool melindungi image aktif, artifact promosi/rollback, dan volume database.
-Runbook kebijakan, dry-run, serta pemeriksaan kapasitas ada di
-[lifecycle storage](../docs/deployment/storage-lifecycle.md).
-
-Cutover langsung sudah selesai; helper rilis dan storage tidak lagi memerlukan
-gateway. Bukti verifikasi dan cleanup ada di
-[catatan cutover](../docs/deployment/direct-tunnel-cutover-plan.md).
-
-## Kurs RMB dan pekerjaan operasional terbuka
-
-Runbook mencatat scheduler production diaktifkan operator pada **7 Desember**;
-lihat [aktivasi kurs RMB](../docs/deployment/cms-production.md#aktivasi-kurs-estimasi-rmb).
-Pemeriksaan publik 11 Desember sekitar 10.48 WIB menghasilkan kurs production
-HTTP 200 dan staging HTTP 503 `RMB_RATE_EXPIRED`; ini tidak memverifikasi
-konfigurasi scheduler atau ledger provider dalam VM. Pengguna mengonfirmasi
-provider sengaja hanya untuk production karena kuota; jangan mengaktifkannya
-di staging sebagai perbaikan. Bootstrap 5 Desember adalah riwayat, bukan kurs
-atau status scheduler terkini.
-
-- Periksa log VM terbaru untuk gangguan Cloudflare sesekali; diagnosis belum
-  menentukan penyebab akhir.
-- Lengkapi penerimaan browser/sesi dan upload → create → read CMS production.
-  Backup berkala, salinan di luar VM, dan retensinya tercatat belum disiapkan
-  pada catatan lama; kondisi sekarang perlu diverifikasi bersama pengguna.
-- Rantai metadata CRM production sudah cocok pada pemeriksaan 12 Desember
-  2026 11:28:47 WIB: source rilis `81e5926…`, artifact `c3f3e4a…`, image ID
-  manifest sama dengan container aktif. Bukti dan batas verifikasi ada di
-  [README audit](../docs/audit/README.md); ini bukan verifikasi real-time terus-menerus.
-- Tinjau Cloudflare Access untuk staging; tujuh service URL aktif dicatat
-  pada runbook tunnel langsung.
-
-Untuk langkah VM yang rinci, gunakan runbook terkait. Setiap angka kesehatan,
-kapasitas, atau image di dokumen ini adalah **bukti bertanggal**, bukan status
-real-time.
+</details>

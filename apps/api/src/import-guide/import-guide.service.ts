@@ -171,6 +171,7 @@ export class ImportGuideService {
             where: { userId: content.authorId },
             select: {
               ...authorIdentity,
+              user: { select: { ...authorIdentity.user.select, avatarUrl: true } },
               jobTitle: true,
               bio: true,
               linkedinUrl: true,
@@ -185,6 +186,7 @@ export class ImportGuideService {
       author: profile
         ? {
             ...authorOption(profile),
+            avatarUrl: profile.user.avatarUrl,
             jobTitle: profile.jobTitle,
             bio: profile.bio,
             linkedinUrl: profile.linkedinUrl,

@@ -1,5 +1,20 @@
 # Audit ETH Cargo sambil belajar
 
+## Penutupan scope — 19 Desember 2026
+
+**Penerimaan production dan bukti operasional dalam scope selesai.** Main
+`5dbfcc7…` dan staging `e92da23…` memiliki tree identik. Output operator
+mengonfirmasi health aplikasi/database, image ID API/CMS/CRM sama antarscope,
+metadata recovery accepted ketiga komponen dan ledger migration 16/0.
+Journal maintenance 03:15 WIB selesai sukses dan menghapus empat image expired.
+Backup setelah rilis pukul 12 WIB sukses lokal/remote dan Healthchecks ACK.
+
+[Laporan akhir](closure-2026-12-19.md) mencatat identitas lengkap, sumber bukti,
+batas uji dan backlog. Rollback live, expiry backup tujuh hari dan pemulihan
+PG17/aplikasi penuh belum terbukti; akses/aturan rilis serta monitoring aplikasi
+tetap ditunda sesuai keputusan pengguna. Bagian keputusan dan checkpoint di
+bawah adalah riwayat, bukan status bahwa penerimaan production masih menunggu.
+
 ## Scope aktif dan backlog — keputusan 18 Desember 2026
 
 Pengguna menetapkan fokus dev/revisi atasan terlebih dahulu. Urutan berikut

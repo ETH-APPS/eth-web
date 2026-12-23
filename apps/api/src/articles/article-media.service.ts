@@ -6,7 +6,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import sharp from 'sharp';
 import {
   MediaKind,
   Prisma,
@@ -14,6 +13,7 @@ import {
 } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { fieldValidationException } from '../http/validation-exception.js';
+import { validateImage } from '../media/validate-image.js';
 import { ArticleObjectStorage } from './article-object-storage.js';
 import { lockArticleMediaReferences } from './article-media-reference-lock.js';
 import { toMediaResponse } from './article-response.mapper.js';
@@ -22,16 +22,6 @@ import {
   type ArticleMediaListQueryDto,
   type UpdateArticleMediaDto,
 } from './dto/article-media-list.dto.js';
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const imageFormats = {
-  jpeg: { extension: 'jpg', mimeType: 'image/jpeg' },
-  png: { extension: 'png', mimeType: 'image/png' },
-  webp: { extension: 'webp', mimeType: 'image/webp' },
-} as const;
-const acceptedMimeTypes = new Set<string>(
-  Object.values(imageFormats).map(({ mimeType }) => mimeType),
-);
 
 export type UploadedArticleImage = {
   objectKey: string;
@@ -182,45 +172,7 @@ export class ArticleMediaService {
     file: Express.Multer.File | undefined,
   ): Promise<UploadedArticleImage> {
     const field = kind === MediaKind.BANNER_ILLUSTRATION ? 'image' : 'file';
-    if (!file) throw fieldValidationException({ [field]: ['REQUIRED'] });
-    if (file.size > MAX_IMAGE_BYTES) {
-      throw fieldValidationException({ [field]: ['MAX_SIZE'] });
-    }
-    if (!acceptedMimeTypes.has(file.mimetype)) {
-      throw fieldValidationException({ [field]: ['UNSUPPORTED_FORMAT'] });
-    }
-
-    let metadata: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
-    try {
-      const image = sharp(file.buffer, {
-        failOn: 'error',
-        limitInputPixels: 40_000_000,
-      });
-      metadata = await image.metadata();
-    } catch {
-      throw fieldValidationException({ [field]: ['INVALID_IMAGE'] });
-    }
-
-    const format = metadata.format as keyof typeof imageFormats | undefined;
-    const details = format ? imageFormats[format] : undefined;
-    if (
-      !details ||
-      details.mimeType !== file.mimetype ||
-      !metadata.width ||
-      !metadata.height
-    ) {
-      throw fieldValidationException({ [field]: ['UNSUPPORTED_FORMAT'] });
-    }
-
-    try {
-      // Metadata alone can accept a truncated file whose pixels cannot be decoded.
-      await sharp(file.buffer, {
-        failOn: 'error',
-        limitInputPixels: 40_000_000,
-      }).stats();
-    } catch {
-      throw fieldValidationException({ [field]: ['INVALID_IMAGE'] });
-    }
+    const { file: image, ...details } = await validateImage(file, field);
 
     const folder =
       kind === MediaKind.ARTICLE_COVER
@@ -232,14 +184,15 @@ export class ArticleMediaService {
       folder,
       `${randomUUID()}.${details.extension}`,
     );
-    await this.storage.put(objectKey, file.buffer, details.mimeType);
+    const publicUrl = this.storage.publicUrl(objectKey);
+    await this.storage.put(objectKey, image.buffer, details.mimeType);
     return {
       objectKey,
-      publicUrl: this.storage.publicUrl(objectKey),
+      publicUrl,
       mimeType: details.mimeType,
-      sizeBytes: file.size,
-      width: metadata.width,
-      height: metadata.height,
+      sizeBytes: image.size,
+      width: details.width,
+      height: details.height,
     };
   }
 

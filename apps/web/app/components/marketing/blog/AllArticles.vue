@@ -396,7 +396,7 @@ onBeforeUnmount(() => {
         <div class="flex items-center justify-between gap-4 sm:items-start" :class="isAuthorView ? '' : 'mt-5'">
           <form class="min-w-0 flex-1 sm:max-w-[360px]" role="search" @submit.prevent="submitSearch">
             <label class="relative block w-full">
-              <span class="sr-only">Cari artikel</span>
+              <span class="sr-only">{{ isAuthorView ? 'Cari artikel penulis' : 'Cari artikel' }}</span>
               <Search
                 :size="18"
                 :stroke-width="1.7"
@@ -406,7 +406,7 @@ onBeforeUnmount(() => {
               <input
                 v-model="searchTerm"
                 type="search"
-                :placeholder="isAuthorView ? 'Cari topik atau istilah (mis: CBM, FCL, Pajak)...' : 'Cari artikel'"
+                placeholder="Cari artikel"
                 class="h-11 w-full rounded-full border border-border-200 bg-bg-0 pl-11 pr-4 text-[14px] font-normal text-text-secondary outline-none transition-[border-color,box-shadow] placeholder:italic placeholder:text-text-tertiary focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
               >
             </label>

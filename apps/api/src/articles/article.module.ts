@@ -8,9 +8,10 @@ import { ArticleDraftService } from './article-draft.service.js';
 import { ArticleCmsService } from './article-cms.service.js';
 import { ArticleBodyService } from './article-body.service.js';
 import { ArticleService } from './article.service.js';
+import { MediaModule } from '../media/media.module.js';
 
 @Module({
-  imports: [AuthModule, DatabaseModule],
+  imports: [AuthModule, DatabaseModule, MediaModule],
   controllers: [ArticleController],
   providers: [
     ArticleService,

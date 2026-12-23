@@ -11,7 +11,8 @@
     "test:glossary": "node --test test/glossary.test.mjs",
     "test:rmb-rate": "node --test test/rmb-rate-settings.test.mjs",
     "test:cargo-rates": "node --test test/cargo-rates.test.mjs",
-    "test:http": "node --test test/auth-session.test.mjs test/glossary.test.mjs test/rmb-rate-settings.test.mjs test/cargo-rates.test.mjs test/import-guide.test.mjs"
+    "test:profile": "node --test test/profile.test.mjs",
+    "test:http": "node --test test/auth-session.test.mjs test/glossary.test.mjs test/rmb-rate-settings.test.mjs test/cargo-rates.test.mjs test/import-guide.test.mjs test/profile.test.mjs"
   },
   "dependencies": {
     "@eth/ui": "workspace:*",

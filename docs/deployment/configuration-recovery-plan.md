@@ -1,15 +1,16 @@
 # Rancangan paket pemulihan konfigurasi rilis
 
-**Kontrak 17 Desember 2026; status operasional diperbarui 18 Desember.**
+**Kontrak 17 Desember 2026; status operasional diperbarui 19 Desember.**
 Recovery kini aktif melalui flag global VM berdasarkan output operator.
 Staging `fcdb3b57688db18f8d6054965a723ac3db5597a4` sudah melewati preflight,
 round-trip snapshot dengan Compose v5.6.1, rilis ulang dengan flag aktif,
 metadata `accepted` ketiga komponen, health container dan smoke browser.
-Helper production yang diperiksa masih `b9f6d8a2b2f26c109c44746b8a1075f6adac6519`
-dan belum membaca flag. Saat source recovery dipromosikan ke main, flag global
-yang sama akan berlaku di production; penerimaannya tetap terpisah. Belum
-memicu kegagalan atau mencoba replay pada layanan VM. Dokumen ini bukan
-perintah untuk melakukan rollback production.
+Production kemudian dipromosikan ke `5dbfcc7c4deff72c8de72fef1c0c925bb4db0e79`.
+Preflight tiga komponen lulus sebelum rilis; sesudahnya checker metadata
+mengonfirmasi paket `accepted`, checksum, source yang sama dan tidak ada journal
+swap tertinggal. Aplikasi production healthy. Snapshot helper lama b9f6d8a…
+di catatan audit tetap bukti historis. Belum memicu kegagalan atau mencoba replay
+pada layanan VM; penerimaan ini adalah jalur sukses. [Bukti dan batas pemeriksaan](../audit/closure-2026-12-19.md#penerimaan-production).
 
 **Penerimaan lokal 17 Desember:** implementasi dan perbaikan metadata predecessor
 diterima pada scope source/fixture; pendamping mengulang 35 pemeriksaan recovery
@@ -40,7 +41,7 @@ Rollback tidak membuat revert commit/PR, tidak mengubah branch GitHub, tidak
 mengembalikan komponen lain yang sudah sukses, dan tidak restore database.
 Kompatibilitas migration tetap prasyarat rilis. Semua langkah gagal dan sukses
 di atas memiliki fixture lokal; hasil rollback nyata pada layanan VM belum
-diterima hanya berdasarkan rilis sukses staging.
+diterima hanya berdasarkan rilis sukses staging/production.
 
 ## Tujuan dan batas
 
@@ -147,6 +148,14 @@ pertama tidak merotasi, mencabut atau memulihkan credential otomatis.
 - Buat klasifikasi eksplisit konfigurasi non-secret dan credential penting
   dari source; key tidak dikenal diperlakukan konservatif dan dilaporkan
   tanpa nilai. Perubahan nama key juga harus diperiksa, bukan hanya nilai.
+- `SPACES_AVATAR_PREFIX` adalah namespace objek non-secret khusus service API,
+  bukan pengecualian untuk seluruh `SPACES_*`. Saat membandingkan baseline dan
+  kandidat, nilai yang ada di keduanya harus persis `avatars/staging` untuk
+  staging atau `avatars/production` untuk production. Absennya key didukung
+  untuk versi lama, termasuk transisi penambahan/penghapusan; snapshot tetap
+  menyimpan konfigurasi runtime lama secara utuh. Prefix environment lain,
+  path tambahan/tidak valid, perubahan key ini pada service lain, credential
+  Spaces dan key tak dikenal tetap ditolak. Log hanya menyebut nama key.
 - Jika credential kandidat berbeda dari runtime lama atau status rotasi tidak
   diketahui, tolak rilis dengan recovery aktif sebelum migration/swap. Jalankan
   rotasi melalui rencana maintenance tersendiri yang mendefinisikan credential
@@ -197,6 +206,12 @@ resource disposable lokal yang terisolasi dan bernama milik run.
   bisa dibuktikan. Jangan memakai file baru sebagai snapshot lama.
 - Berubah API URL, site URL, network/alias dan healthcheck: setelah gagal,
   runtime hasil rollback cocok dengan baseline image serta konfigurasinya.
+- Penambahan prefix avatar API sesuai environment melewati capture dan
+  pemeriksaan image kandidat/migration; rilis sukses menyimpan paket accepted.
+  Kegagalan API/CMS mengembalikan baseline yang belum punya key tersebut.
+  Penghapusan key juga diuji dengan rollback yang mengembalikan prefix lama.
+  Prefix salah scope/path, penambahan di CMS, perubahan secret Spaces dan key
+  Spaces tak dikenal ditolak sebelum migration/swap, tanpa mencetak nilainya.
 - API gagal, CMS gagal sesudah API baru hidup, web gagal sesudah CMS sukses,
   CRM gagal, bootstrap pertama, rerun SHA sama, dan kegagalan rollback sendiri.
 - Rotasi secret ditolak sebelum mutasi; password DB/provider tidak diubah.

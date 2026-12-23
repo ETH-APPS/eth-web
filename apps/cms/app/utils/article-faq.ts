@@ -24,6 +24,31 @@ export function faqExtensions() {
 
 const tags = new Set(['p', 'strong', 'em', 'br', 'a', 'ul', 'ol', 'li'])
 
+export function normalizeFaqPaste(html: string) {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  // Remove media and non-content subtrees before passing anything to Tiptap.
+  template.content.querySelectorAll('img, picture, audio, video, source, object, embed, iframe, script, style, template, svg, math, link, meta, base').forEach(node => node.remove())
+  for (const element of template.content.querySelectorAll<HTMLElement>('*')) {
+    const href = element.localName === 'a' ? element.getAttribute('href') ?? '' : ''
+    const weight = element.style.fontWeight
+    const italic = element.style.fontStyle
+    for (const { name } of [...element.attributes]) element.removeAttribute(name)
+    if (isFaqHref(href)) element.setAttribute('href', href)
+    // Office and Google Docs may express these marks as inline styles.
+    // Tiptap converts the two recognized styles to schema marks on insertion.
+    if (/^(?:bold|bolder|normal|[1-9]00)$/.test(weight)) element.style.fontWeight = weight
+    if (italic === 'italic' || italic === 'normal') element.style.fontStyle = italic
+    if (!tags.has(element.localName) && !['b', 'i', 'span', 'div'].includes(element.localName)) {
+      const wrapper = template.ownerDocument.createElement(/^h[1-6]$/.test(element.localName) ? 'div' : 'span')
+      wrapper.style.cssText = element.style.cssText
+      while (element.firstChild) wrapper.append(element.firstChild)
+      element.replaceWith(wrapper)
+    }
+  }
+  return template.innerHTML
+}
+
 // Template contents remain inert, including resource-bearing elements. Never
 // hand raw draft markup to the editor or attach template nodes to the page.
 export function inspectFaqAnswer(raw: string) {

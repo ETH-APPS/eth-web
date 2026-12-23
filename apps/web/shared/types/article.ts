@@ -18,6 +18,7 @@ export interface ArticleAuthor {
   id: string
   name: string
   slug: string
+  avatarUrl?: string | null
   jobTitle: string
   bio: string
   linkedinUrl: string

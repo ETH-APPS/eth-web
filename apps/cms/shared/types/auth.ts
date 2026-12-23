@@ -10,12 +10,13 @@ export interface CmsUser {
   email: string
   firstName: string
   lastName: string | null
+  avatarUrl: string | null
   role: string
   permissions: string[]
   authorProfile: CmsAuthorProfile | null
 }
 
-export type CmsSessionUser = Omit<CmsUser, 'authorProfile'>
+export type CmsSessionUser = Omit<CmsUser, 'authorProfile' | 'avatarUrl'>
 
 export interface AuthTokenData {
   user: CmsUser

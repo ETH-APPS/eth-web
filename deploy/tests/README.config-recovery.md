@@ -12,6 +12,40 @@ daemon Unix lokal dengan project khusus run, image lokal, dan network `none`;
 tes itu memeriksa nilai literal dari proses dan inspect sebelum cleanup. Ia
 bukan simulasi database, traffic publik, atau penerimaan VM.
 
+## Regresi prefix avatar API
+
+Suite menjalankan 38 skenario launcher/recovery (19 per environment), 12 tes
+paket, dan satu roundtrip Compose nyata. Skenario recovery memakai prefix
+kandidat `avatars/staging` atau `avatars/production` sementara runtime lama
+belum mempunyai `SPACES_AVATAR_PREFIX`. Ini mereproduksi perubahan `/etc`
+sebelum container diganti. Dengan helper sebelum perbaikan, skenario pertama
+berhenti pada `SPACES_AVATAR_PREFIX`/`baseline configuration is not reproducible`,
+sesuai kegagalan staging; tidak ada mutasi fixture.
+
+Cakupan regresi prefix pada kedua environment:
+
+- Jalur sukses, paket accepted, retry setelah replay, bootstrap serta
+  pemeriksaan image API/migration dengan env kandidat baru.
+- Kegagalan API/CMS memulihkan exact image dan konfigurasi baseline tanpa key
+  baru. Skenario penghapusan key memulihkan baseline yang masih punya prefix.
+- Prefix environment lain, path tambahan/tidak valid, dan penambahan key pada
+  CMS ditolak. Perubahan `SPACES_SECRET_ACCESS_KEY` dan key Spaces tak dikenal
+  juga ditolak sebelum migration/swap; nilai fixture tidak bocor ke output.
+- File operator, volume/database, tunnel dan marker kegagalan tetap terlindungi.
+
+Verifikasi lokal perbaikan guard dengan `bash deploy/tests/test-config-recovery.sh`
+selesai exit 0: 38 skenario recovery, 12 tes paket, dan satu roundtrip Compose
+lulus; tidak ada gagal atau skip. Ke-38 pemeriksaan classifier storage atas
+metadata helper juga lulus. Roundtrip memakai Docker Compose v5.5.0 pada daemon
+lokal dan memverifikasi cleanup project disposable. Tes launcher/paket memakai
+sandbox Linux tanpa jaringan maupun Docker socket host.
+
+Hasil lokal tidak mengotorisasi deploy atau membuktikan penerimaan staging.
+Alur SHA baru melalui PR dan verifikasi operator ada di
+[runbook avatar](../../docs/deployment/cms-production.md#kegagalan-guard-avatar-dan-percobaan-berikutnya).
+
+## Pengujian paket dan prasyarat operator
+
 Tes paket juga menjalankan `env -i … bash -s` dan memeriksa command
 substitution untuk `allocate`, `origin`, dan predecessor CMS/CRM, serta
 input JSON via pipe dan exit status penolakan. Pada Bash 5.2.37 aarch64
@@ -61,3 +95,46 @@ Paket disimpan privat di `/var/lib/eth-release/config-recovery/`; jangan
 mengekspor paket atau log debug yang memuat resolved Compose. Journal swap yang
 tertinggal memerlukan pemeriksaan operator, bukan retry atau replay otomatis.
 Jangan mengubah credential eksternal atau mengembalikan database lewat recovery.
+
+## Retensi folder attempt di maintenance storage
+
+Revisi lokal maintenance menambah switch `snapshot_cleanup_enabled=false`.
+Default dan policy lama tidak menghapus snapshot, termasuk jika global enabled
+true atau operator menjalankan --apply. --dry-run tetap tidak memutasi.
+Aturan dan prosedur review VM ada di
+[runbook storage](../../docs/deployment/storage-lifecycle.md#retensi-snapshot-recovery--revisi-lokal-belum-dipasang).
+Fitur ini tidak dipasang atau diaktifkan oleh tes.
+
+Jalankan suite owning fixture dari root repository:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover \
+  -s deploy/tests -p test_storage_lifecycle.py -v
+```
+
+Fixture membentuk candidate/db-baseline/images/templates/result dan manifest
+snapshot/accepted dengan data sintetis sesuai format helper. Cakupan meliputi:
+
+- current accepted beserta snapshot baseline dan current snapshot setelah replay;
+- terminal historis accept/restored/cleaned, termasuk bootstrap, kedua environment
+  dan ketiga komponen; klasifikasi capture-only/incomplete tetap KEEP;
+- cutoff tujuh hari memakai perubahan file/direktori terbaru, termasuk ctime;
+- compatibility policy lama, switch off, --apply, dry-run dan current pointer
+  yang hilang (histori tetap KEEP untuk review operator);
+- perubahan pointer, journal, isi/file/path antara plan dan apply serta sesudah
+  precheck; penggantian symlink tidak menyentuh sentinel luar;
+- hardlink, mode/scope/checksum/JSON tidak valid dan file asing;
+- signature, laporan tanpa sentinel secret, penghapusan idempotent dan kegagalan
+  filesystem nonzero; sentinel backup/volume/credential/bundle tetap utuh.
+
+Pengujian apply hanya pada path disposable yang diinjeksi; CLI operasional tetap
+root-only dan memakai path VM tetap. Jalankan pula regresi recovery di atas,
+`bash deploy/tests/test-storage-install.sh` untuk preservasi policy dan
+`bash deploy/tests/test-build-storage.sh` untuk kapasitas/build cache.
+Sandbox systemd memakai stub; kelulusan lokal bukan hasil eksekusi unit di VM.
+
+Script `test-config-recovery.sh` juga menjalankan classifier storage atas
+metadata hasil helper asli sesudah masing-masing dari 38 skenario. Ini menutup
+risiko fixture buatan yang berbeda dari format candidate/snapshot/accepted/result
+helper. Checker ini hanya berjalan sebagai root di sandbox Linux tanpa socket
+Docker host; tidak menghapus metadata atau mengakses VM.

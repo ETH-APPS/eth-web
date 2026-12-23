@@ -1,5 +1,22 @@
 # Audit retensi storage — 18 Desember 2026
 
+## Bukti timer baru — 19 Desember 03:15 WIB
+
+Lampiran journal dari operator untuk 18 Desember 20:10–20:45 UTC dibaca
+pendamping. Cuplikan menunjukkan KEEP untuk container aktif, predecessor dan
+paket configuration recovery, lalu kandidat images=4/worktrees=0/manifests=2.
+Empat image dengan tag `1aa9edf01e54` tercatat DELETED: API migration, CMS,
+API dan web staging. Dua manifest tercatat sebagai kandidat ARCHIVE; tujuan
+arsip per file tidak dikonfirmasi ulang dari filesystem pada penutupan ini.
+
+Service selesai sukses pada **19 Desember 03:15:26 WIB**, dengan pemeriksaan
+kapasitas **52.44 GiB dan 5.264.604 inode bebas**. Ini membuktikan run terjadwal
+planner baru selesai; tidak memicu cleanup tambahan saat membaca journal.
+Image aktif dan PostgreSQL tetap healthy pada output container berikutnya
+19 Desember 13:06:29 WIB. [Laporan akhir](closure-2026-12-19.md) mencatat
+identitas production terbaru, backup sesudah rilis dan batas penerimaan.
+Checkpoint instalasi/manual di bawah dipertahankan sebagai riwayat.
+
 ## Penerimaan planner baru di VM — 18 Desember 11:01:43 WIB
 
 Revisi tiga file dikomit sebagai df8cf516c6e8059542c0edab9c6b076251c62eac;

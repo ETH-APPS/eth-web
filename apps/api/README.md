@@ -1,4 +1,8 @@
-# Logging project
+# ETH Cargo API
+
+Backend NestJS + Prisma untuk autentikasi, konten CMS, glosarium, serta
+pengaturan tarif dan kurs. Mulai dari [peta deployment](../../docs/deployment-map.md)
+untuk membedakan CI dengan database sementara dan deployment database VM.
 
 Cara menjalankan FE/BE, konfigurasi Pino, contoh request, dan panduan menambahkan
 log ada di [docs/logging.md](../../docs/logging.md).
@@ -10,6 +14,18 @@ ke `dev`, `staging`, dan `main` yang mengubah API, konfigurasi dependency
 root, atau workflow ini; ada juga trigger manual. Job GitHub-hosted memakai
 Node 24, pnpm dari `packageManager` root, dan service `postgres:17-bookworm`
 baru per job. Datanya di tmpfs, tanpa volume host atau data operasional.
+
+```mermaid
+flowchart TD
+    PR["PR sesuai filter API"] --> JOB["Job GitHub-hosted"]
+    JOB --> PG[("PostgreSQL 17<br/>Fixture sementara")]
+    PG --> PREP["Guard fixture<br/>Validate + generate"]
+    PREP --> STATIC["Lint dan typecheck"]
+    STATIC --> MIG["Migration fixture"]
+    MIG --> TEST["Spec + HTTP / integrasi"]
+    TEST --> BUILD["Build API"]
+    BUILD --> CLEAN["Cleanup service fixture"]
+```
 
 Untuk mengulang dari root salinan source tanpa `.env` atau `.env.test`, gunakan
 container baru dengan label `io.ethcargo.api-ci=true`, tmpfs
@@ -41,7 +57,9 @@ kargo; fixture upgrade glossary lama tidak dijalankan. Hapus hanya container
 fixture setelah selesai. Tidak ada tes browser atau akses layanan runtime.
 
 **Verifikasi lokal, 16 Desember 2026:** rangkaian di atas lulus pada macOS dengan
-Node 24.18.1, pnpm 12.14.0, dan PostgreSQL 17 sintetis. Run GitHub belum terbukti.
+Node 24.18.1, pnpm 12.14.0, dan PostgreSQL 17 sintetis. Run GitHub kemudian
+dikonfirmasi sukses pada penerimaan 17 Desember; lihat
+[bukti runner dan batas pemeriksaan](../../docs/audit/api-ci-review-2026-12-16.md#penerimaan-github--diperiksa-17-desember-2026-0852-wib).
 Required status checks dan aturan merge tidak diubah atau diverifikasi.
 
 ## Rehearsal lokal kompatibilitas migration
@@ -377,7 +395,7 @@ aktif yang jelas, scheduler tidak mengirim request.
 
 Compose CMS/API sudah menjalankan migration sebelum API dan memakai `api.env`
 per environment. Rilis awal dengan scheduler tetap disabled. Untuk aktivasi,
-ikuti [runbook production](../../deploy/cms-production.md#aktivasi-kurs-estimasi-rmb).
+ikuti [runbook production](../../docs/deployment/cms-production.md#aktivasi-kurs-estimasi-rmb).
 Rollback image tidak perlu menghapus tabel, mereset margin, atau menghapus ledger.
 
 Untuk verifikasi staging, gunakan fixture di database staging saja dengan
@@ -479,6 +497,168 @@ Body pengajuan berisi `shippingMethod` (`FCL`, `LCL`, atau `AIR`), `cargoType`,
 Alasan `reason` wajib untuk keputusan revisi atau penolakan. Access token berlaku
 15 menit; refresh token berlaku 30 hari dan disimpan sebagai hash. PIN mobile
 belum menjadi bagian dari auth server.
+
+## Profil CMS dan avatar
+
+`PATCH /cms/profile` memperbarui akun yang sedang login. Endpoint memerlukan
+Bearer token dengan `CMS_ACCESS` dan hanya menerima `multipart/form-data`.
+Form CMS tersedia melalui **nama/inisial akun di kanan atas** (`/profile`), melalui proxy bersesi
+`PATCH /api/cms/profile`; lihat [panduan CMS](../cms/README.md#profil-akun-dan-avatar).
+Gunakan akun dan storage
+development saat mencoba request; mutation ini benar-benar menyimpan perubahan.
+
+| Bagian multipart | Kontrak |
+| --- | --- |
+| `profile` | Opsional, string JSON object berisi perubahan profil, maksimal 64 KiB. |
+| `avatar` | Opsional, satu file JPEG/PNG/WebP maksimal 5 MiB. Format, MIME, dimensi dan decode piksel diperiksa; maksimal 40 juta piksel. |
+
+Contoh request (token dibaca dari environment lokal, jangan tempel token ke Git):
+
+```sh
+curl --request PATCH http://localhost:3001/cms/profile \
+  --header "Authorization: Bearer $CMS_ACCESS_TOKEN" \
+  --form-string 'profile={"firstName":"Widya","lastName":"Nuraini","authorProfile":{"jobTitle":"Content Writer","bio":"Menulis panduan impor.","linkedinUrl":""}}' \
+  --form 'avatar=@/path/to/avatar.webp;type=image/webp'
+```
+
+Kirim `profile` saja untuk edit data, `avatar` saja untuk ganti foto, atau
+keduanya untuk menyimpan bersama. Dalam JSON `profile`, field yang tidak dikirim
+dipertahankan, termasuk field nested `authorProfile`. Field yang dapat ditulis:
+
+| Field JSON | Aturan |
+| --- | --- |
+| `firstName` | String 2–100 karakter setelah trim; tidak menerima null. |
+| `lastName` | String maksimal 100 karakter setelah trim; null atau kosong melepas nama belakang. |
+| `authorProfile.jobTitle` | String 1–120 karakter setelah trim. |
+| `authorProfile.slug` | String 1–180 karakter: huruf kecil/angka dipisah tanda hubung. Unik terhadap slug aktif dan riwayat URL penulis. |
+| `authorProfile.bio` | Teks biasa 1–2.000 karakter setelah trim; line break di dalam teks dipertahankan. |
+| `authorProfile.linkedinUrl` | URL HTTPS `linkedin.com/in/...` atau `www.linkedin.com/in/...`, maksimal 2.048 karakter; string kosong melepas tautan. |
+| `removeAvatar` | Boolean; true melepas foto dan tidak boleh digabung dengan file avatar. |
+
+JSON harus berupa object, bukan null/array/primitive; `authorProfile` juga tidak
+menerima null. Request tanpa perubahan ditolak. Email, password, permission,
+role, ID, `avatarUrl`, dan `avatarObjectKey` tidak dapat ditulis.
+Tidak ada provisioning AuthorProfile otomatis. Akun tanpa AuthorProfile boleh
+mengubah nama/foto, tetapi edit detail penulis menghasilkan 409
+`AUTHOR_PROFILE_REQUIRED`. Request yang sukses memakai 200 dan
+`Cache-Control: no-store`:
+
+```json
+{
+  "request_id": "example-request-id",
+  "data": {
+    "id": "fa81fc25-129a-40fc-a413-517a886b2b98",
+    "email": "writer@example.test",
+    "firstName": "Widya",
+    "lastName": "Nuraini",
+    "avatarUrl": "https://cdn.example.test/avatars/development/user-id/avatar-id.webp",
+    "role": "STAFF",
+    "permissions": ["CMS_ACCESS"],
+    "authorProfile": {
+      "slug": "widya-nuraini",
+      "jobTitle": "Content Writer",
+      "bio": "Menulis panduan impor.",
+      "linkedinUrl": ""
+    }
+  }
+}
+```
+
+Login, refresh, Google auth, dan `GET /auth/me` memakai shape akun yang sama,
+dengan `avatarUrl: string | null`. `authorProfile` tetap nullable. Hapus avatar
+memakai multipart `profile={"removeAvatar":true}` dan mengembalikan shape sama
+dengan `avatarUrl: null`; penghapusan ulang tetap berhasil. Detail artikel dan
+panduan membaca nama/foto/profil penulis terbaru pada request berikutnya tanpa
+mengubah slug, `Article.revision`, tanggal artikel, atau snapshot panduan.
+
+Error mengikuti envelope existing. Validasi JSON/profil/file memakai 400
+`VALIDATION_ERROR`; misalnya `fields["profile.authorProfile.bio"]`,
+`fields.profile: ["INVALID_JSON"]`, atau `fields.avatar: ["INVALID_IMAGE"]`.
+Tanpa token 401, tanpa izin 403, file terlalu besar 413, content type selain
+multipart 415. Multipart malformed/kelebihan field/file ditolak 400 oleh parser.
+Storage gagal menghasilkan 503 `AVATAR_STORAGE_UNAVAILABLE`; pesan 5xx tetap
+disamarkan oleh filter global. Tidak ada retry mutation otomatis.
+
+### Penyimpanan, migration, dan rilis profil
+
+Bucket, credential, endpoint dan CDN memakai `SPACES_*` existing. Tambahkan
+`SPACES_AVATAR_PREFIX` privat pada `api.env` masing-masing environment:
+`avatars/development`, `avatars/staging`, atau `avatars/production`. Jangan
+samakan prefix antar-environment atau dengan prefix media artikel. Konfigurasi
+avatar diperiksa saat upload/cleanup; edit data saja tidak memanggil bucket.
+File publik mempunyai key `<prefix>/<userId>/<uuid>.<ext>` dan URL baru pada
+setiap penggantian. Avatar tidak masuk galeri `MediaAsset` artikel.
+
+Migration `20261222130000_add_user_avatar_object_key` menambahkan
+`User.avatarObjectKey` nullable tanpa backfill; kolom ini internal dan tidak
+dikembalikan ke klien. Terapkan migration sebelum menjalankan API baru.
+`avatarUrl` existing, termasuk URL eksternal yang diprovisi sebelumnya, tetap
+dipertahankan sampai editor mengganti atau melepasnya. File eksternal tanpa
+object key tidak dihapus; API tidak menebak delete key dari URL.
+
+API memvalidasi input dan mengunggah foto baru sebelum transaksi database.
+Nama, profil penulis, URL dan key foto kemudian disimpan dalam satu transaksi
+dengan row lock per akun. Perubahan bersamaan pada field yang sama mengikuti
+penyimpanan terakhir; endpoint tidak membawa version untuk mendeteksi form basi.
+Jika upload gagal, data lama tetap. Jika transaksi gagal, API mencoba menghapus
+upload baru. Setelah commit, objek lama milik akun pada prefix avatar dibersihkan.
+Cleanup best effort: kegagalannya dicatat tanpa membatalkan perubahan yang
+sudah tersimpan. Crash proses atau kegagalan cleanup dapat meninggalkan file
+tanpa referensi; belum ada antrean/garbage collector otomatis. CDN/browser cache
+dan versi historis bucket tidak dipurge oleh penghapusan objek.
+
+Sebelum promosi, ikuti checklist kompatibilitas migration dengan artifact API
+yang benar-benar sedang berjalan di production. Penambahan kolom nullable
+bukan bukti rollback aman. Identitas runtime production terbaru belum dibaca
+dalam pekerjaan lokal ini, dan tes fresh database tidak menggantikan rehearsal
+baseline → kandidat → baseline memakai client masing-masing. Jangan drop kolom
+atau menghapus avatar sebagai bagian dari rollback image. Rilis tetap melalui
+PR dev → staging → main dan penerimaan pengguna; pekerjaan ini belum deploy.
+
+Tes HTTP terfokus menggunakan database disposable `*_test` dan storage fake:
+
+```sh
+pnpm --filter api exec vitest run --config ./vitest.config.e2e.ts test/profile.e2e-spec.ts
+```
+
+Verifikasi lokal 22 Desember 2026: 19 migration berhasil diterapkan pada
+PostgreSQL 17 tmpfs baru. Tes profil 46 kasus dan seluruh suite HTTP/integrasi
+268 kasus lulus; 14 spec existing, lint, build, type-check dan `git diff --check`
+juga lulus. Cakupan profil meliputi data+foto, partial update, hapus foto,
+izin, format/ukuran/decode gambar, rollback transaksi termasuk kegagalan commit,
+cleanup gagal, serta penggantian foto bersamaan. Storage memakai simulasi,
+tanpa bucket/provider nyata atau database operasional. Belum menguji upload
+Spaces nyata, UI CMS, staging/production atau kompatibilitas rollback dengan
+artifact production yang sedang berjalan.
+
+### Slug penulis yang dapat diubah
+
+`profile.authorProfile.slug` pada PATCH profil dapat diubah dengan izin CMS.
+Slug sebelumnya disimpan sebagai alias dan tidak dapat dipakai ulang, termasuk
+oleh pemilik semula, untuk menghindari siklus redirect yang sudah di-cache.
+Konflik mengembalikan 409 `AUTHOR_SLUG_CONFLICT` dengan field
+`profile.authorProfile.slug`. Nama/foto/detail penulis tidak ikut tersimpan jika
+klaim slug gagal. Klaim slug diserialkan lintas akun; provisioning manual juga
+harus memeriksa slug aktif dan alias sebelum memilih slug.
+
+Migration `20261222140000_author_slug_history` menambahkan
+`AuthorProfile.previousSlugs` dan memindahkan dua alias historis yang dikenal ke
+riwayat profil terkait, tanpa membuat akun baru. `GET /authors/:slug` publik
+mengembalikan `{ request_id, data: { slug } }` berisi slug kanonis terbaru untuk
+slug aktif maupun alias, atau 404 jika tidak ditemukan. Tidak mengekspos riwayat
+alias atau data akun privat. Web memakai resolver ini sebelum merender profil
+dan `/search`, dengan redirect 301 yang mempertahankan query. Rilis migration/API
+sebelum CMS dan web; jangan menghapus riwayat URL saat rollback.
+
+Verifikasi akhir lokal 23 Desember 2026 selesai: seluruh 279 tes HTTP/integrasi
+API (termasuk 57 profil/slug), 14 spec existing, lint, build dan type-check lulus.
+CMS HTTP 37 lulus/1 skip browser tarif existing; browser CMS dan web, SSR
+redirect, serta smoke CMS → API/PostgreSQL → web juga lulus. Dua rename dari CMS
+dibuktikan menghasilkan satu-hop 301 dari setiap alias ke profil 200, dengan
+canonical/query benar dan Article tidak berubah. [Bukti dan batas pemeriksaan](../../docs/cms/05-profile-slug-verification.md).
+Tidak ada perbaikan kode aplikasi pada verifikasi akhir; fixture tes diperluas.
+Kompatibilitas artifact production belum direhearsal. Migration development
+lokal yang disebut sebelumnya bukan migration staging/production.
 
 ## Artikel: CMS dan pembaca publik
 
@@ -786,127 +966,33 @@ terpisah dengan nama berakhiran `_test`, lalu terapkan migration dengan
 `pnpm --filter api test:e2e` dari root. Tes menolak database yang tidak
 berakhiran `_test`.
 
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+## Development dan verifikasi dari root
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Ikuti [setup lokal](../../docs/development.md) dan konfigurasi database pada
+bagian di atas. Gunakan pnpm versi repository, bukan contoh starter framework.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+| Kebutuhan | Command dari root repository |
+| --- | --- |
+| Install | `pnpm install --frozen-lockfile` |
+| Development API | `pnpm --filter api dev` |
+| Lint | `pnpm --filter api lint` |
+| Typecheck | `pnpm --filter api exec tsc --noEmit -p tsconfig.json` |
+| Build, termasuk generate Prisma Client | `pnpm --filter api build` |
+| Spec existing | `pnpm --filter api test` |
+| HTTP/integrasi dengan database test terpisah | `pnpm --filter api test:e2e` |
 
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
-
-```bash
-$ pnpm install
-```
-
-## Compile and run the project
-
-```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
-```
-
-## Run tests
-
-```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
-```
+Tes database mengikuti guard dan konfigurasi test yang dijelaskan di atas.
+Untuk rangkaian tanpa dotenv pengguna, gunakan fixture disposable pada bagian
+[CI API](#ci-api-dengan-postgresql-disposable). Pengujian tidak diarahkan ke
+DB staging/production atau dump pelanggan.
 
 ## Deployment
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Rilis API di project ini memakai Docker dan helper stack, melalui dev → PR
+staging → PR main. API/migration/CMS production memakai artifact staging yang
+sesuai; tidak memakai perintah deployment generik starter NestJS. Lihat
+[diagram promosi artifact](../../docs/deployment-map.md#saat-kandidat-masuk-production-bedakan-tiga-identitas)
+dan [runbook production](../../docs/deployment/cms-production.md).
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-To add it to this project:
-
-```bash
-$ pnpm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/overview) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Pedoman perubahan backend ada di [backend guidelines](../../docs/backend-guidelines.md).
+Konfigurasi Pino dan cara membaca log ada di [logging](../../docs/logging.md).

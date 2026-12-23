@@ -1,7 +1,92 @@
 # ETH Cargo
 
-Repository website publik, CMS, API, dan fondasi CRM. Panduan teknis lengkap ada
-di [peta dokumentasi](docs/README.md).
+Monorepo website publik, CMS, API dan fondasi CRM. Mulai dari diagram di bawah,
+lalu buka [peta deployment lengkap](docs/deployment-map.md) untuk mengikuti
+satu perubahan dari PR sampai container di VM.
+
+## Alur pengembangan dan rilis
+
+```mermaid
+flowchart LR
+    DEV["Kode di dev"] --> PRS["PR + CI + review<br/>Merge oleh pengguna"]
+    PRS --> STG["Staging<br/>Rilis dan uji fitur"]
+    STG --> PRP["PR + CI + review<br/>Merge oleh pengguna"]
+    PRP --> PROD["Main / production<br/>Rilis dan penerimaan"]
+```
+
+CI memeriksa kode di runner GitHub-hosted; deployment berjalan di runner VM.
+Check yang terpicu mengikuti filter file setiap workflow. Pengguna menunggu
+check terkait selesai, mereview seluruh diff dan melakukan merge; kewajiban
+required checks di Settings GitHub belum diverifikasi. Push ke `dev` tidak
+merilis VM. Merge ke `staging` atau `main` memicu rilis, termasuk perubahan
+dokumentasi karena workflow release tidak memakai filter path.
+
+## Alur aplikasi
+
+```mermaid
+flowchart TD
+    USER["Pengunjung / editor"] --> CF["Cloudflare HTTPS"]
+    CF --> TUNNEL["Named Tunnel / cloudflared di VM"]
+    TUNNEL --> WEB["Web publik"]
+    TUNNEL --> CMS["CMS"]
+    TUNNEL --> CRM["CRM placeholder"]
+    WEB --> API["API sesuai environment"]
+    CMS --> API
+    API --> DB[("PostgreSQL sesuai environment")]
+    API --> MEDIA["Spaces / provider terkait"]
+```
+
+Diagram merangkum jalur utama konten/API; integrasi produk Ducking punya
+[alur tersendiri](docs/ducking-product-flow.md). Staging dan production berada
+pada VM yang sama dengan database dan konfigurasi terpisah. CRM belum
+terhubung ke API/database untuk fitur bisnis.
+
+| Bagian | Lokasi | Peran |
+| --- | --- | --- |
+| Web | [apps/web](apps/web/README.md) | Nuxt: landing page, artikel, glosarium dan kalkulator |
+| CMS | [apps/cms](apps/cms/README.md) | Nuxt: editor dan pengaturan konten melalui API |
+| API | [apps/api](apps/api/README.md) | NestJS + Prisma: aturan bisnis, database dan provider |
+| CRM | [apps/crm](apps/crm/README.md) | Nuxt: fondasi dashboard dengan halaman Segera hadir |
+| UI bersama | `packages/ui` | Nuxt Layer, komponen dan fondasi visual bersama |
+
+## Mulai dari mana?
+
+| Kebutuhan | Panduan |
+| --- | --- |
+| Belajar PR, CI, runner, launcher dan helper lewat diagram | [Peta deployment](docs/deployment-map.md) |
+| Menjalankan aplikasi lokal | [Development](docs/development.md) — Node 24 dan pnpm dari packageManager root |
+| Menyiapkan dan meninjau rilis | [Deployment](deploy/README.md) dan [alur rilis teknis](docs/deployment/release-flow.md) |
+| Memahami rollback image dan konfigurasi | [Diagram recovery](docs/deployment-map.md#alur-kegagalan-dan-recovery) dan [kontrak](docs/deployment/configuration-recovery-plan.md) |
+| Backup, enkripsi, bucket dan restore latihan | [Diagram backup](docs/deployment-map.md#alur-backup-database) dan [runbook](docs/deployment/database-backup-offsite.md) |
+| Retensi image dan kapasitas VM | [Diagram maintenance](docs/deployment-map.md#alur-maintenance-storage) dan [runbook](docs/deployment/storage-lifecycle.md) |
+| Aturan kerja agent | [AGENTS.md](AGENTS.md) |
+| Mencari dokumen fitur lainnya | [Indeks dokumentasi](docs/README.md) |
+
+## Status dan batas audit
+
+**Scope audit deployment/backup yang disepakati sudah ditutup.** Bukti operator
+terakhir pada **19 Desember 2026** menerima production `5dbfcc7…`, artifact
+API/CMS/CRM staging `e92da23…`, health aplikasi/database, metadata recovery,
+ledger migration, maintenance storage dan backup setelah rilis beserta
+Healthchecks. [Laporan akhir](docs/audit/closure-2026-12-19.md) berisi SHA lengkap,
+bukti, batas pemeriksaan dan backlog. Ini bukan pemantauan runtime terus-menerus.
+
+| Status | Cakupan |
+| --- | --- |
+| Diterima dalam scope | CI web/API/CMS dan CRM yang tersedia, mekanisme rilis, jalur sukses recovery staging/production, backup lokal+remote terenkripsi dan Healthchecks backup, planner storage dan run terjadwal |
+| Ditunda atas keputusan pengguna | Audit lanjutan akses VM/SSH serta aturan rilis GitHub, monitoring aplikasi dari luar VM, pembatasan RAM |
+| Bukti belum lengkap | Rollback live, expiry backup nyata tujuh hari, restore PG17 beserta validasi aplikasi/data menyeluruh, kompatibilitas migration untuk setiap perubahan schema/data baru |
+
+Development berikutnya tetap melalui dev → PR staging → PR main. Penutupan
+ini bukan sertifikasi keamanan atau kelulusan seluruh fitur. Rincian scope ada
+di [README audit](docs/audit/README.md); diagram menjelaskan mekanisme, sedangkan
+bukti bertanggal menjelaskan apa yang benar-benar pernah diperiksa.
+
+<details>
+<summary>Riwayat keputusan dan pekerjaan 11–18 Desember 2026</summary>
+
+Bagian berikut dipertahankan sebagai catatan pada waktunya. Status yang berlaku
+untuk penutupan scope dicatat pada bagian di atas dan laporan akhir.
 
 ## Prioritas sekarang — keputusan 18 Desember 2026
 
@@ -86,54 +171,4 @@ Konteks dari pengguna, 11 Desember 2026:
   Nama fitur dan SHA akan dicatat saat diperiksa bersama.
 - Akses staging akan diperiksa pada tahap keamanan.
 
-## Peta sederhana
-
-Bayangkan sebuah kantor: web adalah loket pengunjung, CMS meja editor, API
-petugas yang memeriksa dan memproses permintaan, database lemari arsip, dan
-object storage gudang gambar. CRM disiapkan sebagai ruang kerja operasional;
-saat ini masih fondasi placeholder.
-
-```text
-Pengunjung → Cloudflare/Tunnel → web atau CMS → API → PostgreSQL
-                                             └──→ storage / provider
-                              → CRM (placeholder)
-```
-
-Ini peta dari source/dokumentasi; identitas image dan konfigurasi aktif perlu
-dicocokkan dengan VM.
-
-| Bagian | Lokasi | Teknologi / fungsi |
-| --- | --- | --- |
-| Web | `apps/web` | Nuxt; halaman publik, artikel, kalkulator |
-| CMS | `apps/cms` | Nuxt; pengelolaan konten melalui API |
-| API | `apps/api` | NestJS + Prisma; aturan bisnis, PostgreSQL, provider |
-| CRM | `apps/crm` | Nuxt; fondasi dashboard |
-| UI bersama | `packages/ui` | Komponen dan fondasi visual bersama |
-
-## Development dan rilis
-
-Workspace memakai pnpm `12.14.0` dan Turborepo. Ikuti
-[panduan development](docs/development.md) untuk konfigurasi database,
-environment, instalasi, dan menjalankan aplikasi.
-
-```text
-dev → PR dan review pengguna → staging → PR dan review pengguna → main
-```
-
-Push ke `dev` tidak merilis VM. Push ke branch rilis memicu workflow deployment.
-CMS/API production dirancang memakai artifact staging, sedangkan web production
-dibangun dari source main. Source yang sama belum membuktikan image runtime
-sama. Detail ada di [alur rilis](docs/deployment/release-flow.md).
-
-## Bacaan berikutnya
-
-- [Rencana penyederhanaan deployment dan daftar revisi](docs/deployment-restructure-plan.md)
-- [Inventaris repository, CI/CD dan VM — 13 Desember 2026](docs/audit/inventory-2026-12-13.md)
-- [Peta deployment dari PR ke container](docs/deployment-map.md)
-- [Audit bertahap dan catatan belajar](docs/audit/README.md)
-- [Indeks dokumentasi dan fitur](docs/README.md)
-- [Deployment dan catatan operasional](deploy/README.md)
-- [Aturan repository](AGENTS.md)
-
-Dokumen menyimpan bukti bertanggal. Checklist lama dan workflow hijau belum
-menjamin keadaan VM sekarang; kesimpulan audit perlu sumber dan waktu.
+</details>
