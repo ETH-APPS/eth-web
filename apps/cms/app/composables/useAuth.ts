@@ -47,6 +47,7 @@ export function useAuth() {
 
   async function verify() {
     const user = await getCmsUser($api)
+    queryClient.setQueryData(['auth', 'profile', user.id], user)
     await session.fetch()
     return user
   }

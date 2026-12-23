@@ -7,15 +7,6 @@ const policyRedirects = Object.fromEntries(policies.map(({ slug }) => [
   { redirect: { to: policyPath(slug), statusCode: 301 } },
 ]))
 
-// Keep these aliases in sync with the rename_public_author_slugs data migration.
-const authorRedirects = Object.fromEntries([
-  ['author-fa81fc25-129a-40fc-a413-517a886b2b98', 'widya-nuraini'],
-  ['author-a1c9a905-ba09-41ed-a0f6-b20175884ca7', 'baariq-ayumi'],
-].flatMap(([oldSlug, newSlug]) => ['', '/search'].map(suffix => [
-  `/artikel/author/${oldSlug}${suffix}`,
-  { redirect: { to: `/artikel/author/${newSlug}${suffix}`, statusCode: 301 } },
-])))
-
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   extends: ['@eth/ui'],
@@ -28,7 +19,6 @@ export default defineNuxtConfig({
       ? { '/**': { headers: { 'X-Robots-Tag': 'noindex, nofollow' } } }
       : {}),
     ...policyRedirects,
-    ...authorRedirects,
     '/syarat-ketentuan': { redirect: { to: policyPath(generalTermsSlug), statusCode: 301 } },
     '/tentang': { redirect: { to: '/about-us', statusCode: 301 } },
     '/cara-order': { redirect: { to: '/cara-import-barang-dari-china', statusCode: 301 } },

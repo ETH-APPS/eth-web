@@ -66,11 +66,13 @@ layout `dashboard` memuat sidebar/header CMS. Navigasi berasal dari satu daftar.
 | `/articles/banners/create` | `pages/articles/banners/create.vue` | dashboard | Buat banner CTA dengan pratinjau langsung |
 | `/media` | `pages/media.vue` | dashboard | Placeholder |
 | `/kurs` | `pages/kurs.vue` | dashboard | [Pengaturan margin kurs RMB](../rmb-rate/02-cms-plan.md) |
-| `/settings` | `pages/settings.vue` | dashboard | Pengaturan umum |
+| `/profile` | `pages/profile.vue` | dashboard | Profil akun dan avatar melalui API; akses dari akun di kanan atas |
+| `/settings` | `pages/settings.vue` | — | Redirect URL lama ke `/profile` |
 
 Tidak perlu parent `pages/articles.vue` tanpa kebutuhan nested wrapper. Sidebar
-memiliki Dashboard, Artikel (Daftar, Tulis), Banner, Kategori & Tag, Media, serta
-Pengaturan. Placeholder Fase 1 hanya judul, keterangan, dan link; tidak meniru
+memiliki Dashboard, Artikel (Daftar, Tulis), Banner, Kategori & Tag, dan Media.
+Profil dibuka melalui akun di kanan atas. Placeholder Fase 1 hanya judul,
+keterangan, dan link; tidak meniru
 login berhasil atau memanggil API. Semua route dapat dibuka lokal untuk desain.
 Saat Fase 3 selesai, seluruh halaman dashboard dilindungi, termasuk placeholder.
 

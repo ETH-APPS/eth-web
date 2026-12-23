@@ -326,8 +326,13 @@ artikel. API detail artikel dan panduan impor mengirimnya sebagai
 `author.avatarUrl`. Isi dengan URL HTTPS gambar yang boleh tampil publik;
 halaman author mempertahankan placeholder jika URL kosong atau gagal dimuat.
 
-Saat slug profil publik berubah, pertahankan URL lama sebagai redirect HTTP 301
-langsung ke slug baru di `apps/web/nuxt.config.ts`, termasuk varian `/search`.
+Slug profil dapat diubah dari CMS. API menyimpan URL lama dalam
+`AuthorProfile.previousSlugs`; `GET /authors/:slug` mengembalikan slug kanonis.
+Middleware `apps/web/app/middleware/author-slug.global.ts` memakai resolver melalui
+BFF untuk mengarahkan URL lama dengan HTTP 301, termasuk `/search` dan query.
+Alias sebelumnya di `nuxt.config.ts` dipindahkan ke riwayat database melalui
+migration `20261222140000_author_slug_history`. Slug lama tetap dicadangkan
+dan tidak boleh dipakai ulang agar redirect tersimpan tidak membentuk siklus.
 
 Untuk migrasi Widya Nuraini dan Baariq Ayumi, cek di environment target bahwa
 profil yang cocok masih memakai slug lama (atau sudah memakai slug tujuan) dan

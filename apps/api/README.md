@@ -498,6 +498,167 @@ Alasan `reason` wajib untuk keputusan revisi atau penolakan. Access token berlak
 15 menit; refresh token berlaku 30 hari dan disimpan sebagai hash. PIN mobile
 belum menjadi bagian dari auth server.
 
+## Profil CMS dan avatar
+
+`PATCH /cms/profile` memperbarui akun yang sedang login. Endpoint memerlukan
+Bearer token dengan `CMS_ACCESS` dan hanya menerima `multipart/form-data`.
+Form CMS tersedia melalui **nama/inisial akun di kanan atas** (`/profile`), melalui proxy bersesi
+`PATCH /api/cms/profile`; lihat [panduan CMS](../cms/README.md#profil-akun-dan-avatar).
+Gunakan akun dan storage
+development saat mencoba request; mutation ini benar-benar menyimpan perubahan.
+
+| Bagian multipart | Kontrak |
+| --- | --- |
+| `profile` | Opsional, string JSON object berisi perubahan profil, maksimal 64 KiB. |
+| `avatar` | Opsional, satu file JPEG/PNG/WebP maksimal 5 MiB. Format, MIME, dimensi dan decode piksel diperiksa; maksimal 40 juta piksel. |
+
+Contoh request (token dibaca dari environment lokal, jangan tempel token ke Git):
+
+```sh
+curl --request PATCH http://localhost:3001/cms/profile \
+  --header "Authorization: Bearer $CMS_ACCESS_TOKEN" \
+  --form-string 'profile={"firstName":"Widya","lastName":"Nuraini","authorProfile":{"jobTitle":"Content Writer","bio":"Menulis panduan impor.","linkedinUrl":""}}' \
+  --form 'avatar=@/path/to/avatar.webp;type=image/webp'
+```
+
+Kirim `profile` saja untuk edit data, `avatar` saja untuk ganti foto, atau
+keduanya untuk menyimpan bersama. Dalam JSON `profile`, field yang tidak dikirim
+dipertahankan, termasuk field nested `authorProfile`. Field yang dapat ditulis:
+
+| Field JSON | Aturan |
+| --- | --- |
+| `firstName` | String 2–100 karakter setelah trim; tidak menerima null. |
+| `lastName` | String maksimal 100 karakter setelah trim; null atau kosong melepas nama belakang. |
+| `authorProfile.jobTitle` | String 1–120 karakter setelah trim. |
+| `authorProfile.slug` | String 1–180 karakter: huruf kecil/angka dipisah tanda hubung. Unik terhadap slug aktif dan riwayat URL penulis. |
+| `authorProfile.bio` | Teks biasa 1–2.000 karakter setelah trim; line break di dalam teks dipertahankan. |
+| `authorProfile.linkedinUrl` | URL HTTPS `linkedin.com/in/...` atau `www.linkedin.com/in/...`, maksimal 2.048 karakter; string kosong melepas tautan. |
+| `removeAvatar` | Boolean; true melepas foto dan tidak boleh digabung dengan file avatar. |
+
+JSON harus berupa object, bukan null/array/primitive; `authorProfile` juga tidak
+menerima null. Request tanpa perubahan ditolak. Email, password, permission,
+role, ID, `avatarUrl`, dan `avatarObjectKey` tidak dapat ditulis.
+Tidak ada provisioning AuthorProfile otomatis. Akun tanpa AuthorProfile boleh
+mengubah nama/foto, tetapi edit detail penulis menghasilkan 409
+`AUTHOR_PROFILE_REQUIRED`. Request yang sukses memakai 200 dan
+`Cache-Control: no-store`:
+
+```json
+{
+  "request_id": "example-request-id",
+  "data": {
+    "id": "fa81fc25-129a-40fc-a413-517a886b2b98",
+    "email": "writer@example.test",
+    "firstName": "Widya",
+    "lastName": "Nuraini",
+    "avatarUrl": "https://cdn.example.test/avatars/development/user-id/avatar-id.webp",
+    "role": "STAFF",
+    "permissions": ["CMS_ACCESS"],
+    "authorProfile": {
+      "slug": "widya-nuraini",
+      "jobTitle": "Content Writer",
+      "bio": "Menulis panduan impor.",
+      "linkedinUrl": ""
+    }
+  }
+}
+```
+
+Login, refresh, Google auth, dan `GET /auth/me` memakai shape akun yang sama,
+dengan `avatarUrl: string | null`. `authorProfile` tetap nullable. Hapus avatar
+memakai multipart `profile={"removeAvatar":true}` dan mengembalikan shape sama
+dengan `avatarUrl: null`; penghapusan ulang tetap berhasil. Detail artikel dan
+panduan membaca nama/foto/profil penulis terbaru pada request berikutnya tanpa
+mengubah slug, `Article.revision`, tanggal artikel, atau snapshot panduan.
+
+Error mengikuti envelope existing. Validasi JSON/profil/file memakai 400
+`VALIDATION_ERROR`; misalnya `fields["profile.authorProfile.bio"]`,
+`fields.profile: ["INVALID_JSON"]`, atau `fields.avatar: ["INVALID_IMAGE"]`.
+Tanpa token 401, tanpa izin 403, file terlalu besar 413, content type selain
+multipart 415. Multipart malformed/kelebihan field/file ditolak 400 oleh parser.
+Storage gagal menghasilkan 503 `AVATAR_STORAGE_UNAVAILABLE`; pesan 5xx tetap
+disamarkan oleh filter global. Tidak ada retry mutation otomatis.
+
+### Penyimpanan, migration, dan rilis profil
+
+Bucket, credential, endpoint dan CDN memakai `SPACES_*` existing. Tambahkan
+`SPACES_AVATAR_PREFIX` privat pada `api.env` masing-masing environment:
+`avatars/development`, `avatars/staging`, atau `avatars/production`. Jangan
+samakan prefix antar-environment atau dengan prefix media artikel. Konfigurasi
+avatar diperiksa saat upload/cleanup; edit data saja tidak memanggil bucket.
+File publik mempunyai key `<prefix>/<userId>/<uuid>.<ext>` dan URL baru pada
+setiap penggantian. Avatar tidak masuk galeri `MediaAsset` artikel.
+
+Migration `20261222130000_add_user_avatar_object_key` menambahkan
+`User.avatarObjectKey` nullable tanpa backfill; kolom ini internal dan tidak
+dikembalikan ke klien. Terapkan migration sebelum menjalankan API baru.
+`avatarUrl` existing, termasuk URL eksternal yang diprovisi sebelumnya, tetap
+dipertahankan sampai editor mengganti atau melepasnya. File eksternal tanpa
+object key tidak dihapus; API tidak menebak delete key dari URL.
+
+API memvalidasi input dan mengunggah foto baru sebelum transaksi database.
+Nama, profil penulis, URL dan key foto kemudian disimpan dalam satu transaksi
+dengan row lock per akun. Perubahan bersamaan pada field yang sama mengikuti
+penyimpanan terakhir; endpoint tidak membawa version untuk mendeteksi form basi.
+Jika upload gagal, data lama tetap. Jika transaksi gagal, API mencoba menghapus
+upload baru. Setelah commit, objek lama milik akun pada prefix avatar dibersihkan.
+Cleanup best effort: kegagalannya dicatat tanpa membatalkan perubahan yang
+sudah tersimpan. Crash proses atau kegagalan cleanup dapat meninggalkan file
+tanpa referensi; belum ada antrean/garbage collector otomatis. CDN/browser cache
+dan versi historis bucket tidak dipurge oleh penghapusan objek.
+
+Sebelum promosi, ikuti checklist kompatibilitas migration dengan artifact API
+yang benar-benar sedang berjalan di production. Penambahan kolom nullable
+bukan bukti rollback aman. Identitas runtime production terbaru belum dibaca
+dalam pekerjaan lokal ini, dan tes fresh database tidak menggantikan rehearsal
+baseline → kandidat → baseline memakai client masing-masing. Jangan drop kolom
+atau menghapus avatar sebagai bagian dari rollback image. Rilis tetap melalui
+PR dev → staging → main dan penerimaan pengguna; pekerjaan ini belum deploy.
+
+Tes HTTP terfokus menggunakan database disposable `*_test` dan storage fake:
+
+```sh
+pnpm --filter api exec vitest run --config ./vitest.config.e2e.ts test/profile.e2e-spec.ts
+```
+
+Verifikasi lokal 22 Desember 2026: 19 migration berhasil diterapkan pada
+PostgreSQL 17 tmpfs baru. Tes profil 46 kasus dan seluruh suite HTTP/integrasi
+268 kasus lulus; 14 spec existing, lint, build, type-check dan `git diff --check`
+juga lulus. Cakupan profil meliputi data+foto, partial update, hapus foto,
+izin, format/ukuran/decode gambar, rollback transaksi termasuk kegagalan commit,
+cleanup gagal, serta penggantian foto bersamaan. Storage memakai simulasi,
+tanpa bucket/provider nyata atau database operasional. Belum menguji upload
+Spaces nyata, UI CMS, staging/production atau kompatibilitas rollback dengan
+artifact production yang sedang berjalan.
+
+### Slug penulis yang dapat diubah
+
+`profile.authorProfile.slug` pada PATCH profil dapat diubah dengan izin CMS.
+Slug sebelumnya disimpan sebagai alias dan tidak dapat dipakai ulang, termasuk
+oleh pemilik semula, untuk menghindari siklus redirect yang sudah di-cache.
+Konflik mengembalikan 409 `AUTHOR_SLUG_CONFLICT` dengan field
+`profile.authorProfile.slug`. Nama/foto/detail penulis tidak ikut tersimpan jika
+klaim slug gagal. Klaim slug diserialkan lintas akun; provisioning manual juga
+harus memeriksa slug aktif dan alias sebelum memilih slug.
+
+Migration `20261222140000_author_slug_history` menambahkan
+`AuthorProfile.previousSlugs` dan memindahkan dua alias historis yang dikenal ke
+riwayat profil terkait, tanpa membuat akun baru. `GET /authors/:slug` publik
+mengembalikan `{ request_id, data: { slug } }` berisi slug kanonis terbaru untuk
+slug aktif maupun alias, atau 404 jika tidak ditemukan. Tidak mengekspos riwayat
+alias atau data akun privat. Web memakai resolver ini sebelum merender profil
+dan `/search`, dengan redirect 301 yang mempertahankan query. Rilis migration/API
+sebelum CMS dan web; jangan menghapus riwayat URL saat rollback.
+
+Verifikasi tambahan lokal: build/typecheck API, CMS dan web lulus. Smoke Chrome
+avatar header serta input slug/konflik/simpan/reload dan seluruh viewport lulus.
+Run awal tes profil: 55 lulus, 2 gagal karena email sintetis fixture melampaui
+batas local-part; fixture sudah diperbaiki. Pengulangan suite API, tes redirect
+SSR dan regresi HTTP CMS belum berjalan karena automatic approval review
+mencapai batas penggunaan. Pemeriksaan akhir tersebut masih wajib sebelum
+menganggap perubahan slug siap rilis. Kompatibilitas artifact production belum
+direhearsal. Migration sudah diterapkan ke database development lokal.
+
 ## Artikel: CMS dan pembaca publik
 
 Endpoint CMS memerlukan Bearer token dari `POST /auth/login` dan permission

@@ -3,7 +3,8 @@
 Dashboard internal berbasis Nuxt. Login, sesi HttpOnly, refresh token, logout,
 dan penjagaan route sudah terhubung ke API. CMS menyediakan editor Tiptap,
 draft dan penerbitan artikel, pengelolaan kategori/tag/banner dan media, serta
-pengaturan glosarium, margin kurs RMB, tarif kargo, dan halaman panduan impor.
+pengaturan glosarium, margin kurs RMB, tarif kargo, halaman panduan impor,
+serta profil akun dan avatar.
 
 ## CI CMS tahap pertama
 
@@ -37,16 +38,17 @@ CHROME_BIN= pnpm --filter cms test:http
 
 Filter `cms...` menyertakan `@eth/ui`, Nuxt Layer yang dibutuhkan CMS. Build
 harus selesai sebelum tes HTTP karena fixture menjalankan
-`.output/server/index.mjs`. `test:http` memilih lima file secara eksplisit:
+`.output/server/index.mjs`. `test:http` memilih enam file secara eksplisit:
 `auth-session.test.mjs`, `glossary.test.mjs`, `rmb-rate-settings.test.mjs`,
-`cargo-rates.test.mjs`, dan `import-guide.test.mjs`. Fixture menjalankan CMS
+`cargo-rates.test.mjs`, `import-guide.test.mjs`, dan `profile.test.mjs`. Fixture menjalankan CMS
 dan API simulasi di loopback dengan akun dan secret sintetis. Tidak perlu
 PostgreSQL, API NestJS, bucket, provider nyata, atau kredensial aplikasi.
 
 Dengan `CHROME_BIN` kosong, tepat satu kasus browser existing di
 `cargo-rates.test.mjs` dilewati; kasus HTTP di file itu tetap dijalankan. Hasil
 CI ini bukan bukti UI/browser lulus. Script browser smoke lain dan integrasi
-`glossary-integration.mjs` (NestJS/PostgreSQL) tidak diikutkan.
+`glossary-integration.mjs` serta `profile-integration.mjs` (NestJS/PostgreSQL)
+tidak diikutkan.
 
 Workflow tidak otomatis menjadi required check. Pengaturan dan verifikasi gate
 merge terpisah di GitHub; jangan mewajibkan check ini tanpa memperhitungkan
@@ -130,6 +132,99 @@ respons server CMS. Keduanya juga dipakai dalam
 [deployment CMS](../../docs/cms/02-deployment-plan.md#health-check-cms-dan-api).
 
 ## Lokasi kerja UI
+
+### Profil akun dan avatar
+
+Klik **nama/inisial akun di kanan atas** untuk membuka **Profil** (`/profile`)
+dan mengubah profil akun yang sedang login. Form memuat data melalui
+`/api/auth/me`, lalu menyimpan perubahan
+melalui satu `PATCH /api/cms/profile` ke endpoint NestJS
+[`PATCH /cms/profile`](../api/README.md#profil-cms-dan-avatar). Proxy hanya memakai
+URL API privat dan token sesi server; mutation memeriksa Origin CMS serta
+membatasi multipart hingga 6 MiB, termasuk request chunked. Tidak ada retry
+mutation otomatis atau token di localStorage.
+
+- Nama depan/belakang dan slug penulis dapat diubah. Email ditampilkan read-only.
+  Slug memakai huruf kecil/angka dan tanda hubung, maksimal 180 karakter.
+  Slug yang sudah dipakai atau dicatat sebagai URL lama ditolak tanpa menghapus
+  isian. URL penulis lama diarahkan ke slug terbaru; slug lama tetap dicadangkan.
+- Akun yang mempunyai AuthorProfile dapat mengubah jabatan, bio teks biasa,
+  dan LinkedIn; akun lainnya tetap dapat menyimpan nama serta avatar.
+- **Pilih foto** menerima JPEG/PNG/WebP maksimal 5 MiB. File dipratinjau lokal;
+  belum diunggah sampai **Simpan profil**. Gambar rusak tetap diperiksa oleh API.
+- **Hapus foto** menandai penghapusan pada simpan berikutnya. **Batalkan perubahan
+  foto** mengembalikan foto tersimpan. Object URL preview dibebaskan saat diganti,
+  dibatalkan, berhasil disimpan, atau halaman ditinggalkan.
+- Tombol **Simpan profil** mengirim multipart `profile` berisi JSON field yang
+  berubah dan/atau `avatar` berisi file. Nama, detail penulis, dan foto disimpan
+  lewat satu request. `removeAvatar: true` berada di JSON dan tidak dikirim
+  bersamaan dengan file baru. Field yang tidak berubah tidak ikut dikirim.
+- Setelah sukses, form memakai respons profil terbaru dan nama header mengikuti
+  sesi. Bio serta URL avatar tidak dimasukkan ke cookie sesi agar tetap di bawah
+  batas 4 KiB. Area akun di header menampilkan foto tersimpan; tanpa foto atau
+  saat gambar gagal dimuat, tampil inisial. Header dan form berbagi cache profil
+  Vue Query per akun; mengganti/menghapus foto langsung memperbarui header setelah
+  simpan berhasil. Foto yang masih berupa preview lokal tidak mengganti header.
+  Area akun menjadi tautan profil dengan target sentuh minimal 44 px. Menu Pengaturan di sidebar dihapus;
+  URL lama `/settings` mengarah ke `/profile`.
+- Error field nested tampil inline; isian serta file yang dipilih dipertahankan
+  saat simpan gagal. Error upload yang diketahui dapat dicoba kembali. Timeout,
+  koneksi terputus, atau error server dengan hasil yang belum jelas menahan retry
+  sampai **Periksa profil tersimpan** dipilih. Pembacaan ulang mempertahankan
+  isian lokal dan memperlihatkan data/foto server untuk ditinjau. Tidak ada version
+  profil di API; perubahan field yang sama dari beberapa tab mengikuti simpan
+  terakhir. Refresh query tidak menimpa form yang sedang diubah.
+- **Batalkan perubahan** memerlukan konfirmasi. Navigasi keluar/reload saat ada
+  perubahan memberi peringatan; navigasi saat simpan berjalan ditahan. Error
+  401/403 mempertahankan form dan menyediakan **Masuk kembali**.
+
+File utama: `app/components/CmsProfileForm.vue`,
+`app/composables/useCmsProfile.ts`, `app/services/api/profile.ts`, dan
+`server/api/cms/profile.patch.ts`. Kontrak API, migration
+`20261222130000_add_user_avatar_object_key`, serta `SPACES_AVATAR_PREFIX` privat
+per environment harus tersedia sebelum memakai fitur. API/migration dirilis
+lebih dahulu, CMS berikutnya; frontend tidak mempunyai credential bucket.
+
+```sh
+pnpm --filter cms typecheck
+pnpm --filter cms build
+pnpm --filter cms test:profile
+CHROME_BIN=/path/to/chrome node apps/cms/test/profile-browser.mjs
+```
+
+Smoke integrasi memakai API hasil build, database lokal **baru** berakhiran
+`_test`, JWT sintetis, dan storage fake. Jangan arahkan ke database development,
+staging, production, atau dump pengguna. Setelah migration fixture diterapkan:
+
+```sh
+pnpm --filter api build
+DOTENV_CONFIG_PATH=/dev/null DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:PORT/FIXTURE_test JWT_ACCESS_SECRET=SYNTHETIC_TEST_SECRET_AT_LEAST_32_CHARS node apps/cms/test/profile-integration.mjs
+```
+
+Verifikasi lokal 22 Desember 2026: typecheck/build CMS dan `git diff --check`
+lulus. Seluruh `test:http`: 37 lulus, 1 kasus browser tarif existing dilewati
+karena `CHROME_BIN` kosong; tujuh tes HTTP profil baru semuanya lulus. Smoke
+CMS → NestJS → PostgreSQL 17 disposable lulus untuk simpan data+foto, sesi/nama
+header, `/auth/me`, validasi, kegagalan bucket tanpa perubahan data, dan hapus
+avatar, dengan storage simulasi. Fixture DB dibersihkan setelah pengujian.
+
+Chrome lokal menguji pilih/preview/simpan/reload foto, satu PATCH untuk data+foto,
+foto saja, batal/hapus foto, validasi, error nested, 503, hasil tidak diketahui
+setelah commit, konfirmasi navigasi, akun tanpa profil penulis, serta izin/sesi.
+Viewport 320, 390, 768, 1023, 1024, 1280, 1440 px dan 1280×540 tidak menunjukkan
+overflow horizontal; kontrol form minimal 44 px dan navigasi keyboard lulus.
+Screenshot 390/1440 ada pada direktori temp `cms-profile-artifacts` (override:
+`PROFILE_BROWSER_ARTIFACTS`). Tidak ada referensi Figma untuk form ini;
+belum memverifikasi lintas-browser, bucket nyata, atau deployment staging/production.
+
+Pembaruan avatar header dan slug: Chrome memverifikasi foto tersimpan di header,
+fallback inisial saat kosong/gagal dimuat, pembaruan setelah simpan/hapus,
+persistensi antarrute, serta validasi/konflik/simpan/reload slug. Matriks viewport
+yang sama lulus. Header/form berbagi `useCmsProfileQuery`; URL gambar tetap di
+cache query dan tidak masuk cookie. Migration riwayat slug dan resolver web
+diperlukan untuk menjaga URL lama. Regresi HTTP akhir setelah perubahan slug dan
+tes redirect SSR belum diulang karena automatic approval review kehabisan kuota;
+hasil 37 lulus/1 skip di atas berasal dari verifikasi sebelum perubahan slug.
 
 ### Notifikasi CMS
 

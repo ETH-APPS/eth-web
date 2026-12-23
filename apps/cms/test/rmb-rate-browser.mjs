@@ -101,8 +101,8 @@ try {
   await clickText(tab, 'Masuk')
   await tab.wait("location.pathname === '/dashboard' && !!document.querySelector('a[href=\"/kurs\"]')")
   await tab.c('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-  await tab.js("document.querySelector('a[href=\"/settings\"]').click()")
-  await tab.wait("location.pathname === '/settings' && document.querySelector('h1')?.textContent.trim() === 'Pengaturan'")
+  await tab.js("document.querySelector('#cms-profile-link').click()")
+  await tab.wait("location.pathname === '/profile' && document.querySelector('h1')?.textContent.trim() === 'Profil'")
   assert.equal(await tab.js(`!${margin}`), true)
   state.getDelay = 400
   await tab.js("document.querySelector('a[href=\"/kurs\"]').click()")
@@ -121,8 +121,8 @@ try {
   await waitSaved(tab, '100')
   const successToast = '[data-sonner-toast][data-type=success]'
   // Global notifications survive route navigation without a second toaster.
-  await tab.js("document.querySelector('a[href=\"/settings\"]').click()")
-  await tab.wait("location.pathname === '/settings'")
+  await tab.js("document.querySelector('#cms-profile-link').click()")
+  await tab.wait("location.pathname === '/profile'")
   assert.equal(await tab.js(`!!document.querySelector('${successToast}') && document.querySelectorAll('[data-sonner-toaster]').length === 1`), true)
   await tab.js("document.querySelector('a[href=\"/kurs\"]').click()")
   await tab.wait(hasMargin('100'))

@@ -16,6 +16,7 @@ import { RmbRateModule } from './rmb-rate/rmb-rate.module.js';
 import { GlossaryModule } from './glossary/glossary.module.js';
 import { ImportGuideModule } from './import-guide/import-guide.module.js';
 import { CargoRatesModule } from './cargo-rates/cargo-rates.module.js';
+import { ProfileModule } from './profile/profile.module.js';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { CargoRatesModule } from './cargo-rates/cargo-rates.module.js';
     GlossaryModule,
     ImportGuideModule,
     CargoRatesModule,
+    ProfileModule,
     DatabaseModule,
     LoggerModule.forRoot({
       pinoHttp: { logger: apiLogging.logger },

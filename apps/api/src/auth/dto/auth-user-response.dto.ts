@@ -1,8 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  UserPermission,
-  UserRole,
-} from '../../generated/prisma/client.js';
+import { UserPermission, UserRole } from '../../generated/prisma/client.js';
 
 export class AuthAuthorProfileResponseDto {
   @ApiProperty()
@@ -30,6 +27,9 @@ export class AuthUserResponseDto {
 
   @ApiProperty({ type: String, nullable: true })
   lastName!: string | null;
+
+  @ApiProperty({ type: String, format: 'uri', nullable: true })
+  avatarUrl!: string | null;
 
   @ApiProperty({ enum: UserRole, enumName: 'UserRole' })
   role!: UserRole;

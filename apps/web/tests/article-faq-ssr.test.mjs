@@ -25,6 +25,12 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   const api = createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost')
     const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
+    if (pathname.startsWith('/authors/')) {
+      const slug = pathname.split('/').at(-1)
+      const author = [widya, baariq].find(author => author.slug === slug || `author-${author.id}` === slug || `previous-${author.slug}` === slug)
+      if (slug === 'resolver-failure') return send(null, 503)
+      return author ? send({ slug: author.slug }) : send(null, 404)
+    }
     if (pathname === '/articles')
       return send({ items: [authorArticle(widya, 'pertama'), authorArticle(baariq, 'kedua')], pagination: { page: 1, limit: 100, total: 2, totalPages: 1 } })
     if (!pathname.startsWith('/articles/')) return send(null, 404)
@@ -171,6 +177,9 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
     for (const author of [widya, baariq]) {
       const oldPath = `/artikel/author/author-${author.id}`
       const newPath = `/artikel/author/${author.slug}`
+      const previous = await get(`/artikel/author/previous-${author.slug}`)
+      assert.equal(previous.status, 301)
+      assert.equal(previous.headers.get('location'), newPath)
       const alias = await get(oldPath)
       assert.equal(alias.status, 301)
       assert.equal(alias.headers.get('location'), newPath)
@@ -197,5 +206,6 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
     }
 
     assert.equal((await get('/artikel/author/author-00000000-0000-4000-8000-000000000000')).status, 404)
+    assert.equal((await get('/artikel/author/resolver-failure')).status, 502)
   })
 })
