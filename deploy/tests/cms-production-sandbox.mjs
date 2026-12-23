@@ -252,8 +252,21 @@ const model=(project,tag,old)=>{
   let environment={...(cfg.services[name==='migrate'?'api':name]?.environment??{})};
   if(name==='api'||name==='migrate'){
    environment.JWT_ACCESS_SECRET=scope==='production'?state.literal+'prod':state.literal+'stage';
-   if(!old&&state.scenario.endsWith('_rotate'))environment.JWT_ACCESS_SECRET+='revoked';
+   if(!old&&state.scenario.endsWith('_recovery_rotate'))environment.JWT_ACCESS_SECRET+='revoked';
+   // Existing runtime predates avatars; the candidate reads the new /etc key.
+   if(!old)environment.SPACES_AVATAR_PREFIX='avatars/'+scope;
+   if(state.scenario.endsWith('_avatar_remove')){
+    if(old)environment.SPACES_AVATAR_PREFIX='avatars/'+scope;
+    else delete environment.SPACES_AVATAR_PREFIX;
+   }
+   if(!old&&state.scenario.endsWith('_avatar_wrong_scope'))environment.SPACES_AVATAR_PREFIX='avatars/'+(scope==='staging'?'production':'staging');
+   if(!old&&state.scenario.endsWith('_avatar_invalid'))environment.SPACES_AVATAR_PREFIX='avatars/'+scope+'/SECRET_SENTINEL/..';
+   if(!old&&state.scenario.endsWith('_spaces_rotate')){
+    environment.SPACES_SECRET_ACCESS_KEY+='revoked';
+   }
+   if(!old&&state.scenario.endsWith('_spaces_unknown'))environment.SPACES_UNKNOWN_CONFIG='SECRET_SENTINEL';
   }
+  if(name==='cms'&&!old&&state.scenario.endsWith('_avatar_non_api'))environment.SPACES_AVATAR_PREFIX='avatars/'+scope;
   if(name==='cms'&&old)environment.NUXT_API_BASE_URL='http://api-old:3001';
   const nets={};
   if(cms)addNet(nets,'internal',project+'_internal',[]);
@@ -406,7 +419,7 @@ if(args[0]==='compose'){
    const label='new-'+service+'-'+(++state.counter);const id=state.recovery?hash(label):label;
     const candidate=tag===state.tag;
     const healthy=!(candidate && (service==='cms'&&['bootstrap_failure','rollback','merge_rollback'].includes(state.scenario)||
-      service==='api'&&(state.scenario==='staging_api_health'||state.scenario.endsWith('_recovery_api')||state.scenario.endsWith('_replay_fail')||state.scenario.endsWith('_bootstrap'))||service==='cms'&&state.scenario.endsWith('_recovery_cms')||service==='staging-web'&&state.scenario==='staging_web_health'));
+      service==='api'&&(state.scenario==='staging_api_health'||state.scenario.endsWith('_recovery_api')||state.scenario.endsWith('_avatar_remove')||state.scenario.endsWith('_replay_fail')||state.scenario.endsWith('_bootstrap'))||service==='cms'&&state.scenario.endsWith('_recovery_cms')||service==='staging-web'&&state.scenario==='staging_web_health'));
     const networks={};
     let apiUrl;
     if(target[0]==='cms'){
@@ -486,7 +499,7 @@ if (v2) {
 if (recovery) {
   fs.symlinkSync('/usr/local/bin/python3', '/usr/bin/python3')
   fs.mkdirSync('/etc/eth-release', { mode: 0o700 })
-  fs.writeFileSync('/etc/eth-release/config-recovery-enabled', scenario.endsWith('_invalid') ? 'enabled' : 'enabled\n', {mode:0o600})
+  fs.writeFileSync('/etc/eth-release/config-recovery-enabled', scenario.endsWith('_recovery_invalid') ? 'enabled' : 'enabled\n', {mode:0o600})
   if (scenario.endsWith('_mismatch')) fs.copyFileSync('/work/deploy/compose/apps.compose.yaml', `/etc/eth-cms/${scope}/cms.compose.yaml`)
 }
 const operatorFiles = recovery ? [
@@ -507,6 +520,7 @@ const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
 const output = result.stdout + result.stderr
 assert.ifError(result.error)
 assert(!output.includes(prodPassword) && !output.includes(stagePassword), 'credentials leaked to output')
+assert(!output.includes('SECRET_SENTINEL'), 'configuration value leaked to output')
 if (recoverySuccess) {
   const read = file => JSON.parse(fs.readFileSync(file))
   const snapshotRoot = `/var/lib/eth-release/config-recovery/${scope}`
@@ -543,6 +557,11 @@ if (recoverySuccess) {
       assert.equal(manifest.role, kind)
       assert.equal(manifest.sourceSha, revision)
       const live = members(state, app)
+      if (app === 'cms' && live.api) {
+        assert.equal(model.services.api.environment.SPACES_AVATAR_PREFIX,
+          live.api.model?.services.api.environment.SPACES_AVATAR_PREFIX)
+        if (kind === 'accepted') assert.equal(model.services.api.environment.SPACES_AVATAR_PREFIX, `avatars/${scope}`)
+      }
       assert.deepEqual(Object.keys(manifest.baseline).sort(), Object.keys(live).sort())
       assert.deepEqual(Object.keys(model.services).sort(), Object.keys(live).sort())
       for (const [service, item] of Object.entries(live)) {
@@ -658,12 +677,13 @@ if (recovery) {
   assert.equal(result.status, 1, output)
   const snapshotRoot = `/var/lib/eth-release/config-recovery/${scope}`
   const suffix = scenario.split('_recovery_')[1]
-  const replay = {api:['api','cms'],cms:['api','cms'],web:[scope==='production'?'web':'staging-web'],crm:[`crm-${scope}`]}[suffix]
+  const failure = suffix === 'avatar_remove' ? 'api' : suffix
+  const replay = {api:['api','cms'],cms:['api','cms'],web:[scope==='production'?'web':'staging-web'],crm:[`crm-${scope}`]}[failure]
   if (replay) {
     assert.match(output, /rollback succeeded from verified snapshot/, output + JSON.stringify(final.mutations))
     assert.deepEqual(final.mutations.filter(x=>x.startsWith('replay-')), replay.map(x=>'replay-'+x))
     assert.equal(final.mutations.filter(x=>x==='migration').length, 1)
-    const failed = suffix === 'api' || suffix === 'cms' ? 'cms' : suffix
+    const failed = failure === 'api' || failure === 'cms' ? 'cms' : failure
     const dir = `${snapshotRoot}/${failed}`
     const pointer = JSON.parse(fs.readFileSync(`${dir}/current.json`))
     assert.equal(pointer.role, 'snapshot')
@@ -675,7 +695,12 @@ if (recovery) {
       assert.deepEqual(live.model,snapshot)
       assert.equal(snapshot.services[service].healthcheck.interval,'15s')
     }
-    if (failed === 'cms') assert.equal(snapshot.services.api.environment.JWT_ACCESS_SECRET.replaceAll('$$','$'),literal+(scope==='production'?'prod':'stage'))
+    if (failed === 'cms') {
+      assert.equal(snapshot.services.api.environment.JWT_ACCESS_SECRET.replaceAll('$$','$'),literal+(scope==='production'?'prod':'stage'))
+      assert.equal(snapshot.services.api.environment.SPACES_AVATAR_PREFIX, suffix === 'avatar_remove' ? `avatars/${scope}` : undefined)
+      const candidate = JSON.parse(fs.readFileSync(`${dir}/${pointer.attempt}/candidate.json`))
+      assert.equal(candidate.model.services.api.environment.SPACES_AVATAR_PREFIX, suffix === 'avatar_remove' ? undefined : `avatars/${scope}`)
+    }
     if (failed === 'web') assert.equal(snapshot.services[replay[0]].environment.NUXT_API_BASE_URL,'http://api-old:3001')
     if (failed === 'web' || failed === 'crm') assert.equal(fs.readFileSync(markerPath('cms'),'utf8').trim(),requestedSha)
     if (failed === 'crm') assert.equal(fs.readFileSync(markerPath('web'),'utf8').trim(),requestedSha)
@@ -704,7 +729,11 @@ if (recovery) {
     assert(!fs.existsSync(`${snapshotRoot}/cms/in-flight.json`))
   } else {
     assert.deepEqual(final.mutations,[],output)
-    assert.match(output, suffix === 'invalid' ? /invalid configuration recovery flag/ : suffix === 'rotate' ? /requires maintenance/ : suffix === 'drift' ? /container or image drifted/ : /not reproducible/)
+    const maintenance = ['rotate', 'avatar_wrong_scope', 'avatar_invalid', 'avatar_non_api', 'spaces_rotate', 'spaces_unknown'].includes(suffix)
+    assert.match(output, suffix === 'invalid' ? /invalid configuration recovery flag/ : maintenance ? /requires maintenance/ : suffix === 'drift' ? /container or image drifted/ : /not reproducible/)
+    if (suffix.startsWith('avatar_')) assert.match(output, /SPACES_AVATAR_PREFIX/)
+    if (suffix === 'spaces_rotate') assert.match(output, /SPACES_SECRET_ACCESS_KEY/)
+    if (suffix === 'spaces_unknown') assert.match(output, /SPACES_UNKNOWN_CONFIG/)
   }
   assert.deepEqual(operatorFiles.map(file => fs.readFileSync(file)), operatorBaseline)
   assert.deepEqual(final.volumes,initial.volumes)
