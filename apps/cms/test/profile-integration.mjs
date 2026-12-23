@@ -33,6 +33,7 @@ const module = await Test.createTestingModule({ imports: [AppModule] })
   }).compile()
 const api = module.createNestApplication()
 let cms
+let web
 try {
   await configureLogging(api)
   await api.listen(0, '127.0.0.1')
@@ -106,7 +107,73 @@ try {
   assert.equal(objects.size, 0)
   assert.equal((await request('/auth/me', 200)).avatarUrl, null)
   console.log('Real CMS BFF → NestJS → PostgreSQL with fake storage: combined save, session identity, public account, validation, storage failure atomicity, avatar deletion: OK')
+  if (process.argv.includes('--with-web')) {
+    const media = await db.mediaAsset.create({ data: {
+      kind: 'ARTICLE_COVER', objectKey: 'integration/profile-cover.png',
+      publicUrl: 'https://cdn.example.test/integration/profile-cover.png',
+      mimeType: 'image/png', sizeBytes: png.length, width: 16, height: 16, uploadedById: user.id,
+    } })
+    const category = await db.articleCategory.create({ data: { name: 'Profile integration', normalizedName: 'profile integration', slug: 'profile-integration' } })
+    const banner = await db.articleBanner.create({ data: { title: 'Profile integration', description: 'Synthetic fixture', imageMediaId: media.id, createdById: user.id } })
+    const article = await db.article.create({ data: {
+      slug: 'profile-integration-article', title: 'Profile integration article', metaDescription: 'Synthetic fixture',
+      bodyHtml: '<p>Synthetic profile integration content.</p>', keyPoints: ['Synthetic fixture'],
+      coverMediaId: media.id, coverImageAlt: 'Synthetic fixture', categoryId: category.id, bannerId: banner.id,
+      authorId: user.id, publishedAt: new Date('2020-01-01'),
+    } })
+    const webReservation = createServer()
+    webReservation.listen(0, '127.0.0.1')
+    await once(webReservation, 'listening')
+    const webOrigin = `http://127.0.0.1:${webReservation.address().port}`
+    await new Promise(resolve => webReservation.close(resolve))
+    const site = 'https://profile-integration.example.test'
+    web = spawn(process.execPath, ['.output/server/index.mjs'], {
+      cwd: fileURLToPath(new URL('../../web/', import.meta.url)),
+      env: { NODE_ENV: 'production', NITRO_HOST: '127.0.0.1', NITRO_PORT: new URL(webOrigin).port,
+        NUXT_API_BASE_URL: await api.getUrl(), NUXT_PUBLIC_SITE_URL: site }, stdio: 'ignore',
+    })
+    let webReady = false
+    for (let i = 0; i < 100 && !webReady && web.exitCode === null; i++) {
+      webReady = await fetch(`${webOrigin}/api/health`).then(response => response.ok).catch(() => false)
+      if (!webReady) await delay(50)
+    }
+    assert.ok(webReady, 'Built web did not start')
+    const read = async (path, status) => {
+      const response = await fetch(webOrigin + path, { redirect: 'manual', signal: AbortSignal.timeout(15_000) })
+      assert.equal(response.status, status, path)
+      return response
+    }
+    await read('/artikel/author/profile-smoke', 200)
+    const firstSlug = 'profile-smoke-renamed'
+    const latestSlug = 'profile-smoke-latest'
+    for (const slug of [firstSlug, latestSlug]) {
+      const changed = await request('/cms/profile', 200, { method: 'PATCH', body: form({ authorProfile: { slug } }) })
+      assert.equal(changed.authorProfile.slug, slug)
+    }
+    for (const slug of ['profile-smoke', firstSlug]) {
+      const oldPath = `/artikel/author/${slug}`
+      const expected = `/artikel/author/${latestSlug}`
+      const redirected = await read(oldPath, 301)
+      assert.equal(redirected.headers.get('location'), expected)
+      const html = await (await read(expected, 200)).text()
+      assert.ok(html.includes('id="author-name"'))
+      assert.ok(html.includes(`rel="canonical" href="${site}${expected}"`))
+      const search = await read(`${oldPath}/search?q=integration%20article&topic=profile-integration`, 301)
+      const target = new URL(search.headers.get('location'), webOrigin)
+      assert.equal(target.pathname, `${expected}/search`)
+      assert.equal(target.searchParams.get('q'), 'integration article')
+      assert.equal(target.searchParams.get('topic'), 'profile-integration')
+      assert.ok((await (await read(target.pathname + target.search, 200)).text()).includes('noindex, follow'))
+    }
+    const reused = await request('/cms/profile', 409, { method: 'PATCH', body: form({ firstName: 'Must not save', authorProfile: { slug: 'profile-smoke' } }) })
+    assert.equal(reused.error.code, 'AUTHOR_SLUG_CONFLICT')
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: user.id } })).firstName, 'Updated')
+    assert.equal((await db.authorProfile.findUniqueOrThrow({ where: { userId: user.id } })).slug, latestSlug)
+    assert.deepEqual(await db.article.findUniqueOrThrow({ where: { id: article.id } }), article)
+    console.log('Real CMS save → NestJS/PostgreSQL → web SSR: two slug changes, old aliases → one-hop 301 → canonical 200, search query preserved, reserved-slug conflict and unchanged Article: OK')
+  }
 } finally {
+  if (web?.pid && web.exitCode === null && web.signalCode === null) { const exited = once(web, 'exit'); web.kill(); await exited }
   if (cms?.pid && cms.exitCode === null && cms.signalCode === null) { const exited = once(cms, 'exit'); cms.kill(); await exited }
   await api.close()
 }

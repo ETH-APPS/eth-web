@@ -222,9 +222,12 @@ fallback inisial saat kosong/gagal dimuat, pembaruan setelah simpan/hapus,
 persistensi antarrute, serta validasi/konflik/simpan/reload slug. Matriks viewport
 yang sama lulus. Header/form berbagi `useCmsProfileQuery`; URL gambar tetap di
 cache query dan tidak masuk cookie. Migration riwayat slug dan resolver web
-diperlukan untuk menjaga URL lama. Regresi HTTP akhir setelah perubahan slug dan
-tes redirect SSR belum diulang karena automatic approval review kehabisan kuota;
-hasil 37 lulus/1 skip di atas berasal dari verifikasi sebelum perubahan slug.
+diperlukan untuk menjaga URL lama. Verifikasi akhir 23 Desember 2026 selesai:
+HTTP CMS kembali lulus 37/1 skip browser tarif existing; Chrome CMS/web dan SSR
+redirect lulus. Smoke terpadu kini dapat dijalankan dengan `--with-web` setelah
+build web: dua perubahan slug melalui CMS/API/database menghasilkan satu-hop
+301 dari setiap URL lama ke profil terbaru 200, query pencarian tetap utuh,
+dan konflik reserved slug tidak mengubah data. [Bukti dan batas verifikasi](../../docs/cms/05-profile-slug-verification.md).
 
 ### Notifikasi CMS
 

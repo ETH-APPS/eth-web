@@ -17,6 +17,7 @@ Checkpoint bertanggal di bawah dipertahankan sebagai riwayat.
 | [Kegagalan dan recovery](../deployment-map.md#alur-kegagalan-dan-recovery) | [Kontrak konfigurasi](configuration-recovery-plan.md) |
 | [Backup](../deployment-map.md#alur-backup-database) dan [restore latihan](../deployment-map.md#alur-restore-latihan) | [Runbook backup](database-backup-offsite.md) |
 | [Maintenance storage](../deployment-map.md#alur-maintenance-storage) | [Policy, dry-run dan penerimaan](storage-lifecycle.md) |
+| Profil CMS dan upload avatar | [Persiapan env staging sebelum merge](cms-production.md#persiapan-env-avatar-sebelum-merge-staging) |
 
 ## Runbook dan bukti bertanggal
 

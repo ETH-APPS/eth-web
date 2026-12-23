@@ -17,6 +17,88 @@ rilis dan CMS dijalankan sebelum web. Pemasangan helper langsung ke entry point
 pada bagian riwayat di bawah adalah prosedur legacy, bukan prosedur setelah
 bootstrap launcher.
 
+## Persiapan env avatar sebelum merge staging
+
+Fitur profil/avatar menambah satu konfigurasi API, `SPACES_AVATAR_PREFIX`.
+Bucket, endpoint, CDN dan credential tetap memakai `SPACES_*` existing; variabel
+baru hanya berada di env API privat, bukan `cms.env`, env web, atau GitHub Secret.
+Persiapkan **staging lebih dahulu** sebelum pengguna merge PR dev → staging.
+Bagian ini memisahkan prosedur operator dari bukti persiapan yang dibagikan.
+
+Pembaruan bukti operator: output yang dibagikan pada sesi persiapan mengonfirmasi
+baris `19:SPACES_AVATAR_PREFIX=avatars/staging` pada file staging. Timestamp,
+permission file, serta env efektif container baru tidak dicantumkan pada output
+tersebut; verifikasi sesudah deployment tetap dilakukan sesuai langkah di bawah.
+
+| Environment | File VM | Nilai |
+| --- | --- | --- |
+| Staging, dipersiapkan sekarang | `/etc/eth-cms/staging/api.env` | `SPACES_AVATAR_PREFIX=avatars/staging` |
+| Production, dipersiapkan terpisah sebelum promosi main | `/etc/eth-cms/production/api.env` | `SPACES_AVATAR_PREFIX=avatars/production` |
+
+Pada VM, setelah memastikan tidak ada deployment yang sedang mengubah
+konfigurasi staging, edit file existing sebagai operator:
+
+```sh
+sudoedit /etc/eth-cms/staging/api.env
+```
+
+Tambahkan satu baris di dekat konfigurasi Spaces; jika key sudah ada, ubah
+baris itu tanpa membuat duplikat:
+
+```dotenv
+SPACES_AVATAR_PREFIX=avatars/staging
+```
+
+Pertahankan `SPACES_ARTICLE_PREFIX=articles/staging` dan seluruh nilai existing.
+Production belum diubah pada langkah ini. Cek hanya variabel nonrahasia yang
+baru dan permission file, tanpa mencetak seluruh env:
+
+```sh
+sudo grep -n '^SPACES_AVATAR_PREFIX=' /etc/eth-cms/staging/api.env
+sudo stat -c '%U:%G %a %n' /etc/eth-cms/staging/api.env
+```
+
+Hasil yang diharapkan: tepat satu baris `SPACES_AVATAR_PREFIX=avatars/staging`
+dan owner/mode `root:root 600`. Jangan membagikan isi lengkap `api.env`.
+
+Tidak perlu restart/recreate sekarang. API staging yang sedang berjalan belum
+mendapat env baru sampai container diganti. Helper rilis memakai
+`API_ENV_FILE=/etc/eth-cms/staging/api.env` untuk service `migrate` dan `api`,
+menjalankan migration dari artifact kandidat, lalu merecreate API/CMS. Jadi
+penambahan ini tidak membutuhkan perubahan Compose atau workflow. Perintah
+`docker restart` sendiri tidak membaca ulang file env.
+
+Setelah CI/review selesai dan pengguna merge, periksa workflow staging, health,
+dan env efektif pada **container API staging**, dengan ID dari label Compose:
+
+```sh
+sudo docker ps \
+  --filter 'label=com.docker.compose.project=eth-cms-staging' \
+  --filter 'label=com.docker.compose.service=api' \
+  --format '{{.ID}} {{.Names}} {{.Status}}'
+```
+
+Gunakan satu ID API staging yang ditemukan, lalu periksa hanya prefix avatar:
+
+```sh
+sudo docker exec ID_API_STAGING printenv SPACES_AVATAR_PREFIX
+```
+
+Ganti `ID_API_STAGING` dengan ID pada output sebelumnya. Nilainya harus
+`avatars/staging`. Uji login CMS staging → profil → pilih foto → Simpan profil
+→ reload, lalu pastikan foto header ikut berubah. URL foto harus berada di
+`avatars/staging/<userId>/...`. Uji hapus foto dan fallback inisial. Health
+sukses saja belum membuktikan konfigurasi upload; prefix divalidasi saat aksi
+upload/cleanup, bukan sebagai gerbang startup deployment.
+
+Rilis fitur ini juga membawa migration avatar dan riwayat slug penulis. Ikuti
+[checklist migration sebelum rilis](release-flow.md#checklist-migration-sebelum-rilis)
+dan catatan hasil tes di [README API](../../apps/api/README.md#slug-penulis-yang-dapat-diubah).
+Tes akhir lokal slug/redirect sudah lulus pada 23 Desember 2026; lihat
+[hasil verifikasi](../cms/05-profile-slug-verification.md). Penyiapan env dan tes
+lokal tetap terpisah dari hasil CI PR, review kompatibilitas rollback, dan
+penerimaan fitur sesudah deployment staging.
+
 ## Aktivasi kurs estimasi RMB
 
 **Status terbaru, 7 Desember 2026 pukul 10.08.11 WIB:** operator mengaktifkan
@@ -306,6 +388,7 @@ SPACES_ENDPOINT=https://sgp1.digitaloceanspaces.com
 SPACES_BUCKET=cargoindo
 SPACES_CDN_BASE_URL=https://cargoindo.sgp1.cdn.digitaloceanspaces.com
 SPACES_ARTICLE_PREFIX=articles/production
+SPACES_AVATAR_PREFIX=avatars/production
 ```
 
 `SPACES_ACCESS_KEY_ID` dan `SPACES_SECRET_ACCESS_KEY` hanya diisi pada file VM.

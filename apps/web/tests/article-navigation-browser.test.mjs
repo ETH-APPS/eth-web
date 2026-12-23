@@ -18,7 +18,7 @@ const author = { id: 'author', name: 'Penulis Uji', slug: 'penulis', jobTitle: '
 const cards = slugs.map(slug => ({
   id: slug, slug, title: `Artikel ${slug}`, metaDescription: 'Ringkasan fixture',
   publishedAt: '2025-01-01T16:59:00Z', updatedAt: slug === 'kedua' ? '2025-01-01T16:59:30Z' : '2025-01-01T17:00:00Z',
-  cover, coverImageAlt: 'Sampul fixture', tags: [], author,
+  cover, coverImageAlt: 'Sampul fixture', tags: slug === 'kedua' ? [{ id: 'logistik', name: 'logistik', slug: 'logistik' }] : [], author,
   category: { id: 'logistik', slug: 'logistik', name: 'Logistik' },
 }))
 const catalog = { items: cards, pagination: { page: 1, limit: 100, total: cards.length, totalPages: 1 } }
@@ -64,6 +64,8 @@ test('article navigation keeps the loading shell stable and cached content visib
   const api = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://fixture.test')
     const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
+    if (pathname === '/authors/penulis' || pathname === '/authors/previous-penulis')
+      return send({ slug: 'penulis' })
     if (pathname === '/article-homepage') return send({ featured: [], popular: [], categories: [], allArticles: catalog })
     if (pathname === '/articles') return send(catalog)
     const slug = pathname.split('/').at(-1)
@@ -412,6 +414,14 @@ test('article navigation keeps the loading shell stable and cached content visib
   const avatar = 'img[alt="Foto profil Penulis Uji"]'
   const authorSearch = 'main form[role="search"] input[type="search"]'
   const authorReady = `${q('#author-name')}?.textContent.trim() === 'Penulis Uji'`
+  await open(authorPath, `${authorReady} && ${q(avatar)}?.naturalWidth > 0`)
+  const authorTimeOrigin = await js('performance.timeOrigin')
+  await js(`${q('#__nuxt')}.__vue_app__.config.globalProperties.$nuxt.$router.push('/artikel/author/previous-penulis/search?q=kedua&topic=logistik#all-articles')`)
+  await wait(`${path(authorPath + '/search')} && ${authorReady} && ${visible('#all-articles a[href="/artikel/kedua"]')}`)
+  assert.equal(await js('performance.timeOrigin'), authorTimeOrigin, 'Author alias navigation stays inside the SPA')
+  assert.equal(await js("new URLSearchParams(location.search).get('q')"), 'kedua')
+  assert.equal(await js("new URLSearchParams(location.search).get('topic')"), 'logistik')
+  assert.equal(await js('location.hash'), '#all-articles')
   await open(authorPath, `${authorReady} && ${q(avatar)}?.naturalWidth > 0`)
   await cdp('Runtime.evaluate', { expression: 'document.fonts.ready.then(() => true)', awaitPromise: true })
   for (const width of [320, 390, 768, 1023, 1024, 1280, 1440]) {

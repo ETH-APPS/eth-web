@@ -650,14 +650,15 @@ alias atau data akun privat. Web memakai resolver ini sebelum merender profil
 dan `/search`, dengan redirect 301 yang mempertahankan query. Rilis migration/API
 sebelum CMS dan web; jangan menghapus riwayat URL saat rollback.
 
-Verifikasi tambahan lokal: build/typecheck API, CMS dan web lulus. Smoke Chrome
-avatar header serta input slug/konflik/simpan/reload dan seluruh viewport lulus.
-Run awal tes profil: 55 lulus, 2 gagal karena email sintetis fixture melampaui
-batas local-part; fixture sudah diperbaiki. Pengulangan suite API, tes redirect
-SSR dan regresi HTTP CMS belum berjalan karena automatic approval review
-mencapai batas penggunaan. Pemeriksaan akhir tersebut masih wajib sebelum
-menganggap perubahan slug siap rilis. Kompatibilitas artifact production belum
-direhearsal. Migration sudah diterapkan ke database development lokal.
+Verifikasi akhir lokal 23 Desember 2026 selesai: seluruh 279 tes HTTP/integrasi
+API (termasuk 57 profil/slug), 14 spec existing, lint, build dan type-check lulus.
+CMS HTTP 37 lulus/1 skip browser tarif existing; browser CMS dan web, SSR
+redirect, serta smoke CMS → API/PostgreSQL → web juga lulus. Dua rename dari CMS
+dibuktikan menghasilkan satu-hop 301 dari setiap alias ke profil 200, dengan
+canonical/query benar dan Article tidak berubah. [Bukti dan batas pemeriksaan](../../docs/cms/05-profile-slug-verification.md).
+Tidak ada perbaikan kode aplikasi pada verifikasi akhir; fixture tes diperluas.
+Kompatibilitas artifact production belum direhearsal. Migration development
+lokal yang disebut sebelumnya bukan migration staging/production.
 
 ## Artikel: CMS dan pembaca publik
 
