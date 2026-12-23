@@ -73,10 +73,10 @@ useSeoMeta({
         class="mx-auto mt-6 rounded-2xl border border-border-200 bg-bg-0 p-4 shadow-[0_2px_5px_rgba(15,23,42,0.08)] sm:p-6 lg:mt-8"
       >
         <div class="grid grid-cols-[48px_minmax(0,1fr)] items-start gap-4 lg:grid-cols-[64px_minmax(0,1fr)] lg:gap-5">
-          <div
-            class="size-12 rounded-full bg-[#d9d9d9] lg:size-16"
-            role="img"
-            :aria-label="`Foto profil ${blogAuthor.name}`"
+          <MarketingBlogAuthorAvatar
+            :url="profile?.avatarUrl"
+            :name="blogAuthor.name"
+            class="size-12 lg:size-16"
           />
 
           <div class="min-w-0">

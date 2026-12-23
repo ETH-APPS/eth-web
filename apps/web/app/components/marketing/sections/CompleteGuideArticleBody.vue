@@ -17,7 +17,7 @@ const guideBanner = illustratedCtaBanners.completeGuide
 
     <section v-if="author" aria-labelledby="complete-guide-author" class="rounded-[20px] border border-border-200 bg-bg-0 p-4 shadow-[0_2px_5px_rgba(15,23,42,0.08)] sm:p-6">
       <div class="grid grid-cols-[48px_minmax(0,1fr)] gap-3 lg:grid-cols-[76px_minmax(0,1fr)] lg:gap-6">
-        <div class="size-12 rounded-full bg-[#d9d9d9] lg:size-[76px]" aria-hidden="true" />
+        <MarketingBlogAuthorAvatar :url="author.avatarUrl" :name="author.name" class="size-12 lg:size-[76px]" />
         <div class="min-w-0">
           <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
             <div class="min-w-0">

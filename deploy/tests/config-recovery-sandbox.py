@@ -1,5 +1,6 @@
 """Package rejection checks in the Linux sandbox; literal roundtrip on local Compose."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,37 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+
+def storage_history():
+    """Read real helper outputs in the Docker/Git-stub Linux sandbox only."""
+    assert os.geteuid() == 0 and not Path('/var/run/docker.sock').exists()
+    source = Path(__file__).parents[1] / 'ops/storage/lifecycle.py'
+    spec = importlib.util.spec_from_file_location('storage_history_check', source)
+    storage = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = storage
+    spec.loader.exec_module(storage)
+    terminal, held = 0, 0
+    root = Path('/var/lib/eth-release/config-recovery')
+    for scope in ('staging', 'production'):
+        for component in ('cms', 'web', 'crm'):
+            base = root / scope / component
+            if not base.exists():
+                continue
+            for folder in base.iterdir():
+                if not storage.RECOVERY_ATTEMPT.fullmatch(folder.name):
+                    continue
+                with storage.recovery_dir(None, str(base)) as parent, \
+                     storage.recovery_dir(parent, folder.name, private=True) as descriptor:
+                    records, _, _ = storage.historical_attempt(
+                        descriptor, folder.name, scope, component, set(os.listdir(descriptor)), {})
+                    if (folder / 'result.json').exists():
+                        assert records is not None
+                        terminal += 1
+                    else:
+                        assert records is None
+                        held += 1
+    print(f'PASS storage classification of actual helper output terminal={terminal} held={held}')
 
 
 def compose_roundtrip(project):
@@ -187,5 +219,7 @@ if __name__ == '__main__':
     os.umask(0o077)
     if len(sys.argv) == 3 and sys.argv[1] == '--compose':
         compose_roundtrip(sys.argv[2])
+    elif sys.argv[1:] == ['--storage-history']:
+        storage_history()
     else:
         unittest.main(verbosity=2)

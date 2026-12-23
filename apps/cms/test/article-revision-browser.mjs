@@ -234,16 +234,30 @@ try {
   assert.equal(await js(`${q('#article-cover-alt')}.value`), original.coverImageAlt)
   await fill(title, 'Draft revisi tersimpan')
   await fill('#faq-subtitle', 'FAQ revisi tersimpan')
+  const faqAnswer = '.faq-prose[contenteditable="true"]'
+  await wait(`!!${q(faqAnswer)}`)
+  await js(`(() => {
+    const editor = ${q(faqAnswer)}
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/html', '<p><span style="font-weight:700;color:red">Tebal</span> <i>Miring</i> <a href="/panduan" class="source-link">Panduan</a></p><ol start="3"><li>Langkah pertama</li></ol><img alt="Gambar sumber">')
+    clipboardData.setData('text/plain', 'Teks tanpa format')
+    editor.editor.commands.selectAll()
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })()`)
+  const pastedAnswer = '<p><strong>Tebal</strong> <em>Miring</em> <a href="/panduan">Panduan</a></p><ol><li><p>Langkah pertama</p></li></ol><p></p>'
+  assert.equal(await js(`${q(faqAnswer)}.editor.getHTML()`), pastedAnswer)
   await byText('Simpan sebagai draft')
   await list(1)
   assert.deepEqual(writes, [`POST ${revisionPath}`, `PUT ${draftPath}`])
   const saved = structuredClone(draft)
   assert.equal(saved.version, 2)
   assert.equal(saved.payload.faq.subtitle, 'FAQ revisi tersimpan')
+  assert.equal(saved.payload.faq.items[0].answerHtml, pastedAnswer)
   assert.deepEqual(await publicArticle(), initialPublic)
 
   await click(existing)
   await editor(saved.title)
+  await wait(`${q(faqAnswer)}?.editor.getHTML() === ${JSON.stringify(pastedAnswer)}`)
   await click(home)
   await wait(`location.pathname === '/dashboard'`)
   assert.equal(confirms.length, 2, 'a clean saved draft must not prompt')

@@ -1,4 +1,8 @@
-# Nuxt Minimal Starter
+# ETH Cargo Web
+
+Website publik berbasis Nuxt: landing page, artikel, glosarium, kalkulator kargo
+dan transfer RMB. [Peta deployment](../../docs/deployment-map.md) menjelaskan
+hubungan CI, runner VM dan rilis; panduan ini berfokus pada aplikasi web.
 
 ## CI web — tahap pertama
 
@@ -6,6 +10,14 @@ Workflow [Check Web](../../.github/workflows/ci-web.yml) tersedia di source.
 Targetnya PR ke `dev`, `staging`, atau `main` yang mengubah web, layer `@eth/ui`,
 konfigurasi pnpm/manifest/lockfile root, atau workflow itu sendiri. Workflow juga
 bisa dipicu manual setelah tersedia di default branch.
+
+```mermaid
+flowchart LR
+    PR["PR sesuai filter web"] --> INSTALL["Frozen install<br/>Nuxt prepare"]
+    INSTALL --> TYPES["Typecheck"]
+    TYPES --> TEST["Tes logika"]
+    TEST --> BUILD["Build web"]
+```
 
 Jalankan dari root dengan Node.js 24 dan versi pnpm pada `packageManager` root,
 tanpa `.env` aplikasi atau layanan tambahan:
@@ -26,7 +38,9 @@ screenshot, database, atau provider nyata. Build tidak memerlukan secret aplikas
 
 **Verifikasi lokal, 16 Desember 2026:** frozen install, typecheck, 26 tes logika,
 dan build lulus pada macOS dengan Node 24.18.1 dan pnpm 12.14.0, tanpa `.env`
-aplikasi. Keberhasilan workflow di GitHub belum terbukti sampai ada run.
+aplikasi. Run GitHub kemudian dikonfirmasi sukses pada 16 Desember;
+[bukti dan cakupannya](../../docs/audit/web-ci-review-2026-12-16.md#penerimaan-github--diperiksa-16-desember-164725-wib)
+dipisahkan dari hasil lokal dan kondisi runtime setelah rilis.
 Required status checks dan aturan branch tidak diubah; pengaturan dan
 verifikasinya memerlukan akses admin terpisah. Keberadaan workflow saja tidak
 berarti check yang gagal memblokir merge.
@@ -146,76 +160,33 @@ dan `CHROME_BIN=/path/to/chrome pnpm --filter web test:glossary:browser`.
 Keduanya memakai fixture lokal tanpa database. `GLOSSARY_BROWSER_ARTIFACTS`
 menentukan direktori screenshot. Lihat [handoff web](../../docs/glossary/03-web-plan.md#handoff-implementasi-lokal).
 
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
-
 ## Setup
 
-Make sure to install dependencies:
+Jalankan dari root repository dengan Node.js 24 dan pnpm sesuai `packageManager`
+root. Konfigurasi layanan lokal mengikuti [panduan development](../../docs/development.md).
 
 ```bash
-# npm
-npm install
-
-# pnpm
-pnpm install
-
-# yarn
-yarn install
-
-# bun
-bun install
+pnpm install --frozen-lockfile
 ```
 
 ## Development Server
 
-Start the development server on `http://localhost:3000`:
-
 ```bash
-# npm
-npm run dev
-
-# pnpm
-pnpm dev
-
-# yarn
-yarn dev
-
-# bun
-bun run dev
+pnpm --filter web dev
 ```
+
+Web tersedia di `http://localhost:3000`. API dan aplikasi lain dijalankan
+sesuai kebutuhan melalui panduan development; jangan memakai credential VM
+sebagai fixture tes.
 
 ## Production
 
-Build the application for production:
+Build dan preview lokal dari root:
 
 ```bash
-# npm
-npm run build
-
-# pnpm
-pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
+pnpm --filter web build
+pnpm --filter web preview
 ```
 
-Locally preview production build:
-
-```bash
-# npm
-npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
+Perintah ini bukan deployment VM. Rilis staging/production melalui PR dan
+[workflow deployment](../../docs/deployment-map.md#ikuti-satu-perubahan-ke-staging).

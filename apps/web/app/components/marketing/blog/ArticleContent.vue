@@ -249,24 +249,37 @@ onBeforeUnmount(() => {
             :image-top-offset="0"
           />
 
+          <MarketingSectionsQuoteBanner
+            class="-mx-4 mt-8 lg:hidden"
+            section-id="article-mobile-quote"
+            compact
+            :title="articleBanner.title"
+            :description="articleBanner.description"
+            email-label="Atau hubungi kami via email:"
+            :email="articleBanner.email"
+            :cta-label="articleBanner.ctaLabel"
+            :cta-to="articleBanner.ctaTo"
+            :show-image="false"
+          />
+
           <slot name="faq" />
 
-          <div class="mt-10 hidden border-t border-border-200 pt-6 lg:block">
+          <div class="mt-10 border-t border-border-200 pt-6">
             <section
               aria-labelledby="article-author-title"
-              class="rounded-[20px] border border-border-200 bg-bg-0 p-6 shadow-[0_2px_5px_rgba(15,23,42,0.08)]"
+              class="rounded-[20px] border border-border-200 bg-bg-0 p-4 shadow-[0_2px_5px_rgba(15,23,42,0.08)] lg:p-6"
             >
-              <div class="grid grid-cols-[76px_minmax(0,1fr)] gap-6">
-                <div
-                  class="size-[76px] rounded-full bg-[#d9d9d9]"
-                  role="img"
-                  :aria-label="`Foto profil ${props.author}`"
+              <div class="grid grid-cols-[48px_minmax(0,1fr)] gap-x-3 lg:grid-cols-[76px_minmax(0,1fr)] lg:gap-6">
+                <MarketingBlogAuthorAvatar
+                  :url="authorProfile.avatarUrl"
+                  :name="props.author"
+                  class="size-12 lg:size-[76px]"
                 />
 
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                <div class="contents lg:block lg:min-w-0">
+                  <div class="contents lg:flex lg:flex-wrap lg:items-start lg:justify-between lg:gap-x-4 lg:gap-y-2">
                     <div class="min-w-0">
-                      <h2 id="article-author-title" class="text-[24px] font-semibold leading-tight text-text-secondary">
+                      <h2 id="article-author-title" class="text-[20px] font-semibold leading-tight text-text-secondary lg:text-[24px]">
                         {{ props.author }}
                       </h2>
                       <p class="mt-1 text-[16px] font-medium text-text-tertiary">
@@ -276,14 +289,14 @@ onBeforeUnmount(() => {
 
                     <NuxtLink
                       :to="`/artikel/author/${encodeURIComponent(authorProfile.slug)}`"
-                      class="inline-flex min-h-11 shrink-0 items-center gap-2 text-[14px] font-medium text-primary-500 transition-colors hover:text-primary-600 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+                      class="inline-flex min-h-11 shrink-0 items-center gap-2 text-[14px] font-medium text-primary-500 transition-colors hover:text-primary-600 focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 max-lg:col-span-full max-lg:mt-1 max-lg:justify-self-start"
                     >
                       <span>Lihat Profil</span>
                       <ArrowUpRight :size="16" :stroke-width="2" aria-hidden="true" />
                     </NuxtLink>
                   </div>
 
-                  <p class="mt-5 text-[16px] leading-[1.4] text-text-secondary">
+                  <p class="text-[16px] leading-[1.4] text-text-secondary max-lg:col-span-full lg:mt-5">
                     {{ authorProfile.bio }}
                   </p>
                 </div>

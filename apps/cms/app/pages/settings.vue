@@ -1,7 +1,7 @@
 <script setup lang="ts">
-definePageMeta({ layout: 'dashboard' })
+definePageMeta({ redirect: '/profile' })
 </script>
 
 <template>
-  <CmsPagePlaceholder title="Pengaturan" description="Pengaturan CMS akan didefinisikan pada fase lanjutan." />
+  <span />
 </template>

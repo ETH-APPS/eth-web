@@ -49,6 +49,7 @@ describe('Public article API', () => {
         data: {
           email: `public-${index}-${token}@example.test`,
           firstName: `Writer ${index + 1}`,
+          avatarUrl: index === 0 ? 'https://example.test/writer-one.webp' : null,
           role: 'STAFF',
           authorProfile: {
             create: {
@@ -630,6 +631,7 @@ describe('Public article API', () => {
         id: userIds[0],
         name: 'Writer 1',
         slug: authorSlugs[0],
+        avatarUrl: 'https://example.test/writer-one.webp',
         jobTitle: 'Logistics Writer',
         bio: 'Articles about logistics.',
         linkedinUrl: 'https://www.linkedin.com/in/public-writer/',
@@ -640,6 +642,10 @@ describe('Public article API', () => {
     expect(response.body.data.cover).not.toHaveProperty('objectKey');
     expect(response.body.data.banner).not.toHaveProperty('createdById');
     expect(response.body.data.banner.image).not.toHaveProperty('objectKey');
+    const withoutAvatar = await request(app.getHttpServer())
+      .get(`/articles/${articles[1]!.slug}`)
+      .expect(200);
+    expect(withoutAvatar.body.data.author.avatarUrl).toBeNull();
   });
 
   it('hides future publication dates and returns the same 404 as an unknown slug', async () => {

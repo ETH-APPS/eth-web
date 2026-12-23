@@ -47,6 +47,8 @@ model User {
   email           String               @unique
   firstName       String
   lastName        String?
+  avatarUrl       String?
+  avatarObjectKey String?
   whatsapp        String?
   passwordHash    String?
   googleSub       String?              @unique
@@ -152,6 +154,7 @@ model AuthorProfile {
   userId      String   @id @db.Uuid
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   slug        String   @unique
+  previousSlugs String[] @default([])
   jobTitle    String
   bio         String   @db.Text
   linkedinUrl String

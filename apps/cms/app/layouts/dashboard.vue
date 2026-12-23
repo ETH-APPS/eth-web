@@ -4,7 +4,12 @@ import { cmsNavigation } from '~/constants/navigation'
 
 const route = useRoute()
 const menuOpen = ref(false)
-const { user } = useUserSession()
+const { user: sessionUser } = useUserSession()
+const profile = useCmsProfileQuery()
+const user = computed(() => profile.data.value ?? sessionUser.value)
+const avatarUrl = computed(() => profile.data.value?.avatarUrl ?? '')
+const avatarFailed = ref(false)
+watch(avatarUrl, () => { avatarFailed.value = false })
 
 const userName = computed(() => {
   if (!user.value)
@@ -15,6 +20,7 @@ const userName = computed(() => {
 const userInitial = computed(() => user.value?.firstName?.charAt(0).toUpperCase() || 'E')
 
 const breadcrumbs = computed(() => {
+  if (route.path === '/profile') return ['Akun', 'Profil']
   if (route.path === '/articles/create') return ['Konten', 'Buat artikel']
   if (route.path === '/articles/banners/create') return ['Konten', 'Banner', 'Buat banner']
 
@@ -90,13 +96,16 @@ watch(() => route.path, () => {
             <input type="search" disabled aria-label="Cari konten, belum tersedia" placeholder="Cari konten..." class="min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-text-disable">
           </label>
           <div class="hidden h-8 w-px bg-border-200 sm:block" aria-hidden="true" />
-          <div class="flex items-center gap-3 p-1">
+          <NuxtLink id="cms-profile-link" to="/profile" aria-label="Buka profil saya" title="Profil saya" class="flex min-h-11 min-w-11 items-center gap-3 rounded-lg p-1 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
             <div class="hidden leading-4 sm:block">
-              <p class="text-[11px] font-semibold text-text-secondary">{{ userName }}</p>
+              <p class="max-w-[180px] truncate text-[11px] font-semibold text-text-secondary" :title="userName">{{ userName }}</p>
               <p class="text-[10px] text-text-disable">CMS</p>
             </div>
-            <span class="flex size-9 items-center justify-center rounded-full bg-primary-500 text-[12px] font-semibold text-white" aria-hidden="true">{{ userInitial }}</span>
-          </div>
+            <span class="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-500 text-[12px] font-semibold text-white" aria-hidden="true">
+              <img v-if="avatarUrl && !avatarFailed" :src="avatarUrl" alt="" width="36" height="36" class="size-full object-cover" @error="avatarFailed = true">
+              <span v-else>{{ userInitial }}</span>
+            </span>
+          </NuxtLink>
         </div>
       </header>
 

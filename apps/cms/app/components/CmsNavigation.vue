@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { ArrowLeftRight, BookOpen, Cuboid, Folder, Image, Images, LayoutDashboard, LogOut, Newspaper, Settings } from 'lucide-vue-next'
+import { ArrowLeftRight, BookOpen, Cuboid, Folder, Image, Images, LayoutDashboard, LogOut, Newspaper } from 'lucide-vue-next'
 import type { CmsNavigationItem } from '~/constants/navigation'
 import { cmsNavigation } from '~/constants/navigation'
 
@@ -18,7 +18,6 @@ const navigationIcons: Record<CmsNavigationItem['icon'], Component> = {
   media: Images,
   exchange: ArrowLeftRight,
   cuboid: Cuboid,
-  settings: Settings,
 }
 
 function isCurrent(to: string) {

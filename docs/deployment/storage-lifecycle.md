@@ -1,5 +1,111 @@
 # Lifecycle storage VM
 
+## Retensi snapshot recovery — revisi lokal, belum dipasang
+
+Source maintenance kini dapat memasukkan attempt configuration recovery historis
+ke planner/report/apply yang sama. **Penghapusan snapshot default nonaktif**
+melalui `snapshot_cleanup_enabled=false`. Policy VM belum diubah dan bukti
+maintenance 19 Desember di bawah mendahului fitur ini. Merge aplikasi tidak
+memasang tool storage atau mengaktifkan setting tersebut di VM.
+
+| Kondisi | Keputusan snapshot |
+| --- | --- |
+| Attempt yang dirujuk `current.json`, role accepted | KEEP seluruh attempt, termasuk accepted dan snapshot baseline sebelumnya |
+| Attempt yang dirujuk `current.json`, role snapshot setelah rollback | KEEP seluruh attempt yang dirujuk |
+| `in-flight.json` pada salah satu scope/komponen | STOP seluruh cleanup sebelum mutasi, termasuk image/worktree/manifest |
+| Terminal historis accept/restored/cleaned, struktur dan checksum valid, tidak dirujuk, umur minimal tujuh hari | Kandidat REMOVE jika switch snapshot aktif |
+| Bootstrap accepted atau cleaned yang valid | Dapat menjadi kandidat historis dengan syarat yang sama; tidak menciptakan predecessor palsu |
+| Capture-only, interrupted tanpa result, bentuk incomplete/tidak dikenal, file asing atau metadata historis tidak valid | KEEP dan catat kebutuhan pemeriksaan operator; tidak ditebak sebagai kandidat |
+| Pointer atau paket aktif rusak, tidak aman atau image exact ID aktif hilang | STOP sebelum cleanup |
+| current.json tidak ada | KEEP histori scope/komponen tersebut untuk review operator; ketiadaan pointer tidak dianggap izin membuang snapshot |
+
+```mermaid
+flowchart TD
+    INV["Inventaris recovery di bawah lock"] --> JOURNAL{"Journal incomplete?"}
+    JOURNAL -->|Ya| STOP["STOP seluruh cleanup"]
+    JOURNAL -->|Tidak| POINTER{"Current tersedia?"}
+    POINTER -->|Tidak| REVIEW["KEEP histori<br/>Review operator"]
+    POINTER -->|Ya| CURRENT{"Dirujuk current?"}
+    CURRENT -->|Ya| KEEP["KEEP seluruh attempt<br/>Lindungi image dan baseline"]
+    CURRENT -->|Tidak| ENABLE{"Switch snapshot aktif?"}
+    ENABLE -->|Tidak| OFF["KEEP: cleanup nonaktif"]
+    ENABLE -->|Ya| VALID{"Terminal valid dan<br/>umur minimal 7 hari?"}
+    VALID -->|Tidak| HOLD["KEEP: baru atau perlu review"]
+    VALID -->|Ya| PLAN["Kandidat REMOVE snapshot"]
+    PLAN --> CHECK["Periksa ulang referensi,<br/>identitas, checksum dan isi"]
+    CHECK --> MODE{"Apply?"}
+    MODE -->|Tidak| DRY["Dry-run tanpa mutasi"]
+    MODE -->|Ya| REMOVE["Hapus hanya file allowlist<br/>dan direktori kandidat tervalidasi"]
+```
+
+Tujuh hari adalah minimum tetap untuk snapshot, terpisah dari `min_age_hours`
+image/worktree dan retensi backup database. Umur dihitung dari **mtime dan ctime
+terbaru seluruh file/direktori dalam attempt tervalidasi**, bukan mtime folder
+saja. Penulisan ulang, chmod atau backdating mtime tidak membuat file yang baru
+berubah langsung memenuhi retensi. Jam VM yang mundur menahan cleanup lebih lama.
+
+Policy lama tanpa field baru tetap diterima dan snapshot cleanup tetap off.
+`enabled=true` mengaktifkan apply otomatis secara umum, tetapi tidak melewati
+switch snapshot. `--apply` juga tidak melewati switch snapshot. `--dry-run`
+selalu tidak memutasi apa pun. Dengan switch snapshot true, `--dry-run` sudah
+menampilkan calon REMOVE snapshot untuk direview; tidak langsung menghapusnya.
+
+Plan menyimpan fingerprint metadata dan identitas direktori. Apply menghitung
+ulang plan di bawah maintenance locks; pointer, journal, path atau isi kandidat
+yang berubah membatalkan apply sebelum mutasi. Kandidat dibuka dengan directory
+descriptor, tanpa mengikuti symlink, dan divalidasi lagi sebelum penghapusan.
+Operasi hanya menghapus file yang dikenal dan direktori kosong lewat descriptor;
+tidak memakai rmtree atau wildcard. Guard referensi diperiksa lagi selama apply.
+Kegagalan dilaporkan nonzero dengan pesan tersanitasi, tanpa resolved Compose
+atau environment. Apply bukan transaksi atomik: jika gagal di tengah operasi,
+sebagian histori mungkin sudah terhapus; jangan menganggap seluruh perubahan
+dibatalkan atau mengulang tanpa memeriksa sisa attempt.
+
+Snapshot historis tidak menambah perlindungan image tanpa batas. Image lama
+boleh sudah hilang sebelum folder historis menjadi kandidat; hal tersebut tidak
+menghalangi pembersihan histori valid. Sebaliknya image current dan baseline-nya
+tetap dilindungi. Keberadaan folder historis bukan jaminan rollback ke versi itu
+masih mungkin. Default source tidak menjanjikan menghapus semua orphan:
+capture-only/incomplete tetap ditahan untuk pemeriksaan manual.
+
+Pengujian memakai filesystem/metadata dan Docker/Git palsu yang disposable,
+termasuk sentinel backup, database/volume, credential dan bundle di luar scope.
+Hasil lokal pada paket ini:
+
+| Verifikasi | Hasil |
+| --- | --- |
+| Suite storage di Mac | 71 lulus, 0 gagal, 0 skip |
+| Suite storage sebagai root dalam Linux tanpa jaringan/socket host | 70 lulus, 0 gagal, 1 skip karena Git tidak tersedia di image; tes Git lulus di Mac |
+| Regresi recovery | 26 skenario helper, 12 tes paket, 1 round-trip Compose v5.5.0 lulus |
+| Metadata hasil helper asli pada 26 skenario tersebut | Seluruhnya diterima classifier sesuai status terminal atau capture-only; bukan hanya fixture metadata buatan |
+| Installer storage dan build-capacity sandbox | Preservasi policy/systemd stub lulus; 15 skenario build-capacity lulus |
+| Suite Python gabungan | 121 lulus, 0 gagal, 2 integrasi backup opt-in dilewati |
+| Percobaan suite gabungan dengan kedua integrasi opt-in | Installer backup lulus; dump/restore PostgreSQL sintetis tertahan LOW_CAPACITY di Mac sekitar 16.7 GiB, di bawah guard 20 GiB; ambang tidak diubah |
+| Kontrol terhadap source parsial awal | Tiga regresi terpilih gagal seperti diharapkan, membuktikan planner/apply/signature belum terhubung pada source tersebut |
+
+Tes Linux berjalan sebagai root dalam container disposable. Untuk host Mac
+pengujian recovery memakai adapter Docker sementara ke socket OrbStack lokal
+karena `/var/run/docker.sock` tidak tersedia; tidak mengubah script produksi,
+daemon settings atau VM. Kelulusan fixture tidak menggantikan penerimaan
+systemd/tool, kandidat snapshot dan umur metadata nyata di VM.
+
+### Pemasangan dan aktivasi nanti
+
+1. Review/commit source dan hasil tes lebih dahulu. Jangan mengaktifkan setting
+   pada tool VM lama; parser lama belum mengenali field baru.
+2. Pada sesi operator terpisah, jeda pemanggil otomatis, tunggu proses aktif,
+   simpan baseline tool/policy dan buat policy global dry-run di bawah lock.
+3. Pasang exact source reviewed. Installer existing mempertahankan policy
+   operator; field yang tidak ada memakai default false. Periksa hash/sintaks.
+4. Jalankan `--dry-run` dengan snapshot switch masih false untuk menerima
+   kompatibilitas state VM. Lalu, hanya setelah review terpisah, set switch true
+   dengan global apply tetap off dan jalankan `--dry-run` lagi.
+5. Review KEEP current/accepted/baseline, kandidat snapshot lengkap, serta
+   image/worktree/manifest. Jangan kirim isi snapshot atau env ke chat/log.
+6. Setelah persetujuan daftar konkret, jalankan apply dan periksa paket aktif,
+   kesehatan layanan serta image rollback. Kembalikan policy/timer hanya setelah
+   penerimaan; source lokal ini belum mengotorisasi langkah VM tersebut.
+
 ## Revisi planner 18 Desember — diterima di VM
 
 Operator memasang tool dari commit df8cf516… dengan checksum
@@ -38,8 +144,11 @@ Image exact ID tetap dilindungi walaupun release tag lokal hilang. CMS/API
 mempertahankan pasangan dan migration yang tersedia dengan revisi sama.
 Pointer/package rusak, checksum/scope/permission/link tidak valid atau image
 yang dirujuk hilang menghentikan cleanup. `in-flight.json` di salah satu scope
-menghentikan cleanup untuk pemeriksaan operator. Tidak melakukan GC terhadap
-snapshot orphan, snapshot gagal, bundle v2, backup atau database.
+menghentikan cleanup untuk pemeriksaan operator. Tool yang diterima di VM pada
+checkpoint ini belum melakukan GC snapshot. Revisi lokal di atas menambah
+retensi attempt terminal historis dengan switch terpisah; incomplete/orphan
+yang belum dapat dibuktikan tetap KEEP. Bundle v2, backup dan database tetap
+bukan target GC recovery.
 
 Simulasi metadata sintetis yang sebelumnya menunjukkan KEEP 28 → 34 → 40
 ketika dua scope CRM ditambahkan kini menghasilkan **24 → 25 → 25**. Satu

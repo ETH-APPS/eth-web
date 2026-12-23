@@ -11,8 +11,16 @@ const REFRESH_RESULT_GRACE_MS = 15_000
 const refreshes = new Map<string, Promise<{ tokens: AuthTokenData, issuedAt: number }>>()
 
 function sessionUser(user: CmsUser): CmsSessionUser {
-  const { authorProfile: _authorProfile, ...summary } = user
-  return summary
+  // Keep long bios and avatar URLs out of the sealed cookie (4 KiB limit).
+  return {
+    id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName,
+    role: user.role, permissions: user.permissions,
+  }
+}
+
+export async function updateCmsSessionUser(event: H3Event, user: CmsUser) {
+  const session = await requireUserSession(event)
+  await replaceUserSession(event, { ...session, user: sessionUser(user) })
 }
 
 function hasCmsAccess(user: CmsUser) {
@@ -128,6 +136,9 @@ export async function currentCmsUser(event: H3Event) {
     await clearUserSession(event)
     throw createError({ status: 403, statusText: 'CMS access required' })
   }
+  const session = await getUserSession(event)
+  if (JSON.stringify(session.user) !== JSON.stringify(sessionUser(user)))
+    await updateCmsSessionUser(event, user)
   return user
 }
 

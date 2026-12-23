@@ -27,6 +27,16 @@ test('homepage footer is initially collapsed with its full content in the server
   const homepage = await fetch(origin)
   assert.equal(homepage.status, 200)
   const html = await homepage.text()
+  await t.test('homepage media coverage links are marked nofollow in the server HTML', () => {
+    const mediaLinks = [...html.matchAll(/<a\b[^>]*\baria-label="Baca liputan ETH Cargo di [^"]+"[^>]*>/g)].map(match => match[0])
+    assert.ok(mediaLinks.some(link => /href="https:\/\/www\.tribunnews\.com\//.test(link)))
+    assert.ok(mediaLinks.some(link => /href="https:\/\/rri\.co\.id\//.test(link)))
+    for (const link of mediaLinks) {
+      const rel = link.match(/\brel="([^"]+)"/)?.[1].split(/\s+/) ?? []
+      for (const token of ['nofollow', 'noopener', 'noreferrer'])
+        assert.ok(rel.includes(token), `Missing rel=${token}: ${link}`)
+    }
+  })
   const panel = html.match(/<details\b([^>]*\bid="footer-about"[^>]*)>([\s\S]*?)<\/details>/)
   assert.ok(panel, 'expected the disclosure in the initial HTML')
   const [, attributes, content] = panel

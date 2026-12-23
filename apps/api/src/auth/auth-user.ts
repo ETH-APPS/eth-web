@@ -1,7 +1,4 @@
-import type {
-  UserPermission,
-  UserRole,
-} from '../generated/prisma/client.js';
+import type { UserPermission, UserRole } from '../generated/prisma/client.js';
 
 export type AuthAuthorProfile = {
   slug: string;
@@ -15,6 +12,7 @@ export type AuthUser = {
   email: string;
   firstName: string;
   lastName: string | null;
+  avatarUrl: string | null;
   role: UserRole;
   permissions: UserPermission[];
   authorProfile: AuthAuthorProfile | null;

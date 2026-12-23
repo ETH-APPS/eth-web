@@ -24,7 +24,8 @@ for scope in staging stack; do
       --mount "type=bind,src=$tmp/deploy,dst=/baseline,readonly" \
       --mount "type=bind,src=$root/deploy,dst=/work/deploy,readonly" \
       -e V2=1 -e "SCENARIO=${scope}_recovery_${scenario}" \
-      --entrypoint node python:3.12-slim /work/deploy/tests/cms-production-sandbox.mjs
+      --entrypoint bash python:3.12-slim -euc \
+      'node /work/deploy/tests/cms-production-sandbox.mjs; python3 -B /work/deploy/tests/config-recovery-sandbox.py --storage-history'
   done
 done
 docker run --rm --name "$run-package" --pull never --network none \

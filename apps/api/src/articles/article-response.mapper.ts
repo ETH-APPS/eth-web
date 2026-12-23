@@ -123,6 +123,7 @@ export function toArticleResponse(article: ArticleWithRelations) {
         .filter(Boolean)
         .join(' '),
       slug: profile.slug,
+      avatarUrl: article.author.avatarUrl,
       jobTitle: profile.jobTitle,
       bio: profile.bio,
       linkedinUrl: profile.linkedinUrl,

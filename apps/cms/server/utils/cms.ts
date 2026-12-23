@@ -1,4 +1,4 @@
-import { createError, getHeader, readBody, readRawBody, setResponseStatus, type H3Event } from 'h3'
+import { createError, getHeader, getRequestWebStream, readBody, readRawBody, setResponseStatus, type H3Event } from 'h3'
 import type { ApiEnvelope } from '../../shared/types/api'
 import { articleJsonLimit } from '../../shared/utils/article-json'
 import { assertSameOrigin, backendApi, upstreamError } from './api'
@@ -14,7 +14,7 @@ export async function readCmsArticleJson<T>(event: H3Event) {
   return readBody<T>(event)
 }
 
-export async function forwardCmsMultipart<T>(event: H3Event, path: string, method: 'post' | 'put' = 'post') {
+export async function forwardCmsMultipart<T>(event: H3Event, path: string, method: 'post' | 'put' | 'patch' = 'post') {
   assertSameOrigin(event)
   const contentType = getHeader(event, 'content-type') ?? ''
   if (!contentType.startsWith('multipart/form-data;'))
@@ -24,13 +24,30 @@ export async function forwardCmsMultipart<T>(event: H3Event, path: string, metho
   if (contentLength > MAX_MULTIPART_BYTES)
     throw createError({ status: 413, statusText: 'Upload too large' })
 
-  const body = await readRawBody(event, false)
-  if (!body)
-    throw createError({ status: 400, statusText: 'Upload body required' })
-  if (body.length > MAX_MULTIPART_BYTES)
-    throw createError({ status: 413, statusText: 'Upload too large' })
-
   const token = await cmsAccessToken(event)
+  const reader = getRequestWebStream(event)?.getReader()
+  const chunks: Uint8Array[] = []
+  let bytes = 0
+  if (reader) {
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        bytes += value.byteLength
+        if (bytes > MAX_MULTIPART_BYTES) {
+          void reader.cancel().catch(() => {})
+          throw createError({ status: 413, statusText: 'Upload too large' })
+        }
+        chunks.push(value)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+  }
+  const body = Buffer.concat(chunks)
+  if (!body.length)
+    throw createError({ status: 400, statusText: 'Upload body required' })
+
   try {
     const response = await backendApi(event)[method]<ApiEnvelope<T>>(path, body, {
       headers: {
@@ -39,6 +56,7 @@ export async function forwardCmsMultipart<T>(event: H3Event, path: string, metho
         'Content-Length': body.length,
       },
       maxBodyLength: MAX_MULTIPART_BYTES,
+      maxRedirects: 0,
     })
     setResponseStatus(event, response.status)
     return response.data

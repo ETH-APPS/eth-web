@@ -16,6 +16,11 @@ import type { RegisterDto } from './dto/register.dto.js';
 import type { AuthUser } from './auth-user.js';
 import { GoogleTokenVerifier } from './google-token-verifier.js';
 import { hashPassword } from './password.js';
+import {
+  authUserInclude,
+  toAuthUser,
+  type UserWithAuthContext,
+} from './auth-user.mapper.js';
 
 const ACCESS_TOKEN_SECONDS = 15 * 60;
 const REFRESH_TOKEN_DAYS = 30;
@@ -24,37 +29,6 @@ const JWT_AUDIENCE = 'eth-cargo-api';
 
 function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
-}
-
-const authUserInclude = {
-  permissionGrants: {
-    select: { permission: true },
-    orderBy: { permission: 'asc' as const },
-  },
-  authorProfile: true,
-} satisfies Prisma.UserInclude;
-
-type UserWithAuthContext = Prisma.UserGetPayload<{
-  include: typeof authUserInclude;
-}>;
-
-function publicUser(user: UserWithAuthContext): AuthUser {
-  return {
-    id: user.id,
-    email: user.email,
-    firstName: user.firstName,
-    lastName: user.lastName,
-    role: user.role,
-    permissions: user.permissionGrants.map((grant) => grant.permission),
-    authorProfile: user.authorProfile
-      ? {
-          slug: user.authorProfile.slug,
-          jobTitle: user.authorProfile.jobTitle,
-          bio: user.authorProfile.bio,
-          linkedinUrl: user.authorProfile.linkedinUrl,
-        }
-      : null,
-  };
 }
 
 @Injectable()
@@ -266,7 +240,7 @@ export class AuthService {
     if (!user) {
       throw new UnauthorizedException('Invalid access token');
     }
-    return publicUser(user);
+    return toAuthUser(user);
   }
 
   private async issueTokens(user: UserWithAuthContext) {
@@ -294,7 +268,7 @@ export class AuthService {
       },
     );
     return {
-      user: publicUser(user),
+      user: toAuthUser(user),
       tokenType: 'Bearer' as const,
       accessToken,
       refreshToken,

@@ -11,12 +11,14 @@ import hashlib
 import importlib.util
 import json
 import io
+import itertools
 import os
 from pathlib import Path
 import shutil
 import sys
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -505,8 +507,8 @@ class RetentionTests(unittest.TestCase):
         self.assertIn(self.cmd.find("eth-cms-api-migrate", 1)["Id"], {i["Id"] for i in plan.remove_images})
         self.assertNotIn(old, [src for src, _, _ in plan.archive_manifests])
 
-    def recovery_package(self, component="crm", scope="staging", role="accepted", current=1, previous=2):
-        attempt = "a" * 32
+    def recovery_package(self, component="crm", scope="staging", role="accepted", current=1, previous=2,
+                         attempt="a" * 32):
         root = self.paths.state / "config-recovery"
         base = root / scope / component
         folder = base / attempt
@@ -530,11 +532,378 @@ class RetentionTests(unittest.TestCase):
             metadata = {"version": 1, "scope": scope, "component": component, "project": project,
                 "services": services, "attempt": attempt, "role": package_role, "status": "captured", "sourceSha": sha(7),
                 "checksum": hashlib.sha256(path.read_bytes()).hexdigest(),
-                "baseline": {s: {"image": model["services"][s]["image"], "revision": sha(number)} for s in services}}
+                "baseline": {s: {"image": model["services"][s]["image"], "revision": sha(number),
+                    "container": "c" * 64, "config": "d" * 64, "networks": {}} for s in services}}
             path = package / "manifest.json"
             path.write_text(json.dumps(metadata))
             path.chmod(0o600)
         return base, folder
+
+    def terminal_recovery(self, attempt="b" * 32, component="crm", scope="staging", status="accept",
+                          bootstrap=False, current=False):
+        base = self.paths.state / "config-recovery" / scope / component
+        pointer = base / "current.json"
+        old = pointer.read_bytes() if pointer.exists() else None
+        role = "accepted" if status == "accept" else "snapshot"
+        base, folder = self.recovery_package(component, scope, role=role, attempt=attempt)
+
+        def write(path, value):
+            path.write_text(json.dumps(value))
+            path.chmod(0o600)
+
+        if bootstrap:
+            path = folder / "snapshot/compose.json"
+            model = json.loads(path.read_bytes())
+            model["services"] = {}
+            write(path, model)
+            path = folder / "snapshot/manifest.json"
+            meta = json.loads(path.read_bytes())
+            meta["baseline"] = {}
+            meta["checksum"] = hashlib.sha256((folder / "snapshot/compose.json").read_bytes()).hexdigest()
+            write(path, meta)
+        package = "accepted" if status == "accept" else "snapshot"
+        meta = json.loads((folder / package / "manifest.json").read_bytes())
+        services = meta["services"]
+        family = {"api": "eth-cms-api", "cms": "eth-cms-web", "web": "eth-web-web",
+                  "staging-web": "eth-web-staging", "crm-" + scope: "eth-crm"}
+        candidate = {"name": meta["project"], "services": {service: {
+            "image": family[service] + ":" + meta["sourceSha"],
+            "environment": {"SYNTHETIC_SECRET": "fixture-only-never-log"}}
+            for service in services}, "networks": {}}
+        db = {"POSTGRES_USER": "fixture", "POSTGRES_DB": "fixture_test", "POSTGRES_PASSWORD": "synthetic-only"}
+        write(folder / "candidate.json", {"model": candidate, "db": db if component == "cms" else None})
+        write(folder / "db-baseline.json", (None if bootstrap else "e" * 64) if component == "cms" else None)
+        number = 1
+        write(folder / "images.json", {service: self.cmd.find(family[service], number)["Id"] for service in services})
+        write(folder / "result.json", {"status": status})
+        # Include both optional templates actually written by recovery_prepare.
+        write(folder / "local.json", candidate)
+        write(folder / "bundle.json", candidate)
+        if not current:
+            if old is None:
+                pointer.unlink()
+                # Historical GC needs a distinct, valid current attempt.
+                self.recovery_package(component, scope, current=7, previous=6)
+            else:
+                pointer.write_bytes(old)
+        # Fixtures are old relative to this clock, including their ctime.
+        self.lifecycle.now = max(NOW, time.time() + 9 * 86400)
+        return base, folder
+
+    def enable_snapshot_cleanup(self):
+        self.lifecycle.policy = replace(self.policy, snapshot_cleanup_enabled=True)
+
+    def test_snapshot_cleanup_deletes_terminal_history_and_is_idempotent(self):
+        self.recovery_package()
+        _, folder = self.terminal_recovery()
+        self.enable_snapshot_cleanup()
+        plan = self.lifecycle.plan()
+        self.assertEqual(set(plan.remove_snapshots), {("staging", "crm", "b" * 32)})
+        self.assertTrue(folder.exists())
+        self.lifecycle.report(plan, True)
+        self.assertIn("REMOVE snapshot staging/crm/" + "b" * 32, self.output.getvalue())
+        self.assertNotIn("fixture-only-never-log", self.output.getvalue())
+        self.lifecycle.apply(plan)
+        self.assertFalse(folder.exists())
+        active = folder.parent / ("a" * 32)
+        self.assertTrue((active / "snapshot/compose.json").exists())
+        self.assertTrue((active / "accepted/compose.json").exists())
+        self.assertEqual(self.lifecycle.plan().remove_snapshots, {})
+        self.lifecycle.apply(self.lifecycle.plan())
+
+    def test_snapshot_current_attempt_never_expires_in_all_scopes_and_components(self):
+        self.enable_snapshot_cleanup()
+        for scope in ("staging", "production"):
+            for component in ("cms", "web", "crm"):
+                for role in ("accepted", "snapshot"):
+                    with self.subTest(scope=scope, component=component, role=role):
+                        base = self.paths.state / "config-recovery" / scope / component
+                        if base.exists():
+                            shutil.rmtree(base)
+                        _, folder = self.recovery_package(component, scope, role=role)
+                        self.lifecycle.now = max(NOW, time.time() + 90 * 86400)
+                        plan = self.lifecycle.plan()
+                        self.assertNotIn((scope, component, "a" * 32), plan.remove_snapshots)
+                        self.assertIn((scope, component, "a" * 32), plan.keep_snapshots)
+                        self.assertTrue(folder.exists())
+
+    def test_snapshot_terminal_layouts_across_scopes_and_components(self):
+        self.enable_snapshot_cleanup()
+        for scope in ("staging", "production"):
+            for component in ("cms", "web", "crm"):
+                for status, bootstrap in (("accept", False), ("accept", True), ("restored", False), ("cleaned", True)):
+                    with self.subTest(scope=scope, component=component, status=status, bootstrap=bootstrap):
+                        attempt = hashlib.md5((scope + component + status + str(bootstrap)).encode()).hexdigest()
+                        _, folder = self.terminal_recovery(attempt, component, scope, status, bootstrap)
+                        self.assertIn((scope, component, attempt), self.lifecycle.plan().remove_snapshots)
+        plan = self.lifecycle.plan()
+        self.assertEqual(len(plan.remove_snapshots), 24)
+        self.lifecycle.apply(plan)
+        self.assertEqual(self.lifecycle.plan().remove_snapshots, {})
+
+    def test_snapshot_disabled_policy_and_explicit_apply_never_remove_history(self):
+        _, folder = self.terminal_recovery()
+        for enabled in (False, True):
+            self.lifecycle.policy = replace(self.policy, enabled=enabled)
+            plan = self.lifecycle.plan()
+            self.assertFalse(plan.remove_snapshots)
+            self.assertIn("disabled", plan.keep_snapshots["staging", "crm", "b" * 32])
+            self.lifecycle.apply(plan)
+            self.assertTrue(folder.exists())
+
+    def test_snapshot_recent_file_and_backdated_mtime_retain_attempt(self):
+        _, folder = self.terminal_recovery()
+        self.enable_snapshot_cleanup()
+        path = folder / "snapshot/compose.json"
+        original = path.stat()
+        os.utime(path, (self.lifecycle.now, self.lifecycle.now))
+        self.assertFalse(self.lifecycle.plan().remove_snapshots)
+        os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+        # Recent ctime alone must prevent cleanup even after resetting mtime.
+        self.lifecycle.now = time.time() + 86400
+        self.assertFalse(self.lifecycle.plan().remove_snapshots)
+
+    def test_snapshot_capture_only_and_incomplete_attempts_are_kept(self):
+        _, folder = self.terminal_recovery()
+        (folder / "result.json").unlink()
+        empty = folder.parent / ("c" * 32)
+        empty.mkdir(mode=0o700)
+        self.enable_snapshot_cleanup()
+        plan = self.lifecycle.plan()
+        self.assertFalse(plan.remove_snapshots)
+        self.assertIn("capture-only", plan.keep_snapshots["staging", "crm", "b" * 32])
+        self.assertIn("incomplete", plan.keep_snapshots["staging", "crm", "c" * 32])
+
+    def test_snapshot_historical_images_may_be_missing_but_current_images_may_not(self):
+        _, folder = self.terminal_recovery()
+        self.cmd.images.pop(self.cmd.find("eth-crm", 1)["Id"])
+        self.cmd.images.pop(self.cmd.find("eth-crm", 2)["Id"])
+        self.enable_snapshot_cleanup()
+        self.assertIn(("staging", "crm", "b" * 32), self.lifecycle.plan().remove_snapshots)
+        pointer = folder.parent / "current.json"
+        pointer.write_text(json.dumps({"attempt": folder.name, "role": "accepted"}))
+        pointer.chmod(0o600)
+        with self.assertRaisesRegex(storage.Stop, "image missing"):
+            self.lifecycle.plan()
+        self.assertTrue(folder.exists())
+
+    def test_snapshot_candidate_drift_aborts_all_mutation(self):
+        self.enable_snapshot_cleanup()
+        for change in ("file", "pointer", "journal", "directory", "extra"):
+            with self.subTest(change=change):
+                _, folder = self.terminal_recovery(attempt=hashlib.md5(change.encode()).hexdigest())
+                plan = self.lifecycle.plan()
+                if change == "file":
+                    path = folder / "candidate.json"
+                    value = json.loads(path.read_bytes())
+                    value["model"]["services"]["crm-staging"]["environment"]["SYNTHETIC_SECRET"] = "changed"
+                    path.write_text(json.dumps(value))
+                elif change == "pointer":
+                    self.recovery_package(attempt="d" * 32)
+                elif change == "journal":
+                    (folder.parent / "in-flight.json").write_text('{}')
+                elif change == "directory":
+                    renamed = folder.with_name(folder.name + "-moved")
+                    folder.rename(renamed)
+                    shutil.copytree(renamed, folder)
+                else:
+                    (folder / "foreign.txt").write_text("do not delete")
+                self.cmd.changes.clear()
+                with self.assertRaises(storage.Stop):
+                    self.lifecycle.apply(plan)
+                self.assertEqual(self.cmd.changes, [])
+                self.assertTrue(folder.exists())
+                # Reset just the disposable recovery fixture between scenarios.
+                shutil.rmtree(self.paths.state / "config-recovery")
+
+    def test_snapshot_unsafe_history_is_kept_and_redacted(self):
+        self.enable_snapshot_cleanup()
+        for change in ("scope", "checksum", "mode", "hardlink", "symlink", "extra", "nested", "duplicate_json"):
+            with self.subTest(change=change):
+                _, folder = self.terminal_recovery()
+                path = folder / "snapshot/compose.json"
+                if change == "scope":
+                    meta = folder / "snapshot/manifest.json"
+                    value = json.loads(meta.read_bytes()); value["scope"] = "production"; meta.write_text(json.dumps(value))
+                elif change == "checksum":
+                    path.write_text('{}')
+                elif change == "mode":
+                    path.chmod(0o644)
+                elif change == "hardlink":
+                    os.link(path, folder / "foreign.txt")
+                elif change == "symlink":
+                    path.unlink(); path.symlink_to(self.paths.policy)
+                elif change == "extra":
+                    (folder / "fixture-only-never-log").write_text("do not delete")
+                elif change == "nested":
+                    (folder / "nested").mkdir()
+                else:
+                    (folder / "result.json").write_text('{"status":"accept","status":"restored"}')
+                plan = self.lifecycle.plan()
+                self.assertFalse(plan.remove_snapshots)
+                self.lifecycle.report(plan, True)
+                self.assertNotIn("fixture-only-never-log", self.output.getvalue())
+                self.assertTrue(path.is_symlink() or path.exists())
+                shutil.rmtree(self.paths.state / "config-recovery")
+
+    def test_snapshot_deletion_failure_is_nonzero_and_does_not_touch_other_resources(self):
+        _, folder = self.terminal_recovery()
+        self.enable_snapshot_cleanup()
+        plan = self.lifecycle.plan()
+        with mock.patch.object(storage.os, "unlink", side_effect=PermissionError("private sentinel")):
+            with self.assertRaisesRegex(storage.Stop, "filesystem operation failed"):
+                self.lifecycle.apply(plan)
+        self.assertTrue(folder.exists())
+        self.assertEqual(self.cmd.changes, [])
+        self.assertNotIn("private sentinel", self.output.getvalue())
+
+    def test_snapshot_symlink_replacement_during_delete_does_not_follow_outside_path(self):
+        _, folder = self.terminal_recovery()
+        self.enable_snapshot_cleanup()
+        plan = self.lifecycle.plan()
+        external = self.paths.repo / "outside"
+        external.mkdir(); (external / "compose.json").write_text("outside sentinel")
+        original = storage.os.unlink
+        changed = False
+
+        def unlink(name, *, dir_fd=None):
+            nonlocal changed
+            if not changed:
+                changed = True
+                package = folder / "accepted"
+                package.rename(folder / "accepted-moved")
+                package.symlink_to(external, target_is_directory=True)
+            return original(name, dir_fd=dir_fd)
+
+        with mock.patch.object(storage.os, "unlink", side_effect=unlink):
+            with self.assertRaisesRegex(storage.Stop, "path changed"):
+                self.lifecycle.apply(plan)
+        self.assertEqual((external / "compose.json").read_text(), "outside sentinel")
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_snapshot_parent_replacement_after_validation_aborts(self):
+        base, folder = self.terminal_recovery()
+        self.enable_snapshot_cleanup()
+        plan = self.lifecycle.plan()
+        original = self.lifecycle.delete_snapshot
+
+        def remove(candidate, guard, remaining):
+            base.rename(base.with_name("crm-moved"))
+            shutil.copytree(base.with_name("crm-moved"), base)
+            original(candidate, guard, remaining)
+
+        with mock.patch.object(self.lifecycle, "delete_snapshot", side_effect=remove):
+            with self.assertRaisesRegex(storage.Stop, "parents changed"):
+                self.lifecycle.apply(plan)
+        self.assertTrue(folder.exists())
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_snapshot_cleanup_preserves_outside_sentinels_and_current_bytes(self):
+        base, current = self.recovery_package()
+        _, expired = self.terminal_recovery()
+        sentinels = [self.paths.repo / "database.dump", self.paths.repo / "postgres-volume" / "data",
+                     self.paths.state / "stack-staging" / "v2-fixture" / "common.sh",
+                     self.paths.state / "credentials.env", self.paths.manifests / "backup.keep"]
+        for path in sentinels:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("unrelated sentinel")
+        before = {path: path.read_bytes() for path in sentinels}
+        before.update({path: path.read_bytes() for path in current.rglob("*") if path.is_file()})
+        before[base / "current.json"] = (base / "current.json").read_bytes()
+        self.enable_snapshot_cleanup()
+        self.lifecycle.apply(self.lifecycle.plan())
+        self.assertFalse(expired.exists())
+        for path, expected in before.items():
+            self.assertEqual(path.read_bytes(), expected)
+
+    def test_snapshot_policy_legacy_default_and_type_validation(self):
+        real = storage.json_file
+        self.paths.policy.write_text(json.dumps({"enabled": True}))
+        # The public CLI remains root-only; only replace the ownership context
+        # of this user's private policy fixture for the policy parser test.
+        with mock.patch.object(storage, "json_file", side_effect=lambda path, **kwargs: real(path)):
+            self.assertFalse(storage.read_policy(self.paths).snapshot_cleanup_enabled)
+            self.paths.policy.write_text(json.dumps({"snapshot_cleanup_enabled": True}))
+            self.assertTrue(storage.read_policy(self.paths).snapshot_cleanup_enabled)
+            self.paths.policy.write_text(json.dumps({"snapshot_cleanup_enabled": 1}))
+            with self.assertRaisesRegex(storage.Stop, "must be a boolean"):
+                storage.read_policy(self.paths)
+
+    def test_snapshot_dry_run_never_removes_enabled_candidates(self):
+        _, folder = self.terminal_recovery()
+        self.enable_snapshot_cleanup()
+        plan = self.lifecycle.plan()
+        self.assertTrue(plan.remove_snapshots)
+        policy = replace(self.lifecycle.policy, enabled=True)
+        # CLI root check is mocked, while filesystem owner validation uses the
+        # actual unprivileged fixture identity. No runtime paths are used.
+        real_owner = storage.os.geteuid()
+        with mock.patch.object(storage, "Paths", return_value=self.paths), \
+             mock.patch.object(storage, "Commands", return_value=self.cmd), \
+             mock.patch.object(storage, "read_policy", return_value=policy), \
+             mock.patch.object(storage, "capacity", return_value=False), \
+             mock.patch.object(storage.sys, "argv", ["storage-lifecycle.py", "--dry-run"]), \
+             mock.patch.object(storage.time, "time", return_value=self.lifecycle.now):
+            # The CLI privilege check alone is patched; use a one-call result
+            # then the genuine identity for all private metadata operations.
+            with mock.patch.object(storage.os, "geteuid", side_effect=itertools.chain([0], itertools.repeat(real_owner))):
+                self.assertEqual(storage.main(), 0)
+        self.assertTrue(folder.exists())
+        self.assertEqual(self.cmd.changes, [])
+
+    def test_snapshot_signature_tracks_state_and_does_not_alias_plan(self):
+        self.terminal_recovery()
+        self.enable_snapshot_cleanup()
+        plan = self.lifecycle.plan()
+        expected = storage.signature(plan)
+        plan.recovery_state["sentinel"] = "different"
+        self.assertNotEqual(storage.signature(plan), expected)
+
+    def test_snapshot_missing_current_pointer_retains_history_for_operator_review(self):
+        base, folder = self.terminal_recovery()
+        (base / "current.json").unlink()
+        self.enable_snapshot_cleanup()
+        plan = self.lifecycle.plan()
+        self.assertFalse(plan.remove_snapshots)
+        self.assertIn("no current pointer", plan.keep_snapshots["staging", "crm", folder.name])
+        self.lifecycle.apply(plan)
+        self.assertTrue((folder / "accepted/compose.json").exists())
+
+    def test_snapshot_pointer_and_journal_change_after_precheck_abort_before_deletion(self):
+        self.enable_snapshot_cleanup()
+        for change in ("pointer", "journal", "active-file", "candidate-file"):
+            with self.subTest(change=change):
+                base, active = self.recovery_package()
+                _, folder = self.terminal_recovery()
+                plan = self.lifecycle.plan()
+                original = self.lifecycle.delete_snapshot
+
+                def remove(candidate, guard, remaining):
+                    if change == "pointer":
+                        path = base / "current.json"
+                        path.write_text(json.dumps({"attempt": folder.name, "role": "accepted"}))
+                    elif change == "journal":
+                        (base / "in-flight.json").write_text('{}')
+                    elif change == "active-file":
+                        path = active / "accepted/compose.json"
+                        value = json.loads(path.read_bytes())
+                        value["services"]["crm-staging"]["environment"] = {"PRIVATE": "never-log"}
+                        path.write_text(json.dumps(value))
+                    else:
+                        path = folder / "candidate.json"
+                        value = json.loads(path.read_bytes())
+                        value["model"]["services"]["crm-staging"]["environment"] = {"PRIVATE": "never-log"}
+                        path.write_text(json.dumps(value))
+                    original(candidate, guard, remaining)
+
+                with mock.patch.object(self.lifecycle, "delete_snapshot", side_effect=remove):
+                    with self.assertRaises(storage.Stop):
+                        self.lifecycle.apply(plan)
+                self.assertTrue((folder / "result.json").exists())
+                self.assertTrue((folder / "accepted/compose.json").exists())
+                self.assertTrue((folder / "snapshot/compose.json").exists())
+                self.assertEqual(self.cmd.changes, [])
+                shutil.rmtree(self.paths.state / "config-recovery")
 
     def test_current_recovery_pins_exact_images_and_predecessor_without_cross_family_fanout(self):
         base, folder = self.recovery_package()

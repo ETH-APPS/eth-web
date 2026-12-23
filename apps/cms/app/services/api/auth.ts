@@ -7,8 +7,8 @@ export async function loginCms(api: AxiosInstance, email: string, password: stri
   return response.data.data
 }
 
-export async function getCmsUser(api: AxiosInstance) {
-  const response = await api.get<ApiEnvelope<CmsUser>>('/auth/me')
+export async function getCmsUser(api: AxiosInstance, signal?: AbortSignal) {
+  const response = await api.get<ApiEnvelope<CmsUser>>('/auth/me', { signal })
   return response.data.data
 }
 
