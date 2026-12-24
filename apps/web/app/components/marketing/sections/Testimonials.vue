@@ -1,26 +1,33 @@
 <script setup lang="ts">
+import { X } from 'lucide-vue-next'
 import { whatsappConsultationUrl } from '~/constants/whatsapp'
-import { googleReviews } from '~/data/googleReviews'
+import { homeGoogleReviews, type TestimonialPhoto } from '~/data/homeGoogleReviews'
 
-const dateFormatter = new Intl.DateTimeFormat('id-ID', {
-  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
-})
-// Ulasan 5 bintang ini hanya berisi petunjuk alamat, bukan pengalaman layanan.
-const addressOnlyReviewId = 'ChZDSUhNMG9nS0VJQ0FnTURBZ3NEZlNBEAE'
-const testimonials = googleReviews
-  .filter(review => review.stars === 5 && review.reviewId !== addressOnlyReviewId)
-  .map(review => ({
-    name: review.reviewerName,
-    reviewSource: 'Google Maps',
-    reviewDate: dateFormatter.format(new Date(review.publishedAtDate)),
-    content: review.text,
-    avatar: review.reviewerPhotoUrl,
-    stars: review.stars,
-    reviewUrl: review.reviewUrl,
-  }))
+const testimonials = homeGoogleReviews.map(review => ({
+  name: review.reviewerName,
+  reviewSource: 'Google Maps',
+  content: review.excerpt,
+  avatar: review.reviewerPhotoUrl,
+  stars: review.stars,
+  reviewUrl: review.reviewUrl,
+  photo: review.photo,
+}))
 const rowSplit = Math.ceil(testimonials.length / 2)
 const topTestimonials = testimonials.slice(0, rowSplit)
 const bottomTestimonials = testimonials.slice(rowSplit)
+
+const photoDialog = useTemplateRef<HTMLDialogElement>('photoDialog')
+const activePhoto = shallowRef<{ photo: TestimonialPhoto; name: string } | null>(null)
+
+async function openPhoto(photo: TestimonialPhoto, name: string) {
+  activePhoto.value = { photo, name }
+  await nextTick()
+  if (!photoDialog.value?.open) photoDialog.value?.showModal()
+}
+
+function closePhoto() {
+  photoDialog.value?.close()
+}
 </script>
 
 <template>
@@ -28,6 +35,7 @@ const bottomTestimonials = testimonials.slice(rowSplit)
     id="testimoni"
     aria-labelledby="testimonials-title"
     class="overflow-hidden bg-bg-100 py-16"
+    :class="{ 'marquee-paused': activePhoto }"
   >
     <!-- Path bintang lucide `star`, dipakai ulang oleh MarketingTestimonialCard lewat <use> -->
     <svg aria-hidden="true" width="0" height="0" class="absolute size-0 overflow-hidden">
@@ -48,8 +56,8 @@ const bottomTestimonials = testimonials.slice(rowSplit)
           Kepercayaan dari Para Pemilik Bisnis
         </h2>
         <p class="mx-auto mt-6 max-w-[950px] text-[14px] leading-[1.45] text-text-secondary lg:text-[20px]">
-          Dengar langsung pengalaman para pelaku usaha, pemilik brand, dan distributor yang telah
-          mempercayakan pengiriman kargo China–Indonesia mereka kepada ETH Cargo.
+          Baca cuplikan ulasan pilihan dari Google Maps tentang pengalaman pengiriman kargo
+          China–Indonesia bersama ETH Cargo.
         </p>
       </div>
 
@@ -61,28 +69,31 @@ const bottomTestimonials = testimonials.slice(rowSplit)
                 v-for="testimonial in topTestimonials"
                 :key="`top-${testimonial.name}`"
                 v-bind="testimonial"
+                @open-photo="openPhoto"
               />
             </div>
             <div
               class="marquee-group"
               aria-hidden="true"
-              inert
             >
               <MarketingTestimonialCard
                 v-for="testimonial in topTestimonials"
                 :key="`top-copy-${testimonial.name}`"
                 v-bind="testimonial"
+                is-marquee-copy
+                @open-photo="openPhoto"
               />
             </div>
             <div
               class="marquee-group"
               aria-hidden="true"
-              inert
             >
               <MarketingTestimonialCard
                 v-for="testimonial in topTestimonials"
                 :key="`top-copy-2-${testimonial.name}`"
                 v-bind="testimonial"
+                is-marquee-copy
+                @open-photo="openPhoto"
               />
             </div>
           </div>
@@ -97,28 +108,31 @@ const bottomTestimonials = testimonials.slice(rowSplit)
                 v-for="testimonial in bottomTestimonials"
                 :key="`bottom-${testimonial.name}`"
                 v-bind="testimonial"
+                @open-photo="openPhoto"
               />
             </div>
             <div
               class="marquee-group"
               aria-hidden="true"
-              inert
             >
               <MarketingTestimonialCard
                 v-for="testimonial in bottomTestimonials"
                 :key="`bottom-copy-${testimonial.name}`"
                 v-bind="testimonial"
+                is-marquee-copy
+                @open-photo="openPhoto"
               />
             </div>
             <div
               class="marquee-group"
               aria-hidden="true"
-              inert
             >
               <MarketingTestimonialCard
                 v-for="testimonial in bottomTestimonials"
                 :key="`bottom-copy-2-${testimonial.name}`"
                 v-bind="testimonial"
+                is-marquee-copy
+                @open-photo="openPhoto"
               />
             </div>
           </div>
@@ -134,6 +148,7 @@ const bottomTestimonials = testimonials.slice(rowSplit)
         <UiAnimatedArrowButton
           :href="whatsappConsultationUrl"
           target="_blank"
+          rel="noopener noreferrer nofollow"
           tone="green"
           :height="48"
           class="mt-3"
@@ -142,6 +157,32 @@ const bottomTestimonials = testimonials.slice(rowSplit)
         </UiAnimatedArrowButton>
       </div>
     </UiContainer>
+
+    <dialog
+      ref="photoDialog"
+      class="testimonial-photo-dialog fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden bg-transparent p-4 open:grid open:place-items-center"
+      :aria-label="activePhoto ? `Foto ulasan ${activePhoto.name}` : 'Foto ulasan'"
+      @click.self="closePhoto"
+      @close="activePhoto = null"
+    >
+      <button
+        type="button"
+        aria-label="Tutup foto ulasan"
+        autofocus
+        class="absolute right-4 top-4 z-10 grid size-11 cursor-pointer place-items-center rounded-full bg-black/75 text-white hover:bg-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        @click="closePhoto"
+      >
+        <X :size="24" aria-hidden="true" />
+      </button>
+      <img
+        v-if="activePhoto"
+        :src="activePhoto.photo.src"
+        :width="activePhoto.photo.width"
+        :height="activePhoto.photo.height"
+        :alt="`Foto yang dilampirkan ${activePhoto.name} di Google Maps`"
+        class="h-auto max-h-[calc(100dvh_-_8rem)] w-auto max-w-full rounded-lg object-contain"
+      >
+    </dialog>
   </section>
 </template>
 
@@ -173,8 +214,18 @@ const bottomTestimonials = testimonials.slice(rowSplit)
   animation: marquee-right 32s linear infinite;
 }
 
-.marquee:hover .marquee-track {
+.marquee:hover .marquee-track,
+.marquee:focus-within .marquee-track,
+.marquee-paused .marquee-track {
   animation-play-state: paused;
+}
+
+.testimonial-photo-dialog::backdrop {
+  background: rgb(0 0 0 / 85%);
+}
+
+:global(html:has(.testimonial-photo-dialog[open])) {
+  overflow: hidden;
 }
 
 @keyframes marquee-left {

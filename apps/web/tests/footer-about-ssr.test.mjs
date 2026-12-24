@@ -37,6 +37,48 @@ test('homepage footer is initially collapsed with its full content in the server
         assert.ok(rel.includes(token), `Missing rel=${token}: ${link}`)
     }
   })
+  await t.test('homepage testimonials include reviewer-uploaded photos and nofollow links in the server HTML', async () => {
+    const section = html.match(/<section\b[^>]*\bid="testimoni"[^>]*>([\s\S]*?)<\/section>/)?.[1]
+    assert.ok(section, 'expected the testimonial section in the initial HTML')
+    const links = [...section.matchAll(/<a\b[^>]*>/g)].map(match => match[0])
+    const reviewLinks = links.filter(link => /aria-label="Baca ulasan [^"]+ di Google Maps"/.test(link))
+    assert.deepEqual([...new Set(reviewLinks.map(link => link.match(/\bhref="([^"]+)"/)?.[1]))], [
+      'https://maps.app.goo.gl/9nHQCVrBVWst2UYX6',
+      'https://maps.app.goo.gl/fL3Ujwm3UfWahbg66',
+      'https://maps.app.goo.gl/Ku6vaQRbXGXvhGpK8',
+      'https://maps.app.goo.gl/n8MhihifpG78eSu9A',
+      'https://maps.app.goo.gl/rAeC1oKoDJRQueGv8',
+      'https://maps.app.goo.gl/Z9cT29A6PG8y8EL97',
+      'https://maps.app.goo.gl/eFcepRPYjGstumaH9',
+      'https://maps.app.goo.gl/6ygsbYU9D8LohAXC6',
+    ])
+    assert.doesNotMatch(section, /<time\b/)
+    const cards = [...section.matchAll(/<article\b[^>]*>([\s\S]*?)<\/article>/g)]
+    assert.equal(cards.length, reviewLinks.length)
+    const photos = new Set()
+    for (const [, card] of cards) {
+      const reviewId = card.match(/href="https:\/\/maps\.app\.goo\.gl\/([A-Za-z0-9]+)"/)?.[1]
+      assert.ok(reviewId)
+      const src = `/images/testimonials/${reviewId}.webp`
+      assert.ok(!card.includes(`href="${src}"`), 'photo should not navigate to another tab')
+      assert.ok(card.includes(`src="${src}"`))
+      assert.match(card, /<button\b[^>]*aria-haspopup="dialog"[^>]*aria-label="Perbesar foto ulasan /)
+      photos.add(src)
+    }
+    assert.equal([...section.matchAll(/<dialog\b/g)].length, 1)
+    await Promise.all([...photos].map(async src => {
+      const image = await fetch(`${origin}${src}`)
+      assert.equal(image.status, 200, src)
+      assert.equal(image.headers.get('content-type'), 'image/webp')
+      assert.ok((await image.arrayBuffer()).byteLength > 0, src)
+    }))
+    assert.ok(links.some(link => /href="https:\/\/wa\.me\//.test(link)))
+    for (const link of links) {
+      const rel = link.match(/\brel="([^"]+)"/)?.[1].split(/\s+/) ?? []
+      for (const token of ['nofollow', 'noopener', 'noreferrer'])
+        assert.ok(rel.includes(token), `Missing rel=${token}: ${link}`)
+    }
+  })
   const panel = html.match(/<details\b([^>]*\bid="footer-about"[^>]*)>([\s\S]*?)<\/details>/)
   assert.ok(panel, 'expected the disclosure in the initial HTML')
   const [, attributes, content] = panel
