@@ -15,6 +15,7 @@ import { ArticleService, articleRevisionConflict } from './article.service.js';
 import { readArticleFaq } from './article-faq.js';
 import { lockArticleMediaReferences } from './article-media-reference-lock.js';
 import {
+  bannerInclude,
   draftPayloadObject,
   toDraftResponse,
   toMediaResponse,
@@ -146,7 +147,7 @@ export class ArticleDraftService {
       typeof payload.bannerId === 'string' && isUUID(payload.bannerId, '4')
         ? await this.prisma.articleBanner.findFirst({
             where: { id: payload.bannerId },
-            include: { image: true },
+            include: bannerInclude,
           })
         : null;
     if (banner) payload.banner = toBannerResponse(banner);

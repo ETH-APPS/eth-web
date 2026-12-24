@@ -62,7 +62,7 @@ pertahankan desain existing. Kontrak API tetap mengikuti [plan API](01-api-plan.
 - [ ] Ganti gambar CTA statis dengan komponen berbasis data banner: title,
    description, dan ilustrasi dari API. Hanya kontrol WhatsApp yang menjadi
    tautan; nomor/URL WhatsApp dan teks email tetap dari konfigurasi statis
-   frontend. Perubahan banner bersama langsung tercermin di artikel pemakainya.
+   frontend. Perubahan banner bersama tercermin pada fetch detail berikutnya.
 - [ ] Tampilkan nama, jabatan, bio, dan LinkedIn milik author dari API pada kartu
   penulis. Pertahankan halaman Baariq yang ada. Untuk penulis baru, jangan
   arahkan “Lihat Profil” ke halaman Baariq; profil dinamis menyusul setelah
@@ -111,4 +111,43 @@ pertahankan desain existing. Kontrak API tetap mengikuti [plan API](01-api-plan.
 
 Pengembangan UI CMS, editor artikel lama, dan dashboard daftar data nyata berada
 pada roadmap CMS tersendiri; halaman profil penulis dinamis tetap fase lanjutan.
+
+## Handoff banner detail mobile
+
+- Adapter web menormalkan media dari `GET /articles/:slug`; field yang absen
+  atau media yang tidak dapat dirender tidak menggagalkan artikel. BFF dan
+  cache detail per slug tidak berubah.
+- Urutan tetap isi → banner → FAQ → penulis. Di bawah 1024 px, gambar mobile
+  dirender dari SSR tanpa tautan atau teks tambahan. Jika gambar tidak ada atau
+  gagal dimuat, tampilkan CTA mobile lama. Mulai 1024 px, CTA desktop tetap
+  menggunakan ilustrasi desktop. Sidebar dan cover SEO tidak berubah.
+- Verifikasi lokal memakai Nitro hasil build, Chrome, dan fixture loopback.
+  Matriks 320, 390, 768, 1023, 1024, 1280, 1440 px serta 1280 × 480 lulus.
+  Screenshot desktop 1440 × 900 identik byte-for-byte dengan baseline untuk
+  artikel dengan dan tanpa data mobile; fallback 390 × 900 juga identik.
+  Perbandingan dilakukan setelah transisi navbar selesai pada kedua build.
+  Frame Figma tidak tersedia untuk perbandingan.
+- Sebelum merilis web, terapkan migration `20261223120000_add_article_banner_mobile_image`,
+  verifikasi API mengirim kontrak baru, dan rilis CMS yang dapat menyimpan file
+  beserta alt. Kelulusan fixture lokal bukan verifikasi rilis atau storage nyata.
+
+## Handoff CTA sidebar global
+
+Satu pengaturan publik memasok gambar di bawah TOC pada semua detail artikel,
+mulai 1024 px. Ini bukan banner di dalam isi artikel dan tidak mengubah slot
+mobile, halaman panduan, atau metadata. Link opsional; untuk tab baru, web
+menetapkan `target="_blank"` dan `rel="noopener noreferrer"` sendiri.
+
+Sebelum cutover, pastikan migration `20261224120000_article_sidebar_cta_settings`
+sudah diterapkan dan API tujuan mengembalikan envelope publik yang valid.
+Konfigurasi CMS boleh belum diisi: `200 data: null` mempertahankan gambar lama
+secara identik. `404`, `5xx`, atau respons tidak valid bukan kondisi kosong;
+tanpa snapshot sebelumnya, area gambar disembunyikan dan artikel tetap tampil.
+Tidak ada operasi reset/hapus dari web. Perubahan CMS terlihat pada fetch
+berikutnya, sesuai cache global 60 detik, bukan melalui invalidasi lintas aplikasi.
+
+Perintah dan kebijakan cache: [README web](../../apps/web/README.md#cta-sidebar-artikel-global).
+Verifikasi menggunakan Nitro hasil build, API/asset fixture lokal, serta Chrome
+headless. Tidak ada frame Figma yang tersedia atau pengujian storage dan
+environment tujuan. Kelulusan fixture bukan bukti cutover.
 

@@ -112,6 +112,28 @@ pindah group/session atau penghentian paksa runner itu sendiri (`SIGKILL`).
 Simpan stdout/stderr untuk bukti review. Kegagalan migration, startup,
 assertion, pembatalan, atau cleanup berakhir nonzero.
 
+Untuk banner mobile, pilih skenario `--banner` (bukan skenario default glossary):
+
+```sh
+node apps/api/test/migration-compat/run.mjs "$PRODUCTION_API_SHA" "$CANDIDATE_SHA" --banner
+```
+
+Rehearsal lokal 23 Desember 2026 menjalankan ketiga fase HTTP banner pada satu
+PostgreSQL 17 disposable tanpa restore. Baseline source API yang tercatat pada
+[penerimaan 19 Desember](../../docs/audit/closure-2026-12-19.md) adalah
+`e92da23343b6f9e6a630e939418738fd72e30a9e`, dengan client Prisma yang dibuat dari
+source tersebut. Kandidat adalah working tree perubahan banner di atas
+`f2d86b8a6356cb6f89d9c76167aca6a33d749cad`, belum memiliki SHA commit sendiri;
+fase dijalankan langsung dengan konfigurasi fixture, bukan lewat command
+`git archive` untuk kandidat di atas. Ledger bertambah dari 16 ke 21 migration
+tanpa mengubah checksum lama. API lama membuat banner/artikel, kandidat membaca
+data lama dengan mobile null dan menambah mobile, lalu API lama membuat banner
+dan mengganti desktop serta mengedit artikel tanpa merusak mobile. Percobaan
+hapus media mobile oleh API lama ditolak FK sebelum storage disentuh; API lama
+belum mengembalikan `409 MEDIA_IN_USE` untuk kasus itu. Bukti ini tidak memastikan
+image API production yang aktif saat promosi. Konfirmasi SHA artifact runtime
+dan ulangi terhadap commit kandidat sebelum mengandalkan rollback image.
+
 Regresi lifecycle lokal, tanpa Docker atau database:
 
 ```sh
@@ -677,6 +699,7 @@ Endpoint publik tanpa autentikasi:
 | GET | `/article-homepage` | Hero, populer, artikel per kategori, dan semua artikel untuk halaman `/artikel` |
 | GET | `/articles` | Daftar kartu artikel, pagination, pencarian, dan filter |
 | GET | `/articles/:slug` | Detail artikel, HTML, gambar, banner, dan profil penulis |
+| GET | `/article-sidebar-cta` | Satu pengaturan CTA sidebar global, atau `data: null` sebelum dikonfigurasi |
 | GET | `/categories` | Semua kategori artikel, diurutkan berdasarkan nama |
 | GET | `/tags` | Semua tag artikel, diurutkan berdasarkan nama |
 
@@ -719,11 +742,13 @@ Endpoint CMS:
 | POST | `/cms/articles/assets` | Upload cover atau gambar isi artikel |
 | GET | `/cms/articles/assets` | Daftar aset, opsional `kind`, `page`, `limit`, dan `status` (`ACTIVE` default atau `ARCHIVED`), terbaru lebih dulu |
 | PATCH | `/cms/articles/assets/:id` | Ubah `displayName` (kosong untuk reset) atau `archived` (boolean). Tidak mengubah file maupun URL |
-| DELETE | `/cms/articles/assets/:id` | Hapus record dan objek Spaces jika tidak dipakai artikel, draft, atau banner; `409 MEDIA_IN_USE` jika masih dipakai |
+| DELETE | `/cms/articles/assets/:id` | Hapus record dan objek Spaces jika tidak dipakai artikel, draft, banner, atau CTA sidebar global; `409 MEDIA_IN_USE` jika masih dipakai |
 | GET, POST | `/cms/categories` | Baca atau buat kategori |
 | GET, POST | `/cms/tags` | Baca atau buat tag |
 | GET | `/cms/banners` | Baca banner reusable |
-| POST | `/cms/banners` | Buat banner sekaligus upload gambar |
+| POST | `/cms/banners` | Buat banner dan upload gambar desktop, dengan gambar mobile opsional |
+| PUT, DELETE | `/cms/banners/:id` | Ubah banner; hapus hanya jika tidak dipakai artikel |
+| GET, PUT | `/cms/article-sidebar-cta` | Baca atau simpan pengaturan CTA sidebar global dengan versi terakhir |
 | POST | `/cms/articles` | Buat artikel; terbitkan sekarang atau jadwalkan |
 
 `POST /cms/articles` menerima `seoTitle` (maksimal 180 karakter),
@@ -747,17 +772,151 @@ diteruskan. Pilihan disimpan di `bodyHtml`, termasuk pada draft yang belum
 disanitasi, tanpa field atau migration baru. Aturan link FAQ tidak berubah.
 
 Upload memakai `multipart/form-data`. Asset artikel memakai field `file` dan
-`kind` (`ARTICLE_COVER` atau `ARTICLE_BODY`); banner memakai `title`,
-`description`, dan field file `image`. JPEG, PNG, serta WebP diterima sampai
-5 MiB. SVG tidak diterima. API membaca format dan dimensi dari isi file sebelum
-mengunggahnya ke DigitalOcean Spaces.
+`kind` (`ARTICLE_COVER` atau `ARTICLE_BODY`). JPEG, PNG, dan WebP diterima hingga
+5 MiB per file. API memeriksa MIME, format, dimensi, dan decode piksel penuh.
 
 Isi konfigurasi `SPACES_*` pada `.env`. `SPACES_ARTICLE_PREFIX` lokal disarankan
 `articles/development`; staging dan production memakai prefix masing-masing.
-URL CDN disimpan di `MediaAsset`, banner mereferensikan `imageMediaId`, dan
-artikel mereferensikan `bannerId`. Secret Spaces tidak boleh dicatat di log atau
-repository. Tes API mengganti storage dengan fake sehingga tidak menghubungi
-bucket sebenarnya.
+URL CDN disimpan di `MediaAsset`; secret Spaces tidak boleh dicatat di log atau
+repository. Tes API mengganti operasi storage dengan fake, tanpa akses bucket.
+
+### Banner artikel: multipart dan respons
+
+Semua route CMS banner tetap memerlukan `CMS_ACCESS`. Kirim setiap field paling
+banyak sekali. Limit banner: dua file, empat field teks (maks. 4 KiB per field
+sebelum validasi DTO), dan enam bagian multipart. Limit upload lain tidak berubah.
+
+| Field | `POST /cms/banners` | `PUT /cms/banners/:id` |
+| --- | --- | --- |
+| `title`, `description` | Wajib, masing-masing maks. 180 dan 1.000 karakter | Tetap wajib |
+| `image` | File desktop wajib | Opsional; jika tidak dikirim, gambar desktop dipertahankan |
+| `mobileImage` | File opsional | Opsional; menambah atau mengganti gambar mobile, dan membutuhkan alt baru |
+| `mobileImageAlt` | Wajib dengan file mobile; dilarang tanpa file | Wajib dengan file baru; alt saja boleh jika gambar mobile sudah ada. Jika tidak dikirim, alt lama dipertahankan kecuali saat menghapus |
+| `removeMobileImage` | Tidak didukung | Opsional, literal `true` atau `false`. `true` melepas gambar dan mengosongkan alt, termasuk jika sudah kosong; tidak boleh dikirim bersama file atau alt mobile. `false` tidak melepas gambar |
+
+Alt di-trim, tidak boleh kosong, dan maksimal 300 karakter. Field ambigu atau
+kombinasi tidak valid ditolak. Error validasi file mobile memakai `mobileImage`.
+File banner di atas 5 MiB ditolak sebelum upload ke storage dengan `413`,
+`error.code: PAYLOAD_TOO_LARGE`, dan `error.fields.image: ["MAX_SIZE"]` atau
+`error.fields.mobileImage: ["MAX_SIZE"]` sesuai field yang melebihi batas.
+Kedua gambar memakai `BANNER_ILLUSTRATION` dan object key unik di
+`<SPACES_ARTICLE_PREFIX>/banners/<uuid>.<ext>`, bucket `SPACES_BUCKET` serta
+`SPACES_CDN_BASE_URL` yang sama melalui `ArticleMediaService` →
+`ArticleObjectStorage` → `SpacesStorage`. Tidak ada konfigurasi storage baru.
+
+Contoh objek `data` banner dengan gambar mobile (ID dan URL sintetis):
+
+```json
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "title": "Konsultasi impor",
+  "description": "Tim kami siap membantu.",
+  "isDefault": false,
+  "image": { "id": "00000000-0000-4000-8000-000000000002", "kind": "BANNER_ILLUSTRATION", "url": "https://cdn.example.test/articles/test/banners/desktop.webp", "mimeType": "image/webp", "sizeBytes": 2048, "width": 800, "height": 600 },
+  "mobileImage": { "id": "00000000-0000-4000-8000-000000000003", "kind": "BANNER_ILLUSTRATION", "url": "https://cdn.example.test/articles/test/banners/mobile.webp", "mimeType": "image/webp", "sizeBytes": 1024, "width": 480, "height": 280 },
+  "mobileImageAlt": "Ilustrasi layanan impor"
+}
+```
+
+Tanpa gambar mobile, objek yang sama tetap menyertakan `image` desktop dan
+`"mobileImage": null, "mobileImageAlt": null`. Bentuk ini juga dipakai untuk
+banner pada detail artikel publik/CMS, mutasi artikel, detail draft, dan kartu
+draft CMS. Kartu publik/homepage tetap tanpa banner. Artikel/draft tetap
+merujuk `bannerId`; perubahan banner tidak menulis ulang artikel atau draft.
+
+Media yang masih dirujuk tidak bisa dihapus lewat galeri (`409 MEDIA_IN_USE`).
+Menghapus banner yang dipakai artikel tetap ditolak (`409 BANNER_IN_USE`).
+Menghapus banner yang tidak dipakai tidak menghapus media desktop **atau**
+mobile. Saat mengganti/melepas gambar, media lama yang tak terpakai dibersihkan
+setelah referensi berubah dan transaksi berhasil; kegagalan cleanup storage
+tidak membatalkan perubahan yang sudah commit.
+
+Migration additive `20261223120000_add_article_banner_mobile_image` menambah
+kolom nullable dan FK `ON DELETE RESTRICT`, tanpa backfill. Urutkan rilis:
+migration → API → CMS membuka upload mobile → web membaca field baru. Tahap CMS
+perlu meninjau batas total multipart 6 MiB di `apps/cms/server/utils/cms.ts`:
+dua file yang masing-masing valid mungkin melebihi batas proxy. Sesuaikan hanya
+jalur banner secara terukur pada tahap tersebut, bukan limit global.
+
+### CTA sidebar artikel global
+
+Migration `20261224120000_article_sidebar_cta_settings` membuat satu record per
+database, dengan key tetap `ARTICLE_SIDEBAR_CTA`, versi `0`, editor/media/alt/link
+`null` dan `openInNewTab: false`. Tidak ada media yang dibuat saat migration.
+Pengaturan ini terpisah dari banner isi artikel dan gambar mobile. Menyimpan
+pengaturan tidak mengubah artikel, draft, revisi, tanggal atau cache artikel.
+
+Ketiga route memakai `Cache-Control: no-store` pada respons sukses. Publik
+`GET /article-sidebar-cta` mengembalikan `200` dengan `data: null` jika record
+awal belum punya gambar. Jika sudah terisi, `data` berisi `key`, `image`,
+`imageAlt`, `linkUrl`, `openInNewTab`, dan `updatedAt`. `image` memakai bentuk
+media artikel biasa, tanpa `objectKey` atau metadata editor. `GET` dan `PUT`
+`/cms/article-sidebar-cta` membutuhkan Bearer token dengan `CMS_ACCESS`, bukan
+profil penulis atau kepemilikan artikel. Keduanya mengembalikan bentuk CMS yang
+sama, termasuk `version` dan `updatedById` (dari akun login pada PUT). Kondisi
+awal CMS tetap objek dengan versi 0 dan gambar `null`. Record yang hilang atau
+kegagalan baca menghasilkan `500`, bukan `data: null`; GET tidak menulis data.
+
+| Field multipart PUT | Aturan |
+| --- | --- |
+| `version` | Wajib; digit desimal nonnegatif (maks. `2147483647`), ambil dari respons CMS terakhir. Simpan sukses menaikkan versi satu kali. |
+| `imageAlt` | Wajib pada setiap simpan; trim, 1–300 karakter. Dapat diubah tanpa file. |
+| `image` | Satu JPEG, PNG atau WebP hingga 5 MiB. Wajib saat simpan pertama; absen berikutnya mempertahankan gambar. File baru menggantinya. Tidak ada aksi hapus/nonaktif. |
+| `linkUrl` | Opsional; trim, maks. 2048 karakter. Absen mempertahankan link (awal `null`); kirim string kosong/whitespace untuk melepas. HTTP(S) absolut dengan hostname atau path internal dengan tepat satu `/` awal; query dan hash boleh. Tolak scheme lain, URL protocol-relative, whitespace internal, backslash, kontrol pada URL dan format rusak. URL disimpan sebagai data tanpa fetch. |
+| `openInNewTab` | Opsional; literal `true` atau `false`. Jika absen dan link akhir ada, pertahankan pilihan sebelumnya. Jika link akhir kosong, hasilnya `false`; `true` eksplisit ditolak. |
+
+Kirim setiap field paling banyak sekali: maks. satu file, empat field teks
+(masing-masing maks. 8 KiB sebelum validasi DTO), lima bagian, dan nama field
+maks. 32 byte. Field lain, termasuk `key`, editor, `target` dan `rel`, ditolak.
+`400` untuk multipart/field/file tidak valid; `401` bila tidak terautentikasi;
+`403` bila tidak berizin; `415` untuk tipe selain multipart. File lebih dari
+5 MiB: `413 PAYLOAD_TOO_LARGE`, `error.fields.image: ["MAX_SIZE"]`. Versi basi:
+`409 ARTICLE_SIDEBAR_CTA_VERSION_CONFLICT`; baca ulang pengaturan sebelum
+mencoba menyimpan lagi. Gagal upload atau tulis DB: `500`, simpan tidak berlaku.
+Kegagalan cleanup object lama pascacommit tidak membatalkan simpan sukses.
+
+Contoh simpan pertama (kirim `linkUrl=` pada PUT berikutnya untuk melepas link):
+
+```sh
+curl -X PUT "$API_BASE/cms/article-sidebar-cta" -H "Authorization: Bearer $TOKEN" \
+  -F version=0 -F 'imageAlt=Konsultasi impor dengan ETH Cargo' \
+  -F 'image=@sidebar.webp;type=image/webp' \
+  -F 'linkUrl=https://wa.me/6212345?text=Halo%20ETH' -F openInNewTab=true
+```
+
+Contoh respons CMS `200` (publik menghilangkan `version` dan `updatedById`):
+
+```json
+{
+  "request_id": "example-request-id",
+  "data": {
+    "key": "ARTICLE_SIDEBAR_CTA",
+    "version": 1,
+    "image": { "id": "00000000-0000-4000-8000-000000000001", "kind": "BANNER_ILLUSTRATION", "url": "https://cdn.example.test/articles/test/banners/00000000-0000-4000-8000-000000000002.webp", "mimeType": "image/webp", "sizeBytes": 2048, "width": 640, "height": 480 },
+    "imageAlt": "Konsultasi impor dengan ETH Cargo",
+    "linkUrl": "https://wa.me/6212345?text=Halo%20ETH",
+    "openInNewTab": true,
+    "updatedAt": "2026-12-24T12:00:00.000Z",
+    "updatedById": "00000000-0000-4000-8000-000000000003"
+  }
+}
+```
+
+Sebelum konfigurasi, contoh publik: `{"request_id":"example-request-id","data":null}`.
+File melewati `validateImage` (MIME, format, dimensi, decode piksel penuh) dan
+`ArticleMediaService` → `ArticleObjectStorage` → `SpacesStorage`. Object key
+unik memakai `<SPACES_ARTICLE_PREFIX>/banners/<uuid>.<ext>`, bucket
+`SPACES_BUCKET`, serta `SPACES_CDN_BASE_URL` existing; tidak ada env atau rule
+bucket baru. Media yang masih dipakai CTA ditolak galeri sebelum akses storage.
+
+Handoff: migration → API → satu halaman pengaturan CMS → konfigurasi awal →
+cutover web. Satu file 5 MiB muat dalam batas total multipart CMS default 6 MiB.
+Web membaca endpoint global; `data: null` boleh memakai gambar statis lama
+selama transisi, sedangkan gangguan API bukan status belum dikonfigurasi.
+Jika link terisi, consumer merender anchor; untuk tab baru gunakan
+`noopener noreferrer`. Jangan menyimpan data ini per artikel. Setelah cutover,
+perubahan berlaku pada pembacaan berikutnya tanpa rebuild web. Lihat
+[rehearsal singleton dan batas kompatibilitasnya](../../docs/article-cms/01-api-plan.md#cta-sidebar-artikel-global).
 
 ### Manajemen artikel dan draft
 

@@ -1,5 +1,6 @@
-import { ApiExtraModels, ApiProperty } from '@nestjs/swagger';
+import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
 import { DraftFaqDto, nullableFaqSchema } from './article-faq.dto.js';
+import { ArticleBannerResponseDto } from './article-response.dto.js';
 
 export class ArticleDraftSummaryResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -27,12 +28,17 @@ export class ArticleDraftSummaryResponseDto {
   updatedAt!: Date;
 }
 
-@ApiExtraModels(DraftFaqDto)
+@ApiExtraModels(DraftFaqDto, ArticleBannerResponseDto)
 export class ArticleDraftResponseDto extends ArticleDraftSummaryResponseDto {
   @ApiProperty({
     type: 'object',
     additionalProperties: true,
     properties: {
+      banner: {
+        allOf: [{ $ref: getSchemaPath(ArticleBannerResponseDto) }],
+        description:
+          'Enriched on draft detail from bannerId; not stored in the draft payload.',
+      },
       faq: {
         ...nullableFaqSchema(DraftFaqDto),
         description:

@@ -6,24 +6,16 @@ import sharp from 'sharp';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
-import { ArticleObjectStorage } from '../src/articles/article-object-storage.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { MediaKind, UserPermission } from '../src/generated/prisma/client.js';
+import { SpacesStorage } from '../src/media/spaces-storage.js';
 import { configureLogging } from '../src/logging/configure-logging.js';
 import { setupApiDocs } from '../src/openapi/setup-api-docs.js';
 
-class FakeArticleObjectStorage {
+class FakeArticleObjectStorage extends SpacesStorage {
   readonly objects = new Map<string, Buffer>();
   readonly removed: string[] = [];
   failNextPut = false;
-
-  objectKey(folder: string, fileName: string) {
-    return `articles/test/${folder}/${fileName}`;
-  }
-
-  publicUrl(objectKey: string) {
-    return `https://cdn.example.test/${objectKey}`;
-  }
 
   async put(objectKey: string, body: Buffer) {
     if (this.failNextPut) {
@@ -59,8 +51,10 @@ describe('CMS article create API', () => {
     }
 
     storage = new FakeArticleObjectStorage();
+    vi.stubEnv('SPACES_ARTICLE_PREFIX', 'articles/test');
+    vi.stubEnv('SPACES_CDN_BASE_URL', 'https://cdn.example.test/');
     const module = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(ArticleObjectStorage)
+      .overrideProvider(SpacesStorage)
       .useValue(storage)
       .compile();
     app = module.createNestApplication();
@@ -135,6 +129,9 @@ describe('CMS article create API', () => {
 
   afterAll(async () => {
     if (prisma) {
+      await prisma.articleDraft.deleteMany({
+        where: { authorId: { in: userIds } },
+      });
       await prisma.articleTagAssignment.deleteMany({
         where: { article: { authorId: { in: userIds } } },
       });
@@ -165,6 +162,7 @@ describe('CMS article create API', () => {
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     }
     await app?.close();
+    vi.unstubAllEnvs();
   });
 
   async function login(email: string, password: string) {
@@ -232,6 +230,20 @@ describe('CMS article create API', () => {
     };
   }
 
+  function bannerForm(id?: string) {
+    const http = request(app.getHttpServer());
+    return (id ? http.put(`/cms/banners/${id}`) : http.post('/cms/banners'))
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .field('title', 'Konsultasi impor')
+      .field('description', 'Tim kami siap membantu.');
+  }
+
+  const webp = { filename: 'banner.webp', contentType: 'image/webp' };
+
+  function withMobile(form: request.Test, alt = '  Ilustrasi pengiriman  ') {
+    return form.field('mobileImageAlt', alt).attach('mobileImage', image, webp);
+  }
+
   it('documents protected CMS endpoints and multipart uploads in OpenAPI', async () => {
     const response = await request(app.getHttpServer())
       .get('/docs-json')
@@ -245,6 +257,27 @@ describe('CMS article create API', () => {
         'multipart/form-data'
       ].schema.properties.file,
     ).toMatchObject({ type: 'string', format: 'binary' });
+    const bannerCreate =
+      document.paths['/cms/banners'].post.requestBody.content[
+        'multipart/form-data'
+      ].schema;
+    const bannerUpdate =
+      document.paths['/cms/banners/{id}'].put.requestBody.content[
+        'multipart/form-data'
+      ].schema;
+    expect(bannerCreate.required).toEqual(['title', 'description', 'image']);
+    expect(bannerCreate.properties.mobileImage).toMatchObject({
+      format: 'binary',
+    });
+    expect(bannerCreate.properties).not.toHaveProperty('removeMobileImage');
+    expect(bannerUpdate.required).toEqual(['title', 'description']);
+    expect(bannerUpdate.properties.removeMobileImage.type).toBe('boolean');
+    expect(
+      document.components.schemas.ArticleBannerResponseDto.properties,
+    ).toMatchObject({
+      mobileImage: { nullable: true },
+      mobileImageAlt: { nullable: true, maxLength: 300 },
+    });
     expect(
       document.paths['/cms/banners'].post.requestBody.content[
         'multipart/form-data'
@@ -573,7 +606,11 @@ describe('CMS article create API', () => {
 
   it('creates a reusable banner with its image in the banner object path', async () => {
     const banner = await createBanner();
-    expect(banner).toMatchObject({ isDefault: false });
+    expect(banner).toMatchObject({
+      isDefault: false,
+      mobileImage: null,
+      mobileImageAlt: null,
+    });
     expect(banner.image.url).toMatch(
       /^https:\/\/cdn\.example\.test\/articles\/test\/banners\/[\w-]+\.webp$/,
     );
@@ -620,13 +657,18 @@ describe('CMS article create API', () => {
       .set('Authorization', `Bearer ${cmsToken}`)
       .field('title', 'Banner dengan gambar baru')
       .field('description', 'Gambar banner diganti.')
-      .attach('image', image, { filename: 'new.webp', contentType: 'image/webp' })
+      .attach('image', image, {
+        filename: 'new.webp',
+        contentType: 'image/webp',
+      })
       .expect(200);
     expect(withImage.body.data.image.id).not.toBe(banner.image.id);
     expect(withImage.body.data.image.url).toMatch(
       /^https:\/\/cdn\.example\.test\/articles\/test\/banners\/[\w-]+\.webp$/,
     );
-    expect(await prisma.mediaAsset.findUnique({ where: { id: oldImage.id } })).toBeNull();
+    expect(
+      await prisma.mediaAsset.findUnique({ where: { id: oldImage.id } }),
+    ).toBeNull();
     expect(storage.removed.slice(removedBefore)).toEqual([oldImage.objectKey]);
 
     await request(app.getHttpServer())
@@ -646,6 +688,414 @@ describe('CMS article create API', () => {
       .field('title', 'Tanpa izin')
       .field('description', 'Tanpa izin')
       .expect(403);
+  });
+
+  it('stores both banner images using existing media metadata and storage paths', async () => {
+    const { body } = await withMobile(
+      bannerForm().attach('image', image, webp),
+    ).expect(201);
+    const banner = body.data;
+    const stored = await prisma.articleBanner.findUniqueOrThrow({
+      where: { id: banner.id },
+      include: { image: true, mobileImage: true },
+    });
+    expect(stored.mobileImageAlt).toBe('Ilustrasi pengiriman');
+    expect(banner.mobileImageAlt).toBe(stored.mobileImageAlt);
+    expect(stored.mobileImageMediaId).not.toBe(stored.imageMediaId);
+    for (const [asset, response] of [
+      [stored.image, banner.image],
+      [stored.mobileImage!, banner.mobileImage],
+    ] as const) {
+      expect(asset.objectKey).toMatch(
+        /^articles\/test\/banners\/[a-f\d-]{36}\.webp$/,
+      );
+      expect(asset.uploadedById).toBe(cmsUserId);
+      expect(storage.objects.get(asset.objectKey)).toEqual(image);
+      expect(response).toEqual({
+        id: asset.id,
+        kind: 'BANNER_ILLUSTRATION',
+        url: `https://cdn.example.test/${asset.objectKey}`,
+        mimeType: 'image/webp',
+        sizeBytes: image.length,
+        width: 32,
+        height: 24,
+      });
+    }
+    const listed = await request(app.getHttpServer())
+      .get('/cms/banners')
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(200);
+    expect(listed.body.data).toContainEqual(banner);
+
+    const oldRemovals = storage.removed.length;
+    await request(app.getHttpServer())
+      .delete(`/cms/articles/assets/${stored.mobileImageMediaId}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(409)
+      .expect(({ body }) => expect(body.error.code).toBe('MEDIA_IN_USE'));
+    await expect(
+      prisma.mediaAsset.delete({ where: { id: stored.mobileImageMediaId! } }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+    await request(app.getHttpServer())
+      .delete(`/cms/banners/${banner.id}`)
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(204);
+    expect(storage.removed).toHaveLength(oldRemovals);
+    expect(storage.objects.has(stored.mobileImage!.objectKey)).toBe(true);
+    expect(storage.objects.has(stored.image.objectKey)).toBe(true);
+  });
+
+  it('adds, replaces, edits alt, and detaches mobile independently of desktop', async () => {
+    const { id, image: originalDesktop } = await createBanner();
+    const added = (await withMobile(bannerForm(id)).expect(200)).body.data;
+    expect(added.image).toEqual(originalDesktop);
+    expect((await bannerForm(id).expect(200)).body.data).toEqual(added);
+    expect(
+      (await bannerForm(id).field('removeMobileImage', 'false').expect(200))
+        .body.data,
+    ).toEqual(added);
+    const desktop = (
+      await bannerForm(id).attach('image', image, webp).expect(200)
+    ).body.data;
+    expect(desktop.image.id).not.toBe(originalDesktop.id);
+    expect(desktop.mobileImage).toEqual(added.mobileImage);
+    const altOnly = (
+      await bannerForm(id).field('mobileImageAlt', '  Alt baru  ').expect(200)
+    ).body.data;
+    expect(altOnly).toEqual({ ...desktop, mobileImageAlt: 'Alt baru' });
+    const replaced = (await withMobile(bannerForm(id), 'Pengganti').expect(200))
+      .body.data;
+    expect(replaced.image).toEqual(desktop.image);
+    expect(replaced.mobileImage.id).not.toBe(added.mobileImage.id);
+    expect(replaced.mobileImageAlt).toBe('Pengganti');
+    expect(
+      await prisma.mediaAsset.findUnique({
+        where: { id: added.mobileImage.id },
+      }),
+    ).toBeNull();
+    for (let i = 0; i < 2; i++) {
+      const removed = (
+        await bannerForm(id).field('removeMobileImage', 'true').expect(200)
+      ).body.data;
+      expect(removed).toEqual({
+        ...replaced,
+        mobileImage: null,
+        mobileImageAlt: null,
+      });
+    }
+    expect(
+      await prisma.mediaAsset.findUnique({
+        where: { id: replaced.mobileImage.id },
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects invalid mobile multipart without making any storage write', async () => {
+    const { id } = await createBanner();
+    const put = vi.spyOn(storage, 'put');
+    try {
+      const invalid = async (form: request.Test, field: string) => {
+        const { body } = await form.expect(400);
+        expect(body.error.fields[field]).toBeDefined();
+      };
+      const create = () => bannerForm().attach('image', image, webp);
+      await invalid(
+        create().attach('mobileImage', image, webp),
+        'mobileImageAlt',
+      );
+      await invalid(withMobile(create(), '   '), 'mobileImageAlt');
+      await invalid(withMobile(create(), 'x'.repeat(301)), 'mobileImageAlt');
+      await invalid(
+        create().field('mobileImageAlt', 'Tanpa file'),
+        'mobileImageAlt',
+      );
+      await invalid(
+        create().field('removeMobileImage', 'false'),
+        'removeMobileImage',
+      );
+      await invalid(
+        bannerForm(id).field('mobileImageAlt', 'Tanpa file'),
+        'mobileImageAlt',
+      );
+      await invalid(
+        bannerForm(id).field('removeMobileImage', '1'),
+        'removeMobileImage',
+      );
+      await invalid(
+        bannerForm(id)
+          .field('removeMobileImage', 'true')
+          .field('removeMobileImage', 'false'),
+        'removeMobileImage',
+      );
+      await invalid(
+        withMobile(bannerForm(id).field('removeMobileImage', 'true')),
+        'mobileImage',
+      );
+      await invalid(
+        bannerForm(id)
+          .field('removeMobileImage', 'true')
+          .field('mobileImageAlt', 'Alt'),
+        'mobileImageAlt',
+      );
+      const withFile = (buffer: Buffer, options = webp) =>
+        create()
+          .field('mobileImageAlt', 'Gambar')
+          .attach('mobileImage', buffer, options);
+      await invalid(withFile(Buffer.from('not an image')), 'mobileImage');
+      await invalid(
+        withFile(image, { filename: 'banner.png', contentType: 'image/png' }),
+        'mobileImage',
+      );
+      const oversized = Buffer.alloc(5 * 1024 * 1024 + 1);
+      for (const [field, form] of [
+        ['image', () => bannerForm().attach('image', oversized, webp)],
+        ['mobileImage', () => withFile(oversized)],
+      ] as const) {
+        const { body } = await form().expect(413);
+        expect(body).toEqual({
+          request_id: expect.any(String),
+          error: {
+            code: 'PAYLOAD_TOO_LARGE',
+            message: 'File too large',
+            fields: { [field]: ['MAX_SIZE'] },
+          },
+        });
+      }
+      await withMobile(bannerForm(id))
+        .attach('mobileImage', image, webp)
+        .expect(400);
+      await withMobile(create()).attach('mobileImage', image, webp).expect(400);
+      expect(put).not.toHaveBeenCalled();
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it('compensates partial uploads and a failed database write, but not postcommit cleanup failures', async () => {
+    const original = (
+      await withMobile(bannerForm().attach('image', image, webp)).expect(201)
+    ).body.data;
+    const stored = await prisma.articleBanner.findUniqueOrThrow({
+      where: { id: original.id },
+      include: { image: true, mobileImage: true },
+    });
+    const before = [...storage.objects.keys()];
+    const count = await prisma.mediaAsset.count();
+    const realPut = storage.put.bind(storage);
+    const put = vi
+      .spyOn(storage, 'put')
+      .mockImplementationOnce(realPut)
+      .mockRejectedValueOnce(new Error('Second upload failed'));
+    const update = () =>
+      withMobile(bannerForm(original.id).attach('image', image, webp));
+    try {
+      await update().expect(500);
+      expect(put).toHaveBeenCalledTimes(2);
+      expect(storage.removed.at(-1)).toBe(put.mock.calls[0][0]);
+    } finally {
+      put.mockRestore();
+    }
+    expect([...storage.objects.keys()]).toEqual(before);
+    // Fail a real PostgreSQL write after both new MediaAsset rows were inserted.
+    await prisma.$executeRaw`ALTER TABLE "ArticleBanner" ADD CONSTRAINT "test_reject_banner_title" CHECK (title <> 'Reject banner write')`;
+    try {
+      const failed = request(app.getHttpServer())
+        .put(`/cms/banners/${original.id}`)
+        .set('Authorization', `Bearer ${cmsToken}`)
+        .field('title', 'Reject banner write')
+        .field('description', 'Fixture')
+        .attach('image', image, webp);
+      await withMobile(failed).expect(500);
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE "ArticleBanner" DROP CONSTRAINT "test_reject_banner_title"`;
+    }
+    expect(await prisma.mediaAsset.count()).toBe(count);
+    expect([...storage.objects.keys()]).toEqual(before);
+    expect(
+      await prisma.articleBanner.findUnique({
+        where: { id: original.id },
+        include: { image: true, mobileImage: true },
+      }),
+    ).toEqual(stored);
+
+    const remove = vi
+      .spyOn(storage, 'remove')
+      .mockRejectedValue(new Error('Cleanup failed'));
+    try {
+      const { body } = await update().expect(200);
+      const updated = await prisma.articleBanner.findUniqueOrThrow({
+        where: { id: original.id },
+        include: { image: true, mobileImage: true },
+      });
+      expect(remove.mock.calls.map(([key]) => key).sort()).toEqual(
+        [stored.image.objectKey, stored.mobileImage!.objectKey].sort(),
+      );
+      expect(updated.mobileImageMediaId).toBe(body.data.mobileImage.id);
+      expect(storage.objects.has(updated.image.objectKey)).toBe(true);
+      expect(storage.objects.has(updated.mobileImage!.objectKey)).toBe(true);
+    } finally {
+      remove.mockRestore();
+    }
+  });
+
+  it('serializes concurrent replacements and keeps exactly the active mobile object', async () => {
+    const original = (
+      await withMobile(bannerForm().attach('image', image, webp)).expect(201)
+    ).body.data;
+    const oldKey = (
+      await prisma.mediaAsset.findUniqueOrThrow({
+        where: { id: original.mobileImage.id },
+      })
+    ).objectKey;
+    let firstUploaded!: () => void;
+    let secondUploaded!: () => void;
+    const firstPut = new Promise<void>((resolve) => {
+      firstUploaded = resolve;
+    });
+    const secondPut = new Promise<void>((resolve) => {
+      secondUploaded = resolve;
+    });
+    const realPut = storage.put.bind(storage);
+    const put = vi
+      .spyOn(storage, 'put')
+      .mockImplementationOnce(async (key, buffer) => {
+        await realPut(key, buffer);
+        firstUploaded();
+        await secondPut;
+      })
+      .mockImplementationOnce(async (key, buffer) => {
+        try {
+          await realPut(key, buffer);
+        } finally {
+          secondUploaded();
+        }
+      });
+    try {
+      const first = withMobile(bannerForm(original.id), 'Satu')
+        .expect(200)
+        .then((response) => response);
+      await Promise.race([firstPut, first]);
+      const second = withMobile(bannerForm(original.id), 'Dua').expect(200);
+      const results = await Promise.all([first, second]);
+      const current = await prisma.articleBanner.findUniqueOrThrow({
+        where: { id: original.id },
+        include: { mobileImage: true },
+      });
+      expect(results.map(({ body }) => body.data.mobileImage.id)).toContain(
+        current.mobileImageMediaId,
+      );
+      expect(current.imageMediaId).toBe(original.image.id);
+      expect(storage.objects.has(oldKey)).toBe(false);
+      expect(
+        put.mock.calls
+          .map(([key]) => key)
+          .filter((key) => storage.objects.has(key)),
+      ).toEqual([current.mobileImage!.objectKey]);
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it('resolves current mobile media in article and draft readers without rewriting articles or draft payloads', async () => {
+    const banner = (
+      await withMobile(bannerForm().attach('image', image, webp)).expect(201)
+    ).body.data;
+    const category = await createCategory();
+    const cover = await uploadAsset('ARTICLE_COVER');
+    const http = request(app.getHttpServer());
+    const auth = { Authorization: `Bearer ${cmsToken}` };
+    const input = {
+      title: 'Panduan banner mobile',
+      slug: `mobile-banner-${randomUUID()}`,
+      metaDescription: 'Keterangan artikel banner mobile.',
+      bodyHtml: '<p>Isi artikel.</p>',
+      keyPoints: ['Info penting'],
+      coverMediaId: cover.id,
+      coverImageAlt: 'Gambar cover',
+      categoryId: category.id,
+      bannerId: banner.id,
+      tagIds: [],
+    };
+    const created = (
+      await http.post('/cms/articles').set(auth).send(input).expect(201)
+    ).body.data;
+    expect(created.banner).toEqual(banner);
+    const updated = (
+      await http
+        .put(`/cms/articles/${created.id}`)
+        .set(auth)
+        .send({ ...input, title: 'Panduan banner terbaru' })
+        .expect(200)
+    ).body.data;
+    expect(updated.banner).toEqual(banner);
+    const scheduled = (
+      await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({
+          ...input,
+          slug: `scheduled-${randomUUID()}`,
+          scheduledAt: new Date(Date.now() + 3_600_000).toISOString(),
+        })
+        .expect(201)
+    ).body.data;
+    expect(scheduled.banner).toEqual(banner);
+    await http.get(`/articles/${scheduled.slug}`).expect(404);
+    const draft = (
+      await http
+        .post('/cms/article-drafts')
+        .set(auth)
+        .send({ ...input, slug: `draft-${randomUUID()}` })
+        .expect(201)
+    ).body.data;
+    const stored = await prisma.article.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+    const current = (
+      await withMobile(bannerForm(banner.id), 'Ilustrasi terkini').expect(200)
+    ).body.data;
+    expect(
+      await prisma.article.findUnique({ where: { id: created.id } }),
+    ).toEqual(stored);
+    const persistedDraft = await prisma.articleDraft.findUniqueOrThrow({
+      where: { id: draft.id },
+    });
+    expect(persistedDraft.payload).toMatchObject({ bannerId: banner.id });
+    expect(persistedDraft.payload).not.toHaveProperty('banner');
+    expect(persistedDraft.payload).not.toHaveProperty('mobileImage');
+    expect(
+      (await http.get(`/articles/${created.slug}`).expect(200)).body.data
+        .banner,
+    ).toEqual(current);
+    expect(
+      (await http.get(`/cms/articles/${scheduled.id}`).set(auth).expect(200))
+        .body.data,
+    ).toMatchObject({ status: 'SCHEDULED', banner: current });
+    expect(
+      (await http.get(`/cms/article-drafts/${draft.id}`).set(auth).expect(200))
+        .body.data.payload.banner,
+    ).toEqual(current);
+    expect(
+      (
+        await http
+          .get('/cms/articles')
+          .query({ q: input.title })
+          .set(auth)
+          .expect(200)
+      ).body.data.items,
+    ).toContainEqual(
+      expect.objectContaining({ id: draft.id, banner: current }),
+    );
+    expect(
+      (
+        await http
+          .post(`/cms/article-drafts/${draft.id}/publish`)
+          .set(auth)
+          .send({ version: 1 })
+          .expect(200)
+      ).body.data.banner,
+    ).toEqual(current);
+    await http.delete(`/cms/banners/${banner.id}`).set(auth).expect(409);
   });
 
   it('deletes an unused banner and refuses banners used by articles', async () => {
@@ -785,13 +1235,19 @@ describe('CMS article create API', () => {
     expect(stored.bodyHtml).toContain('loading="lazy"');
     expect(stored.bodyHtml).toContain('<ul><li><p>Poin bullet</p></li></ul>');
     expect(stored.bodyHtml).toContain('<ol><li><p>Poin nomor</p></li></ol>');
-    expect(stored.bodyHtml).toContain('<table><tbody><tr><th><p>Judul kolom</p></th>');
+    expect(stored.bodyHtml).toContain(
+      '<table><tbody><tr><th><p>Judul kolom</p></th>',
+    );
     expect(stored.bodyHtml).toContain('style="text-align:center"');
     expect(stored.bodyHtml).toContain('style="text-align:right"');
     expect(stored.bodyHtml).toContain('style="text-align:left"');
     expect(stored.bodyHtml).toContain('style="text-align:justify"');
-    expect(stored.bodyHtml).toContain('href="https://example.com/docs" target="_blank" rel="noopener noreferrer"');
-    expect(stored.bodyHtml).toContain('href="/layanan" target="_blank" rel="noopener noreferrer"');
+    expect(stored.bodyHtml).toContain(
+      'href="https://example.com/docs" target="_blank" rel="noopener noreferrer"',
+    );
+    expect(stored.bodyHtml).toContain(
+      'href="/layanan" target="_blank" rel="noopener noreferrer"',
+    );
 
     await request(app.getHttpServer())
       .get('/articles')
@@ -865,7 +1321,9 @@ describe('CMS article create API', () => {
         .send({ ...input, slug: `${suffix}-${randomUUID()}`, bodyHtml })
         .expect(400)
         .expect((invalid) => {
-          expect(invalid.body.error.fields.bodyHtml).toEqual(['UNSUPPORTED_HTML']);
+          expect(invalid.body.error.fields.bodyHtml).toEqual([
+            'UNSUPPORTED_HTML',
+          ]);
         });
     }
 
@@ -994,9 +1452,7 @@ describe('CMS article create API', () => {
       .delete(`/cms/articles/${id}`)
       .set('Authorization', `Bearer ${cmsToken}`)
       .expect(204);
-    await request(app.getHttpServer())
-      .get(`/articles/${slug}`)
-      .expect(404);
+    await request(app.getHttpServer()).get(`/articles/${slug}`).expect(404);
     await request(app.getHttpServer())
       .delete(`/cms/articles/${id}`)
       .set('Authorization', `Bearer ${cmsToken}`)

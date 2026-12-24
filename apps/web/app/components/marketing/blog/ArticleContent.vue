@@ -35,6 +35,9 @@ const props = defineProps<{
   relatedArticles: readonly RelatedArticle[]
 }>()
 
+// Only a rendered article detail reads the global query, not its catalog or guide.
+const { data: sidebarCta } = useArticleSidebarCta()
+
 const articleBanner = computed(() => ({
   title: props.banner.title,
   description: props.banner.description,
@@ -45,6 +48,17 @@ const articleBanner = computed(() => ({
   ctaLabel: 'Konsultasi Gratis',
   ctaTo: whatsappConsultationUrl,
 }))
+// ArticleContent already remounts per slug. Within a slug, a new URL gets a fresh attempt.
+const mobileImageUrl = computed(() => props.banner.mobileImage?.url)
+const mobileImageFailed = ref(false)
+const mobileBannerImage = useTemplateRef<HTMLImageElement>('mobileBannerImage')
+watch(mobileImageUrl, () => { mobileImageFailed.value = false })
+
+function handleMobileBannerError(event: Event) {
+  if (event.currentTarget === mobileBannerImage.value)
+    mobileImageFailed.value = true
+}
+
 const tableOfContents = computed(() => props.tableOfContents)
 
 const expandedSections = ref<string[]>([])
@@ -109,6 +123,11 @@ function handleScroll() {
 }
 
 onMounted(() => {
+  // An SSR image may already have failed before hydration attached its listener.
+  const image = mobileBannerImage.value
+  if (image?.complete && image.naturalWidth === 0)
+    mobileImageFailed.value = true
+
   shareUrl.value = window.location.href
 
   // Urutan sama dengan urutan di halaman: 1, 1.1, 1.2, 2, 2.1, 3
@@ -222,8 +241,8 @@ onBeforeUnmount(() => {
             </ul>
           </nav>
 
-          <div class="mt-4 lg:shrink-0">
-            <MarketingBlogArticleCtaBanner class="lg:max-h-[calc(100dvh-300px)] lg:w-auto lg:max-w-full" />
+          <div v-if="sidebarCta !== undefined" class="mt-4 empty:hidden lg:shrink-0">
+            <MarketingBlogArticleCtaBanner :settings="sidebarCta" class="lg:max-h-[calc(100dvh-300px)] lg:w-auto lg:max-w-full" />
           </div>
         </aside>
 
@@ -249,7 +268,22 @@ onBeforeUnmount(() => {
             :image-top-offset="0"
           />
 
+          <div v-if="props.banner.mobileImage && !mobileImageFailed" class="-mx-4 mt-8 lg:hidden">
+            <img
+              :key="mobileImageUrl"
+              ref="mobileBannerImage"
+              :src="props.banner.mobileImage.url"
+              :alt="props.banner.mobileImageAlt ?? ''"
+              :width="props.banner.mobileImage.width"
+              :height="props.banner.mobileImage.height"
+              loading="lazy"
+              decoding="async"
+              class="block h-auto w-full"
+              @error="handleMobileBannerError"
+            >
+          </div>
           <MarketingSectionsQuoteBanner
+            v-else
             class="-mx-4 mt-8 lg:hidden"
             section-id="article-mobile-quote"
             compact

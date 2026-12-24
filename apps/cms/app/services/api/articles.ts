@@ -31,12 +31,20 @@ export interface ArticleListParams {
   category?: string
 }
 
-export interface CreateBannerInput {
+interface BannerContent {
   title: string
   description: string
-  image: File
 }
 
+type MobileUpload = { mobileImage: File, mobileImageAlt: string }
+type NoMobile = { mobileImage?: never, mobileImageAlt?: never }
+export type CreateBannerInput = BannerContent & { image: File } & (MobileUpload | NoMobile)
+export type UpdateBannerInput = BannerContent & { image?: File } & (
+  | ((MobileUpload | { mobileImage?: never, mobileImageAlt?: string }) & { removeMobileImage?: never })
+  | (NoMobile & { removeMobileImage: true })
+) & { previousMobileImageId?: string }
+
+export class BannerSaveUnconfirmed extends Error {}
 
 export async function listPublishedArticles(api: AxiosInstance, params: ArticleListParams, signal?: AbortSignal) {
   const response = await api.get<ApiEnvelope<ArticleList>>('/articles', { params, signal })
@@ -82,31 +90,45 @@ export async function deleteTaxonomy(api: AxiosInstance, resource: TaxonomyResou
   await api.delete(`/cms/${resource}/${encodeURIComponent(id)}`)
 }
 
-export async function listBanners(api: AxiosInstance) {
-  const response = await api.get<ApiEnvelope<ArticleBanner[]>>('/cms/banners')
-  return response.data.data
+export async function listBanners(api: AxiosInstance, signal?: AbortSignal) {
+  const response = await api.get<ApiEnvelope<ArticleBanner[]>>('/cms/banners', { signal })
+  return response.data.data.map(normalizeBanner)
 }
 
-export async function createBanner(api: AxiosInstance, input: CreateBannerInput) {
-  const form = new FormData()
-  form.append('title', input.title)
-  form.append('description', input.description)
-  form.append('image', input.image)
-  const response = await api.post<ApiEnvelope<ArticleBanner>>('/cms/banners', form)
-  return response.data.data
+function normalizeBanner(banner: ArticleBanner): ArticleBanner {
+  return { ...banner, mobileImage: banner.mobileImage ?? null, mobileImageAlt: banner.mobileImageAlt ?? null }
 }
 
-export interface UpdateBannerInput extends Omit<CreateBannerInput, 'image'> {
-  image?: File
-}
-
-export async function updateBanner(api: AxiosInstance, id: string, input: UpdateBannerInput) {
+function bannerFormData(input: UpdateBannerInput) {
   const form = new FormData()
   form.append('title', input.title)
   form.append('description', input.description)
   if (input.image) form.append('image', input.image)
-  const response = await api.put<ApiEnvelope<ArticleBanner>>(`/cms/banners/${encodeURIComponent(id)}`, form)
-  return response.data.data
+  if (input.removeMobileImage) form.append('removeMobileImage', 'true')
+  else {
+    if (input.mobileImage) form.append('mobileImage', input.mobileImage)
+    if (input.mobileImageAlt !== undefined) form.append('mobileImageAlt', input.mobileImageAlt.trim())
+  }
+  return form
+}
+
+function confirmBannerSave(banner: ArticleBanner | undefined, input: UpdateBannerInput) {
+  if (!banner?.id || (input.removeMobileImage && (banner.mobileImage !== null || banner.mobileImageAlt !== null))
+    || (input.mobileImageAlt !== undefined && (!banner.mobileImage?.id || !banner.mobileImage.url
+      || banner.mobileImageAlt !== input.mobileImageAlt.trim()))
+    || (input.mobileImage && banner.mobileImage?.id === input.previousMobileImageId))
+    throw new BannerSaveUnconfirmed()
+  return normalizeBanner(banner)
+}
+
+export async function createBanner(api: AxiosInstance, input: CreateBannerInput) {
+  const response = await api.post<ApiEnvelope<ArticleBanner>>('/cms/banners', bannerFormData(input))
+  return confirmBannerSave(response.data?.data, input)
+}
+
+export async function updateBanner(api: AxiosInstance, id: string, input: UpdateBannerInput) {
+  const response = await api.put<ApiEnvelope<ArticleBanner>>(`/cms/banners/${encodeURIComponent(id)}`, bannerFormData(input))
+  return confirmBannerSave(response.data?.data, input)
 }
 
 export async function deleteBanner(api: AxiosInstance, id: string) {
