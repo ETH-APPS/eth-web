@@ -16,6 +16,9 @@ healthcheck/probe tidak otomatis memicu rollback. Lihat
 [kontrak operator](configuration-recovery-plan.md#perilaku-otomatis-dan-tindak-lanjut-operator)
 untuk membedakan gagal rilis, gagal pemulihan dan gagal maintenance.
 
+Untuk nama runtime lama/baru, pemulihan snapshot, dan pemisahan maintenance
+PostgreSQL/tunnel dari rilis aplikasi, lihat [rencana transisi nama container](container-names.md).
+
 ## Bootstrap v2 dan pemulihan
 
 Kandidat reviewed `4ededa34e6bf44a024ebc15a47e5f418f7e7bb3d` tersedia di GitHub

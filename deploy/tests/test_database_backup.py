@@ -356,7 +356,7 @@ class PostgresIntegration(unittest.TestCase):
                                   check=True, timeout=60).stdout
 
         docker("image", "inspect", "postgres:17-bookworm")
-        docker("run", "--detach", "--pull", "never", "--network", "none", "--name", name,
+        container_id = docker("run", "--detach", "--rm", "--pull", "never", "--network", "none", "--name", name,
                "--memory", "512m", "--cpus", "1", "--pids-limit", "128",
                "--tmpfs", "/var/lib/postgresql/data:rw,nosuid,size=256m",
                "--tmpfs", "/var/run/postgresql:rw,nosuid,size=16m",
@@ -366,8 +366,14 @@ class PostgresIntegration(unittest.TestCase):
                "--env", "POSTGRES_PASSWORD=isolated-fixture-only",
                "--health-cmd", "pg_isready -h 127.0.0.1 -U backup_fixture -d eth_apps_production",
                "--health-interval", "1s", "--health-timeout", "3s", "--health-retries", "30",
-               "postgres:17-bookworm")
-        self.addCleanup(lambda: docker("rm", "--force", "--volumes", name))
+               "postgres:17-bookworm").decode().strip()
+
+        def cleanup():
+            if docker("ps", "-aq", "--no-trunc", "--filter", f"id={container_id}").strip():
+                docker("rm", "--force", container_id)
+            self.assertFalse(docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={name}").strip())
+
+        self.addCleanup(cleanup)
         for _ in range(60):
             if docker("inspect", "--format", "{{.State.Health.Status}}", name).strip() == b"healthy":
                 break
@@ -386,6 +392,22 @@ class PostgresIntegration(unittest.TestCase):
                 args = [v.replace(f"project={backup.PROJECT}", f"project={name}") for v in args]
                 return super().capture(args)
 
+        def inspect():
+            return json.loads(docker("inspect", container_id))[0]
+
+        with patch.object(backup, "ENV", env):
+            before_discovery = FixtureCommands().postgres()
+            before = inspect()
+            docker("rename", container_id, name + "-renamed")
+            after = inspect()
+            self.assertEqual(after["Name"], "/" + name + "-renamed")
+            self.assertEqual(after["Id"], before["Id"])
+            self.assertEqual(after["Mounts"], before["Mounts"])
+            self.assertEqual(after["Config"]["Labels"], before["Config"]["Labels"])
+            self.assertEqual(after["HostConfig"]["Tmpfs"], before["HostConfig"]["Tmpfs"])
+            self.assertIn("/var/lib/postgresql/data", after["HostConfig"]["Tmpfs"])
+            self.assertEqual(FixtureCommands().postgres(), before_discovery)
+
         with tempfile.TemporaryDirectory(dir=str(Path(tempfile.gettempdir()).resolve())) as tmp:
             root = Path(tmp)
             for child in ("scheduled", "locks"):
@@ -399,11 +421,11 @@ class PostgresIntegration(unittest.TestCase):
             self.assertEqual(meta["sha256"], backup.digest(folder / "database.dump"))
             self.assertEqual(meta["database"], "eth_apps_production")
             self.assertEqual(json.loads((paths.output / "status.json").read_text())["outcome"], "success")
-            docker("exec", name, "createdb", "-U", "backup_fixture", "eth_backup_restore_fixture")
-            docker("exec", "-i", name, "pg_restore", "-U", "backup_fixture", "--no-owner",
+            docker("exec", container_id, "createdb", "-U", "backup_fixture", "eth_backup_restore_fixture")
+            docker("exec", "-i", container_id, "pg_restore", "-U", "backup_fixture", "--no-owner",
                    "--no-privileges", "--exit-on-error", "--dbname", "eth_backup_restore_fixture",
                    stdin=(folder / "database.dump").read_bytes())
-            restored = docker("exec", name, "psql", "-U", "backup_fixture", "-d", "eth_backup_restore_fixture",
+            restored = docker("exec", container_id, "psql", "-U", "backup_fixture", "-d", "eth_backup_restore_fixture",
                               "--tuples-only", "--no-align", "-v", "ON_ERROR_STOP=1", "-c",
                               "SELECT note FROM probe WHERE id = 1").strip()
             self.assertEqual(restored, b"isolated-restore-sentinel")
