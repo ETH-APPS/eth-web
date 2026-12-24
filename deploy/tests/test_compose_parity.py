@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = 'ca986495bacf9709ac8afc24260f84301a9c8223'
+BEFORE_NAMES = '674e5f13f2f0879f6443b3a885105b2e932bfa38'
 
 
 def old_source(name):
@@ -50,6 +51,8 @@ class ComposeParity(unittest.TestCase):
                 return model
 
             config = ROOT / 'deploy/compose/apps.compose.yaml'
+            before = folder / 'apps-before-names.yaml'
+            before.write_bytes(subprocess.check_output(['git', 'show', f'{BEFORE_NAMES}:deploy/compose/apps.compose.yaml'], cwd=ROOT))
             for scope in ('staging', 'production'):
                 for app in ('cms', 'web', 'crm'):
                     with self.subTest(app=app, scope=scope):
@@ -60,9 +63,11 @@ class ComposeParity(unittest.TestCase):
                         text = old_source(f'{legacy_name}.compose.yaml')
                         legacy.write_text(text.replace('/etc/eth-web/staging/ducking.env', str(folder / 'ducking.env')))
                         env = {'IMAGE_TAG': '0123456789ab'}
+                        prefix = 'eth-prod' if scope == 'production' else 'eth-staging'
                         if app == 'cms':
                             env.update({f'{name.upper()}_ENV_FILE': str(folder / f'{name}.env') for name in ('postgres', 'api', 'cms')})
                             env['CMS_NETWORK_ALIAS'] = f'cms-{scope}'
+                            env['CMS_CONTAINER_PREFIX'] = prefix
                         if app == 'web':
                             env['ARTICLE_NETWORK'] = f'eth-cms-{scope}_egress'
                             if scope == 'staging':
@@ -73,6 +78,13 @@ class ComposeParity(unittest.TestCase):
                                 env['WEB_PRODUCTION_CAPTCHA_ENV_FILE'] = str(folder / 'recaptcha-production.env')
                         expected = resolved(project, env, [legacy])
                         actual = resolved(project, env, [config], profile)
+                        self.assertEqual(actual['name'], project)
+                        names = ({'api': 'api', 'cms': 'cms', 'postgres': 'postgres'} if app == 'cms'
+                                 else {'staging-web' if profile == 'web-staging' else legacy_name: app})
+                        self.assertEqual({name: svc.pop('container_name') for name, svc in actual['services'].items()
+                                          if 'container_name' in svc},
+                                         {service: f'{prefix}-{suffix}-1' for service, suffix in names.items()})
+                        self.assertEqual(actual, resolved(project, env, [before], profile))
                         if app == 'web' and scope == 'production':
                             production = actual['services']['web']
                             self.assertEqual(production['environment'].pop('NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY'), 'fixture-production-site-key')
@@ -101,5 +113,6 @@ class ComposeParity(unittest.TestCase):
                 path.write_text(old_source(name))
                 old.append(path)
             project = 'eth-web-named-tunnel'
-            self.assertEqual(resolved(project, {}, old),
-                             resolved(project, {}, [ROOT / 'deploy/compose/tunnel.compose.yaml']))
+            actual = resolved(project, {}, [ROOT / 'deploy/compose/tunnel.compose.yaml'])
+            self.assertEqual(actual['services']['cloudflared'].pop('container_name'), 'eth-shared-cloudflared-1')
+            self.assertEqual(resolved(project, {}, old), actual)

@@ -77,6 +77,9 @@ production_unchanged() {
 }
 
 protected_unchanged() {
+  if [[ -n "${POSTGRES_ID:-}" ]]; then
+    [[ "$(single_container_id postgres "$PROJECT_NAME")" == "$POSTGRES_ID" ]] || return 1
+  fi
   if [[ "$SCOPE" == staging ]]; then
     production_unchanged || return 1
     return 0
@@ -84,9 +87,6 @@ protected_unchanged() {
   production_unchanged || return 1
   [[ "$(single_container_id api "$STAGING_PROJECT_NAME")" == "$STAGING_API_ID" \
     && "$(single_container_id cms "$STAGING_PROJECT_NAME")" == "$STAGING_CMS_ID" ]] || return 1
-  if [[ -n "${POSTGRES_ID:-}" ]]; then
-    [[ "$(single_container_id postgres "$PROJECT_NAME")" == "$POSTGRES_ID" ]] || return 1
-  fi
   return 0
 }
 

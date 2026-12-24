@@ -2,6 +2,7 @@
 # The token stays in a root-managed file on the VM, outside the repository.
 services:
   cloudflared:
+    container_name: eth-shared-cloudflared-1
     image: cloudflare/cloudflared:latest
     command:
       - tunnel
