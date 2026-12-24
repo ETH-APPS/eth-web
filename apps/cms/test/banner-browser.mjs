@@ -102,6 +102,11 @@ try {
     el.files = dt.files; el.dispatchEvent(new Event('change', {bubbles:true}));
   })()`)
   const waitList = () => wait(`location.pathname === '${list}' && ${text('Daftar banner')} && !!document.querySelector('a[href$="/edit"]')`)
+  const assertActiveMenu = async (href, current) => {
+    await wait(`!!${q('nav[aria-label="Navigasi CMS"]')}`)
+    const active = await js(`[...document.querySelectorAll('nav[aria-label="Navigasi CMS"] a.bg-primary-500')].map(link => [link.getAttribute('href'), link.getAttribute('aria-current')])`)
+    assert.deepEqual(active, [[href, current]])
+  }
   const edit = async (banner) => {
     await js(`${q(`a[href="${list}/${banner.id}/edit"]`)}.click()`)
     await wait(`${q(title)}?.value === ${JSON.stringify(banner.title)}`)
@@ -155,6 +160,18 @@ try {
     await shot('baseline-1440')
     await shot('baseline-preview', await previewClip())
   } else {
+    await assertActiveMenu(list, 'location')
+    for (const [url, pathname, menu] of [
+      ['/articles/eb6a5ca5-ea20-4939-b3ab-2672c49341e7/edit?revision=1', '/articles/eb6a5ca5-ea20-4939-b3ab-2672c49341e7/edit', '/articles'],
+      ['/articles/create', '/articles/create', '/articles'],
+      ['/articles/tags', '/articles/categories', '/articles/categories'],
+      ['/articles/sidebar-cta', '/articles/sidebar-cta', '/articles/sidebar-cta'],
+    ]) {
+      await navigate(url)
+      await wait(`location.pathname === ${JSON.stringify(pathname)}`)
+      await assertActiveMenu(menu, pathname === menu ? 'page' : 'location')
+    }
+    await resetCreate()
     assert.ok(await js(`${q(mobile)}.nextElementSibling.textContent.includes('Pilih file') && ${q(mobile)}.nextElementSibling.textContent.includes('Belum ada file')`))
     await shot('after-preview', await previewClip())
     await click('Mobile')
@@ -221,6 +238,7 @@ try {
     for (const [w, h] of viewports) {
       await viewport(w, h)
       await layout('main', pageControls, `edit ${w}×${h}`)
+      await assertActiveMenu(list, 'location')
       await pickerStyle('[aria-labelledby="banner-form-title"]')
       if (w === 390 || w === 1440) await shot(`edit-${w}`)
     }
