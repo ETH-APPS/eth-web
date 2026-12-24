@@ -4,6 +4,7 @@ import { MediaKind, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import {
   articleCardSelect,
+  bannerInclude,
   draftPayloadObject,
   toArticleCardResponse,
   toCmsDraftCardResponse,
@@ -120,7 +121,7 @@ export class ArticleCmsService {
         });
         const banners = await db.articleBanner.findMany({
           where: { id: { in: referenceIds('bannerId') } },
-          include: { image: true },
+          include: bannerInclude,
         });
         const author = await db.user.findUniqueOrThrow({
           where: { id: authorId },

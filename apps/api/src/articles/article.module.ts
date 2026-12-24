@@ -8,6 +8,7 @@ import { ArticleDraftService } from './article-draft.service.js';
 import { ArticleCmsService } from './article-cms.service.js';
 import { ArticleBodyService } from './article-body.service.js';
 import { ArticleService } from './article.service.js';
+import { ArticleSidebarCtaService } from './article-sidebar-cta.service.js';
 import { MediaModule } from '../media/media.module.js';
 
 @Module({
@@ -15,6 +16,7 @@ import { MediaModule } from '../media/media.module.js';
   controllers: [ArticleController],
   providers: [
     ArticleService,
+    ArticleSidebarCtaService,
     ArticleDraftService,
     ArticleCmsService,
     ArticleBodyService,

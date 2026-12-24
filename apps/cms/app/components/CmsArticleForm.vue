@@ -9,6 +9,7 @@ import { formatArticleSchedule, resolveScheduleChange, toWibScheduleInput } from
 import { useQueryClient } from '@tanstack/vue-query'
 import { articleJsonError } from '~/utils/article-faq'
 import { articleJsonLimit } from '#shared/utils/article-json'
+import { bannerImageAccept } from '~/composables/useBannerForm'
 
 import { inputClass, labelClass } from '~/constants/article-form'
 
@@ -64,12 +65,7 @@ const selectedTagIds = ref<string[]>(initial?.tags.map(tag => tag.id) ?? draftPa
 
 const bannerId = ref(initial?.banner.id ?? draftPayload?.bannerId ?? '')
 const bannerDialog = ref<HTMLDialogElement | null>(null)
-const bannerTitle = ref('')
-const bannerDescription = ref('')
-const bannerFile = ref<File | null>(null)
-const bannerPreview = ref('')
 const bannerInput = ref<HTMLInputElement | null>(null)
-const bannerErrors = reactive({ title: '', description: '', image: '' })
 const initialPoints = initial?.keyPoints.length ? initial.keyPoints : draftPayload?.keyPoints?.length ? draftPayload.keyPoints : ['', '', '']
 const keyPoints = ref(initialPoints.map((value, index) => ({ id: index + 1, value })))
 
@@ -100,14 +96,17 @@ const {
   loadError: optionsError,
   isCreatingCategory,
   isCreatingTag,
-  isCreatingBanner,
   categoryError,
   tagError,
-  bannerError,
   createCategory,
   createTag,
   createBanner,
+  reloadBanners,
 } = useArticleOptions()
+const bannerForm = useBannerForm({ createBanner, reloadBanners })
+const { title: bannerTitle, description: bannerDescription, desktopFile: bannerFile, desktopUrl: bannerPreview,
+  errors: bannerErrors, dirty: bannerDirty, busy: isCreatingBanner, uncertain: bannerUncertain,
+  checking: bannerChecking, chooseDesktop: handleBannerImage, reset: resetBannerForm, save: saveBanner } = bannerForm
 const {
   publish,
   publishDraft,
@@ -205,13 +204,11 @@ function handleCoverChange(event: Event) {
 onBeforeUnmount(() => {
   if (coverPreview.value)
     URL.revokeObjectURL(coverPreview.value)
-  if (bannerPreview.value)
-    URL.revokeObjectURL(bannerPreview.value)
   window.removeEventListener('beforeunload', warnBeforeUnload)
 })
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (allowLeave || publishResult.value || (!isDirty.value && !revisionWriteInProgress.value)) return
+  if (allowLeave || publishResult.value || (!isDirty.value && !bannerDirty.value && !isCreatingBanner.value && !revisionWriteInProgress.value)) return
   event.preventDefault()
   event.returnValue = ''
 }
@@ -219,8 +216,10 @@ function warnBeforeUnload(event: BeforeUnloadEvent) {
 onMounted(() => window.addEventListener('beforeunload', warnBeforeUnload))
 
 function confirmDiscard() {
+  if (isCreatingBanner.value) return false
   if (allowLeave || publishResult.value) return true
   if (revisionWriteInProgress.value) return false
+  if (bannerDirty.value) return window.confirm('Perubahan banner belum disimpan. Tetap tinggalkan halaman?')
   if (!isDirty.value) return true
   return window.confirm('Perubahan artikel belum disimpan. Tetap tinggalkan halaman?')
 }
@@ -242,63 +241,21 @@ async function addCategory() {
 }
 
 function openBannerDialog() {
-  bannerErrors.title = ''
-  bannerErrors.description = ''
-  bannerErrors.image = ''
   bannerDialog.value?.showModal()
 }
 
-function handleBannerImage(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-    bannerErrors.image = 'Gunakan JPG, PNG, atau WebP maksimal 5 MB.'
-    return
-  }
-  if (bannerPreview.value)
-    URL.revokeObjectURL(bannerPreview.value)
-  bannerFile.value = file
-  bannerPreview.value = URL.createObjectURL(file)
-  bannerErrors.image = ''
-}
-
-function resetBannerForm() {
-  if (bannerPreview.value)
-    URL.revokeObjectURL(bannerPreview.value)
-  bannerTitle.value = ''
-  bannerDescription.value = ''
-  bannerFile.value = null
-  bannerPreview.value = ''
-  bannerErrors.title = ''
-  bannerErrors.description = ''
-  bannerErrors.image = ''
-}
-
 function closeBannerDialog() {
+  if (isCreatingBanner.value || bannerChecking.value) return
+  if (bannerDirty.value && !window.confirm('Buang perubahan banner yang belum disimpan?')) return
   bannerDialog.value?.close()
   resetBannerForm()
 }
 
 async function addBanner() {
-  bannerErrors.title = bannerTitle.value.trim() ? '' : 'Judul banner wajib diisi.'
-  bannerErrors.description = bannerDescription.value.trim() ? '' : 'Deskripsi banner wajib diisi.'
-  bannerErrors.image = bannerFile.value ? '' : 'Gambar banner wajib dipilih.'
-  if (Object.values(bannerErrors).some(Boolean) || !bannerFile.value) return
-
-  try {
-    const banner = await createBanner({
-      title: bannerTitle.value.trim(),
-      description: bannerDescription.value.trim(),
-      image: bannerFile.value,
-    })
-    bannerId.value = banner.id
-    bannerDialog.value?.close()
-    resetBannerForm()
-  } catch {
-    // Pesan kegagalan berasal dari mutation state.
-  }
+  const banner = await saveBanner()
+  if (!banner) return
+  bannerId.value = banner.id
+  bannerDialog.value?.close()
 }
 
 function openPreview() {
@@ -798,7 +755,7 @@ function notifyPublication() {
                 <option value="" disabled>{{ isLoadingOptions ? 'Memuat kategori...' : 'Pilih kategori' }}</option>
                 <option v-for="item in categories" :key="item.id" :value="item.id">{{ item.name }}</option>
               </select>
-              <button type="button" class="mt-2 min-h-8 text-[11px] font-medium text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-primary-500" @click="addingCategory = !addingCategory">+ Tambah kategori</button>
+              <button type="button" :aria-expanded="addingCategory" class="mt-2 min-h-11 min-w-11 text-[11px] font-medium text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="addingCategory = !addingCategory">+ Tambah kategori</button>
               <div v-if="addingCategory" class="flex gap-2">
                 <input v-model="newCategory" type="text" maxlength="100" aria-label="Nama kategori baru" placeholder="Nama kategori" :class="[inputClass, '!mt-0 min-w-0 flex-1']" @keydown.enter.prevent="addCategory">
                 <button type="button" :disabled="isCreatingCategory" class="min-h-10 rounded-lg border border-primary-200 px-3 text-[11px] text-primary-500 disabled:cursor-wait disabled:opacity-60" @click="addCategory">{{ isCreatingCategory ? 'Menyimpan...' : 'Tambah' }}</button>
@@ -817,7 +774,7 @@ function notifyPublication() {
                 <option value="">Gunakan banner default</option>
                 <option v-for="banner in banners" :key="banner.id" :value="banner.id">{{ banner.title }}{{ banner.isDefault ? ' (Default)' : '' }}</option>
               </select>
-              <button type="button" class="mt-2 min-h-8 text-[11px] font-medium text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-primary-500" @click="openBannerDialog">+ Tambah banner</button>
+              <button type="button" class="mt-2 min-h-11 min-w-11 text-[11px] font-medium text-primary-500 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500" @click="openBannerDialog">+ Tambah banner</button>
             </div>
             <p class="text-[10px] leading-relaxed text-text-disable">Kategori, tag, dan banner baru langsung disimpan ke API.</p>
         </CmsArticleFormPanel>
@@ -859,37 +816,42 @@ function notifyPublication() {
     <dialog
       ref="bannerDialog"
       aria-labelledby="banner-dialog-title"
-      class="m-auto max-h-[90vh] w-[min(92vw,520px)] overflow-y-auto rounded-xl border border-border-200 bg-bg-0 p-0 shadow-xl backdrop:bg-black/40"
+      class="m-auto max-h-[90dvh] w-[min(92vw,520px)] overflow-y-auto rounded-xl border border-border-200 bg-bg-0 p-0 shadow-xl backdrop:bg-black/40"
       @cancel.prevent="closeBannerDialog"
     >
-      <form class="p-5 sm:p-6" @submit.prevent="addBanner">
+      <form novalidate class="p-5 sm:p-6" @submit.prevent="addBanner">
         <h2 id="banner-dialog-title" class="text-lg font-semibold text-primary-500">Tambah banner CTA</h2>
         <p class="mt-1 text-[11px] text-text-disable">WhatsApp dan email tetap menggunakan konfigurasi frontend.</p>
 
+        <fieldset :disabled="isCreatingBanner" class="min-w-0">
         <label for="banner-title" :class="[labelClass, 'mt-5']">Judul banner <span class="text-primary-500">*</span></label>
-        <input id="banner-title" v-model="bannerTitle" type="text" maxlength="180" placeholder="Konsultasikan kebutuhan impor Anda" :class="inputClass" :aria-invalid="!!bannerErrors.title">
-        <p v-if="bannerErrors.title" class="mt-1 text-[11px] text-error-600">{{ bannerErrors.title }}</p>
+        <input id="banner-title" v-model="bannerTitle" type="text" required maxlength="180" placeholder="Konsultasikan kebutuhan impor Anda" :class="[inputClass, 'min-h-11']" :aria-invalid="!!bannerErrors.title" :aria-describedby="bannerErrors.title ? 'dialog-banner-title-error' : undefined">
+        <p v-if="bannerErrors.title" id="dialog-banner-title-error" role="alert" class="mt-1 text-[11px] text-error-600">{{ bannerErrors.title }}</p>
 
         <label for="banner-description" :class="[labelClass, 'mt-4']">Deskripsi <span class="text-primary-500">*</span></label>
-        <textarea id="banner-description" v-model="bannerDescription" rows="3" maxlength="1000" placeholder="Deskripsi singkat banner" :class="[inputClass, 'resize-y']" :aria-invalid="!!bannerErrors.description" />
-        <p v-if="bannerErrors.description" class="mt-1 text-[11px] text-error-600">{{ bannerErrors.description }}</p>
+        <textarea id="banner-description" v-model="bannerDescription" required rows="3" maxlength="1000" placeholder="Deskripsi singkat banner" :class="[inputClass, 'resize-y']" :aria-invalid="!!bannerErrors.description" :aria-describedby="bannerErrors.description ? 'dialog-banner-description-error' : undefined" />
+        <p v-if="bannerErrors.description" id="dialog-banner-description-error" role="alert" class="mt-1 text-[11px] text-error-600">{{ bannerErrors.description }}</p>
 
         <p :class="[labelClass, 'mt-4']">Gambar banner <span class="text-primary-500">*</span></p>
-        <input ref="bannerInput" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" @change="handleBannerImage">
+        <input ref="bannerInput" type="file" :accept="bannerImageAccept" aria-label="Gambar banner" tabindex="-1" class="sr-only" @change="handleBannerImage">
         <div class="mt-2 flex items-center gap-3 rounded-lg border border-dashed border-border-300 p-3">
           <img v-if="bannerPreview" :src="bannerPreview" alt="Pratinjau banner" class="h-20 w-28 rounded object-contain">
           <div v-else class="flex h-20 w-28 items-center justify-center rounded bg-bg-100 text-[10px] text-text-disable">JPG / PNG / WebP</div>
           <div class="min-w-0 flex-1 text-[11px]">
-            <p class="truncate text-text-secondary">{{ bannerFile?.name || 'Belum ada gambar' }}</p>
-            <button type="button" class="mt-1 min-h-8 font-medium text-primary-500 hover:underline" @click="bannerInput?.click()">{{ bannerFile ? 'Ganti gambar' : 'Pilih gambar' }}</button>
+            <p class="wrap-anywhere text-text-secondary">{{ bannerFile?.name || 'Belum ada gambar' }}</p>
+            <button type="button" :aria-describedby="bannerErrors.image ? 'dialog-banner-image-error' : undefined" class="cms-file-picker-trigger" @click="bannerInput?.click()">
+              <span class="cms-file-picker-label">Pilih file</span>
+            </button>
           </div>
         </div>
-        <p v-if="bannerErrors.image" class="mt-1 text-[11px] text-error-600">{{ bannerErrors.image }}</p>
-        <p v-if="bannerError" class="mt-3 text-[11px] text-error-600">Banner gagal dibuat. Periksa isian dan gambar lalu coba lagi.</p>
+        <p v-if="bannerErrors.image" id="dialog-banner-image-error" role="alert" class="mt-1 text-[11px] text-error-600">{{ bannerErrors.image }}</p>
+        <CmsBannerMobileFields class="mt-4" :form="bannerForm" />
+        </fieldset>
+        <CmsBannerSaveFeedback class="mt-3" :form="bannerForm" />
 
         <div class="mt-6 flex justify-end gap-2">
-          <button type="button" :disabled="isCreatingBanner" class="min-h-10 rounded-lg border border-border-200 px-4 text-[12px] text-text-secondary disabled:opacity-60" @click="closeBannerDialog">Batal</button>
-          <button type="submit" :disabled="isCreatingBanner" class="min-h-10 rounded-lg bg-primary-500 px-4 text-[12px] font-semibold text-white disabled:cursor-wait disabled:opacity-60">{{ isCreatingBanner ? 'Mengunggah...' : 'Simpan banner' }}</button>
+          <button type="button" :disabled="isCreatingBanner || bannerChecking" class="min-h-11 rounded-lg border border-border-200 px-4 text-[12px] text-text-secondary disabled:opacity-60" @click="closeBannerDialog">Batal</button>
+          <button type="submit" :disabled="isCreatingBanner || bannerUncertain || bannerChecking" class="min-h-11 rounded-lg bg-primary-500 px-4 text-[12px] font-semibold text-white disabled:opacity-60">{{ isCreatingBanner ? 'Mengunggah...' : 'Simpan banner' }}</button>
         </div>
       </form>
     </dialog>

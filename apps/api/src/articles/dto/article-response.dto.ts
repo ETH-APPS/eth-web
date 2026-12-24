@@ -51,6 +51,12 @@ export class ArticleBannerResponseDto {
 
   @ApiProperty({ type: () => MediaAssetResponseDto })
   image!: MediaAssetResponseDto;
+
+  @ApiProperty({ type: () => MediaAssetResponseDto, nullable: true })
+  mobileImage!: MediaAssetResponseDto | null;
+
+  @ApiProperty({ type: String, maxLength: 300, nullable: true })
+  mobileImageAlt!: string | null;
 }
 
 export class ArticleAuthorResponseDto {

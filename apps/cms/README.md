@@ -38,9 +38,10 @@ CHROME_BIN= pnpm --filter cms test:http
 
 Filter `cms...` menyertakan `@eth/ui`, Nuxt Layer yang dibutuhkan CMS. Build
 harus selesai sebelum tes HTTP karena fixture menjalankan
-`.output/server/index.mjs`. `test:http` memilih enam file secara eksplisit:
+`.output/server/index.mjs`. `test:http` memilih delapan file secara eksplisit:
 `auth-session.test.mjs`, `glossary.test.mjs`, `rmb-rate-settings.test.mjs`,
-`cargo-rates.test.mjs`, `import-guide.test.mjs`, dan `profile.test.mjs`. Fixture menjalankan CMS
+`cargo-rates.test.mjs`, `import-guide.test.mjs`, `profile.test.mjs`,
+`banner.test.mjs`, dan `sidebar-cta.test.mjs`. Fixture menjalankan CMS
 dan API simulasi di loopback dengan akun dan secret sintetis. Tidak perlu
 PostgreSQL, API NestJS, bucket, provider nyata, atau kredensial aplikasi.
 
@@ -360,7 +361,115 @@ membutuhkan Chrome/Chromium dan menulis screenshot 390/1440 ke direktori temp
 `cms-rmb-rate-artifacts` (override: `RMB_BROWSER_ARTIFACTS`). Bukti dan
 keterbatasan verifikasi ada di [handoff RMB CMS](../../docs/rmb-rate/02-cms-plan.md#7-handoff).
 
+## CTA sidebar artikel global
+
+Buka **Konten → CTA Sidebar Artikel** (`/articles/sidebar-cta`). Satu pengaturan
+berlaku untuk semua artikel dalam environment ini, terpisah dari banner isi
+artikel, form artikel, dan draft. Respons CMS yang sah dengan versi `0` dan
+gambar `null` ditampilkan sebagai **Belum dikonfigurasi**. Jika pembacaan gagal
+atau respons tidak valid, muat ulang; form tidak mengasumsikan versi `0`.
+
+Pilih satu JPEG, PNG, atau WebP nonkosong (maksimal 5 MiB) dan isi teks alternatif.
+Pratinjau lokal mempertahankan rasio gambar dan hanya diunggah saat **Simpan
+perubahan**. Setelah simpan pertama, file boleh tidak dikirim untuk mempertahankan
+gambar. Tombol **Pilih file** menampilkan nama file yang dipilih di sebelahnya.
+Ikon tong sampah di kanan membatalkan pilihan lokal, bukan menghapus gambar
+tersimpan. Link opsional dan selalu dibuka di tab baru pada web, tanpa pilihan
+tab di CMS. Tanpa link, CTA hanya gambar. Pratinjau tidak membuka link.
+
+Axios memakai `GET` dan `PUT /api/cms/article-sidebar-cta`. BFF meneruskan ke
+path tetap `/cms/article-sidebar-cta` dengan token sesi server dan `no-store`.
+PUT mengirim multipart berikut, masing-masing maksimal sekali:
+
+| Field | Isi |
+| --- | --- |
+| `version` | Versi terakhir yang ditinjau, sebagai string desimal. |
+| `imageAlt` | Teks alternatif setelah trim, 1–300 karakter. |
+| `linkUrl` | URL HTTP(S) atau path internal setelah trim, maksimal 2048 karakter; `""` untuk melepas link. |
+| `openInNewTab` | Otomatis `"true"` jika link terisi, `"false"` jika kosong. |
+| `image` | File; wajib untuk simpan pertama, opsional setelahnya. |
+
+Batas total BFF tetap **6 MiB** untuk CTA (header dan stream, termasuk chunked),
+berbeda dari **11 MiB** untuk dua route banner isi artikel. Error API untuk file
+di atas 5 MiB berbeda dari error BFF untuk total multipart. Profil dan aset
+artikel tetap 6 MiB; JSON artikel tetap 4 MiB.
+
+Jika terjadi konflik versi, form mempertahankan isian dan memperlihatkan hasil
+GET server terpisah. Pilih **Pakai versi server** dan konfirmasi untuk membuang
+isian lokal, atau **Pertahankan isian saya** untuk meninjau pratinjau dengan
+baseline baru (tanpa file lokal, gambar mengikuti baseline baru). Tidak ada PUT
+sampai editor menekan **Simpan perubahan** lagi. Pada hasil ambigu, pilih
+**Periksa pengaturan tersimpan** dahulu; GET tidak menyimpan ulang dan tidak
+mengonfirmasi keberhasilan PUT. Form memperingatkan editor saat meninggalkan
+perubahan lokal dan menahan navigasi saat menyimpan.
+
+```sh
+pnpm --filter cms typecheck
+pnpm --filter cms build
+pnpm --filter cms test:http
+CHROME_BIN=/path/to/chrome node apps/cms/test/sidebar-cta-browser.mjs
+CHROME_BIN=/path/to/chrome node apps/cms/test/banner-browser.mjs
+CHROME_BIN=/path/to/chrome node apps/cms/test/article-revision-browser.mjs
+git diff --check
+```
+
+Fixture memakai Nitro hasil build dan API loopback sintetis. Smoke CTA menyimpan
+screenshot form dan review konflik 390/1440 ke direktori temp
+`cms-sidebar-cta-artifacts` (override `SIDEBAR_CTA_BROWSER_ARTIFACTS`). Matriks:
+320, 390, 768, 1023, 1024, 1280, 1440 px dan 1280×540. Tidak ada frame Figma
+untuk halaman ini; pembandingnya shell CMS existing.
+
+Urutan rilis: migration `20261224120000_article_sidebar_cta_settings` → API →
+CMS → konfigurasi awal → integrasi web publik. Menyimpan di CMS belum mengubah
+gambar situs publik. Lihat [kontrak API](../api/README.md#cta-sidebar-artikel-global).
+
 ## Status UI create artikel
+
+### Gambar mobile untuk banner artikel
+
+Gambar mobile opsional tersedia di **Buat banner**, **Edit banner**, dan
+**+ Tambah banner** dari editor artikel. Pilih JPEG, PNG, atau WebP yang tidak
+kosong (maksimal 5 MiB per file). File baru dipratinjau lokal dan hanya diunggah
+saat simpan. Isi alt untuk gambar mobile baru atau untuk memperbarui alt yang
+sudah tersimpan. Alt di-trim, maksimal 300 karakter, dan bukan teks overlay.
+
+Pada halaman Buat/Edit, tombol **Desktop** dan **Mobile** memilih pratinjau tanpa
+bergantung pada lebar CMS. Pratinjau mobile hanya memuat gambar tanpa crop, atau
+keterangan fallback jika kosong. Edit berlaku untuk semua artikel pemakai banner.
+**Hapus gambar mobile** menandai pelepasan saat simpan; **Batal hapus**
+mengembalikan layar sebelumnya. Membatalkan penggantian mengembalikan gambar
+tersimpan dan alt sebelum penggantian. Daftar menandai banner dengan gambar
+mobile; editor memilih banner baru dari respons server. Artikel dan draft tetap
+menyimpan `bannerId`, bukan file atau URL preview.
+
+- `POST /api/cms/banners`: multipart `title`, `description`, `image`, dan
+  opsional pasangan `mobileImage` + `mobileImageAlt`.
+- `PUT /api/cms/banners/:id`: multipart `title`, `description`, serta hanya
+  field gambar/alt yang berubah. Alt saja berlaku bila sudah ada gambar mobile.
+  Penghapusan mengirim `removeMobileImage=true` tanpa file atau alt mobile.
+- Hanya dua route banner itu menerima multipart total 11 MiB, termasuk chunked.
+  Profil dan upload aset artikel tetap 6 MiB, JSON artikel tetap 4 MiB. `413`
+  per file dari API muncul di field terkait; `413` BFF memakai pesan total upload.
+
+Jika gagal, isian dan file dipertahankan. Jika hasil belum pasti, **Periksa
+banner tersimpan** membaca versi server tanpa menimpa isian. Untuk create,
+cocokkan hasil dengan teliti: judul/deskripsi bukan identitas unik. Penyimpanan
+ulang perlu tindakan eksplisit; tidak ada retry otomatis. Respons lama yang
+tidak mengonfirmasi perubahan mobile tidak dianggap sukses.
+
+```sh
+pnpm --filter cms typecheck
+pnpm --filter cms build
+CHROME_BIN= pnpm --filter cms test:http
+CHROME_BIN=/path/to/chrome node apps/cms/test/banner-browser.mjs
+```
+
+Tes memakai API simulasi di loopback; screenshot Chrome tersimpan di direktori
+temp `cms-banner-artifacts` (override `BANNER_BROWSER_ARTIFACTS`). Rilis berurutan:
+migration `20261223120000_add_article_banner_mobile_image` → API dengan kontrak
+mobile → CMS → web. Di web, target penggunaan gambar adalah di bawah 1024 px,
+tanpa CTA tambahan; bila tidak ada gambar mobile, tampilan lama dipertahankan.
+Rendering dan verifikasi web publik tidak termasuk dalam perubahan CMS ini.
 
 ### FAQ per artikel
 

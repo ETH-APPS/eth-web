@@ -62,6 +62,7 @@ model User {
   articleBanners   ArticleBanner[]       @relation("BannerCreator")
   articles         Article[]             @relation("ArticleAuthor")
   articleDrafts    ArticleDraft[]        @relation("DraftAuthor")
+  articleSidebarCtaEdits ArticleSidebarCtaSettings[]
   rmbRateSettings  RmbRateSettings[]
   createdAt       DateTime             @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime             @updatedAt @db.Timestamptz(6)
@@ -177,10 +178,25 @@ model MediaAsset {
   uploadedBy  User            @relation("MediaUploader", fields: [uploadedById], references: [id])
   articleCovers Article[]      @relation("ArticleCover")
   banner      ArticleBanner?  @relation("BannerImage")
+  mobileBanner ArticleBanner? @relation("BannerMobileImage")
+  articleSidebarCtaSettings ArticleSidebarCtaSettings[]
   createdAt   DateTime        @default(now()) @db.Timestamptz(6)
 
   @@index([uploadedById, createdAt])
   @@index([kind, createdAt])
+}
+
+model ArticleSidebarCtaSettings {
+  key          String      @id
+  imageMediaId String?     @db.Uuid
+  image        MediaAsset? @relation(fields: [imageMediaId], references: [id], onDelete: Restrict)
+  imageAlt     String?     @db.VarChar(300)
+  linkUrl      String?     @db.VarChar(2048)
+  openInNewTab Boolean     @default(false)
+  version      Int         @default(0)
+  updatedAt    DateTime    @default(now()) @updatedAt @db.Timestamptz(6)
+  updatedById  String?     @db.Uuid
+  updatedBy    User?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 model ArticleCategory {
@@ -211,6 +227,9 @@ model ArticleBanner {
   description  String       @db.Text
   imageMediaId String       @unique @db.Uuid
   image        MediaAsset   @relation("BannerImage", fields: [imageMediaId], references: [id])
+  mobileImageMediaId String? @unique @db.Uuid
+  mobileImage        MediaAsset? @relation("BannerMobileImage", fields: [mobileImageMediaId], references: [id], onDelete: Restrict)
+  mobileImageAlt     String?     @db.VarChar(300)
   isDefault    Boolean      @default(false)
   createdById  String       @db.Uuid
   createdBy    User         @relation("BannerCreator", fields: [createdById], references: [id])

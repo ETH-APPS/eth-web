@@ -70,6 +70,8 @@ export interface PublishedArticle extends Omit<ArticleCard, 'author'> {
     description: string
     isDefault: boolean
     image: ArticleMedia
+    mobileImage: ArticleMedia | null
+    mobileImageAlt: string | null
   }
 }
 

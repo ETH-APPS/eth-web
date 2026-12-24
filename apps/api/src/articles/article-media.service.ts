@@ -111,23 +111,10 @@ export class ArticleMediaService {
         const asset = await db.mediaAsset.findUnique({ where: { id } });
         if (!asset) throw new NotFoundException('Media asset not found');
 
-        // Search the stored reference fields, including unpublished and revision
-        // drafts. Substring matches deliberately err on the side of keeping files.
-        const [usage] = await db.$queryRaw<{ used: boolean }[]>`
-        SELECT (
-          EXISTS (SELECT 1 FROM "Article" WHERE "coverMediaId" = ${id}::uuid
-            OR strpos(lower("bodyHtml"), ${id.toLowerCase()}) > 0
-            OR strpos("bodyHtml", ${asset.publicUrl}) > 0)
-          OR EXISTS (SELECT 1 FROM "ArticleBanner" WHERE "imageMediaId" = ${id}::uuid)
-          OR EXISTS (SELECT 1 FROM "ArticleDraft" WHERE
-            lower("payload"->>'coverMediaId') = ${id.toLowerCase()}
-            OR strpos(lower("payload"->>'bodyHtml'), ${id.toLowerCase()}) > 0
-            OR strpos("payload"->>'bodyHtml', ${asset.publicUrl}) > 0)
-        ) AS used`;
-        if (usage?.used) {
+        if (await this.isAssetInUse(db, asset)) {
           throw new ConflictException({
             code: 'MEDIA_IN_USE',
-            message: 'Media is still used by an article, draft, or banner',
+            message: 'Media is still used by an article, draft, banner, or sidebar CTA',
           });
         }
 
@@ -148,6 +135,28 @@ export class ArticleMediaService {
       },
       { timeout: 15_000 },
     );
+  }
+
+  // Call under the exclusive reference lock. Substring matches deliberately
+  // err on the side of keeping files, including those in unpublished drafts.
+  async isAssetInUse(
+    db: Prisma.TransactionClient,
+    { id, publicUrl }: MediaAsset,
+  ) {
+    const [usage] = await db.$queryRaw<{ used: boolean }[]>`
+      SELECT (
+        EXISTS (SELECT 1 FROM "Article" WHERE "coverMediaId" = ${id}::uuid
+          OR strpos(lower("bodyHtml"), ${id.toLowerCase()}) > 0
+          OR strpos("bodyHtml", ${publicUrl}) > 0)
+        OR EXISTS (SELECT 1 FROM "ArticleBanner" WHERE "imageMediaId" = ${id}::uuid
+          OR "mobileImageMediaId" = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM "ArticleSidebarCtaSettings" WHERE "imageMediaId" = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM "ArticleDraft" WHERE
+          lower("payload"->>'coverMediaId') = ${id.toLowerCase()}
+          OR strpos(lower("payload"->>'bodyHtml'), ${id.toLowerCase()}) > 0
+          OR strpos("payload"->>'bodyHtml', ${publicUrl}) > 0)
+      ) AS used`;
+    return usage.used;
   }
 
   async createAsset(
@@ -172,8 +181,13 @@ export class ArticleMediaService {
     file: Express.Multer.File | undefined,
   ): Promise<UploadedArticleImage> {
     const field = kind === MediaKind.BANNER_ILLUSTRATION ? 'image' : 'file';
-    const { file: image, ...details } = await validateImage(file, field);
+    return this.uploadValidatedImage(kind, await validateImage(file, field));
+  }
 
+  async uploadValidatedImage(
+    kind: MediaKind,
+    { file: image, ...details }: Awaited<ReturnType<typeof validateImage>>,
+  ): Promise<UploadedArticleImage> {
     const folder =
       kind === MediaKind.ARTICLE_COVER
         ? 'covers'
@@ -201,7 +215,7 @@ export class ArticleMediaService {
       await this.storage.remove(objectKey);
     } catch (error) {
       this.logger.error(
-        `Failed to remove article object after database failure: ${objectKey}`,
+        `Failed to clean up article object: ${objectKey}`,
         error instanceof Error ? error.stack : undefined,
       );
     }

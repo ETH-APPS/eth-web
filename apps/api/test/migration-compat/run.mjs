@@ -39,15 +39,26 @@ function sanitized(text = '') {
 const [baseline, candidate, ...flags] = process.argv.slice(2);
 const checkApi = flags.includes('--check-api');
 const offline = flags.includes('--offline-verified-lockfile');
+const scenarioFile = flags.includes('--sidebar-cta')
+  ? 'sidebar-cta.compat-spec.ts'
+  : flags.includes('--banner')
+    ? 'banner.compat-spec.ts'
+    : 'glossary.compat-spec.ts';
 const sha = /^[0-9a-f]{40}$/;
 assert.ok(
   sha.test(baseline) &&
     sha.test(candidate) &&
     flags.every((flag) =>
-      ['--check-api', '--offline-verified-lockfile'].includes(flag),
+      [
+        '--check-api',
+        '--offline-verified-lockfile',
+        '--banner',
+        '--sidebar-cta',
+      ].includes(flag),
     ) &&
+    !(flags.includes('--banner') && flags.includes('--sidebar-cta')) &&
     new Set(flags).size === flags.length,
-  'Usage: node apps/api/test/migration-compat/run.mjs BASELINE_SHA CANDIDATE_SHA [--check-api] [--offline-verified-lockfile]',
+  'Usage: node apps/api/test/migration-compat/run.mjs BASELINE_SHA CANDIDATE_SHA [--banner | --sidebar-cta] [--check-api] [--offline-verified-lockfile]',
 );
 
 const scratch = await realpath(
@@ -113,7 +124,7 @@ async function version(role, revision) {
   }
   const testDir = join(api, 'test/migration-compat');
   await mkdir(testDir, { recursive: true });
-  for (const file of ['vitest.config.ts', 'glossary.compat-spec.ts']) {
+  for (const file of ['vitest.config.ts', scenarioFile]) {
     await copyFile(join(harness, file), join(testDir, file));
   }
   const args = ['install', '--frozen-lockfile'];
@@ -384,6 +395,7 @@ try {
         'run',
         '--config',
         'test/migration-compat/vitest.config.ts',
+        `test/migration-compat/${scenarioFile}`,
       ],
       {
         COMPAT_PHASE: phase,

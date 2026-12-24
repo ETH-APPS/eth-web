@@ -20,9 +20,11 @@ const navigationIcons: Record<CmsNavigationItem['icon'], Component> = {
   cuboid: Cuboid,
 }
 
-function isCurrent(to: string) {
-  return route.path === to || route.path === `${to}/create`
-}
+const navigationItems = cmsNavigation.flatMap(group => group.items)
+const activePath = computed(() => navigationItems.reduce((best, { to }) => {
+  const matches = route.path === to || route.path.startsWith(`${to}/`)
+  return matches && to.length > best.length ? to : best
+}, ''))
 </script>
 
 <template>
@@ -36,8 +38,8 @@ function isCurrent(to: string) {
           <NuxtLink
             :to="item.to"
             class="active:translate-y-px"
-            :class="[itemClasses, item.icon === 'glossary' ? 'min-h-11 lg:min-h-9' : 'min-h-9', isCurrent(item.to) ? 'bg-primary-500 text-white shadow-sm hover:text-primary-50' : 'text-black hover:text-primary-600']"
-            :aria-current="route.path === item.to ? 'page' : undefined"
+            :class="[itemClasses, item.to === '/articles/sidebar-cta' ? 'min-h-11' : item.icon === 'glossary' ? 'min-h-11 lg:min-h-9' : 'min-h-9', activePath === item.to ? 'bg-primary-500 text-white shadow-sm hover:text-primary-50' : 'text-black hover:text-primary-600']"
+            :aria-current="activePath === item.to ? (route.path === item.to ? 'page' : 'location') : undefined"
           >
             <component :is="navigationIcons[item.icon]" :size="16" :stroke-width="1.75" aria-hidden="true" />
             <span>{{ item.label }}</span>

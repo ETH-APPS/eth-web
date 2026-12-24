@@ -13,6 +13,7 @@ import {
   Put,
   Query,
   UploadedFile,
+  UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -22,11 +23,15 @@ import {
   ApiConflictResponse,
   ApiConsumes,
   ApiExtraModels,
+  ApiInternalServerErrorResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiPayloadTooLargeResponse,
   ApiTags,
+  ApiUnsupportedMediaTypeResponse,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import type { AuthUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -58,7 +63,20 @@ import {
   PublishNewArticleDto,
   UpdateArticleDto,
 } from './dto/create-article.dto.js';
-import { CreateBannerDto } from './dto/create-banner.dto.js';
+import {
+  CreateBannerDto,
+  UpdateBannerDto,
+  type BannerFiles,
+} from './dto/create-banner.dto.js';
+import { BannerUploadInterceptor } from './banner-upload.interceptor.js';
+import { ArticleSidebarCtaUploadInterceptor } from './article-sidebar-cta-upload.interceptor.js';
+import { ArticleSidebarCtaService } from './article-sidebar-cta.service.js';
+import {
+  CmsArticleSidebarCtaResponseDto,
+  maxSidebarCtaVersion,
+  PublicArticleSidebarCtaResponseDto,
+  UpdateArticleSidebarCtaDto,
+} from './dto/article-sidebar-cta.dto.js';
 import { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
 import { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
 import {
@@ -82,6 +100,27 @@ import {
 
 const uploadOptions = { limits: { fileSize: 5 * 1024 * 1024, files: 1 } };
 
+const bannerMultipartProperties = {
+  title: { type: 'string', maxLength: 180 },
+  description: { type: 'string', maxLength: 1000 },
+  image: {
+    type: 'string',
+    format: 'binary',
+    description: 'Desktop JPEG, PNG or WebP, at most 5 MiB.',
+  },
+  mobileImage: {
+    type: 'string',
+    format: 'binary',
+    description:
+      'Optional mobile JPEG, PNG or WebP, at most 5 MiB. Requires mobileImageAlt.',
+  },
+  mobileImageAlt: {
+    type: 'string',
+    maxLength: 300,
+    description: 'Trimmed, nonblank. Not allowed without a mobile image.',
+  },
+};
+
 @Controller()
 export class ArticleController {
   constructor(
@@ -89,7 +128,133 @@ export class ArticleController {
     private readonly drafts: ArticleDraftService,
     private readonly cms: ArticleCmsService,
     private readonly media: ArticleMediaService,
+    private readonly sidebarCta: ArticleSidebarCtaService,
   ) {}
+
+  @Get('article-sidebar-cta')
+  @Header('Cache-Control', 'no-store')
+  @ApiTags('Article sidebar CTA')
+  @ApiOperation({
+    summary: 'Read the global article sidebar CTA',
+    description:
+      'An initialized setting without an image returns data: null. Storage/database errors are not an unconfigured state.',
+  })
+  @ApiExtraModels(PublicArticleSidebarCtaResponseDto, MediaAssetResponseDto)
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      required: ['request_id', 'data'],
+      properties: {
+        request_id: { type: 'string' },
+        data: {
+          anyOf: [
+            { $ref: getSchemaPath(PublicArticleSidebarCtaResponseDto) },
+            { type: 'object', nullable: true, enum: [null] },
+          ],
+        },
+      },
+    },
+  })
+  @ApiInternalServerErrorResponse({ type: ApiErrorResponseDto })
+  getPublicSidebarCta() {
+    return this.sidebarCta.getPublic();
+  }
+
+  @Get('cms/article-sidebar-cta')
+  @CmsAccess()
+  @Header('Cache-Control', 'no-store')
+  @ApiTags('Article sidebar CTA')
+  @ApiOperation({
+    summary: 'Read global settings to edit',
+    description:
+      'Initial state has version 0 and null image, alt, link and editor; openInNewTab is false.',
+  })
+  @ApiExtraModels(MediaAssetResponseDto)
+  @ApiDataResponse(200, CmsArticleSidebarCtaResponseDto)
+  @ApiInternalServerErrorResponse({ type: ApiErrorResponseDto })
+  getCmsSidebarCta() {
+    return this.sidebarCta.getCms();
+  }
+
+  @Put('cms/article-sidebar-cta')
+  @CmsAccess()
+  @Header('Cache-Control', 'no-store')
+  @ApiTags('Article sidebar CTA')
+  @UseInterceptors(ArticleSidebarCtaUploadInterceptor)
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary: 'Save global settings using the last read version',
+    description:
+      'Send each field at most once (one file, up to four 8 KiB text fields, five parts total). No key, editor, remove action, target or rel accepted. A stale version returns ARTICLE_SIDEBAR_CTA_VERSION_CONFLICT; read the current settings before saving again.',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['version', 'imageAlt'],
+      properties: {
+        version: {
+          type: 'integer',
+          minimum: 0,
+          maximum: maxSidebarCtaVersion,
+          description: 'Decimal integer from the last CMS response.',
+        },
+        imageAlt: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 300,
+          description: 'Nonblank after trimming.',
+        },
+        image: {
+          type: 'string',
+          format: 'binary',
+          description:
+            'JPEG, PNG or WebP, at most 5 MiB. Required on first save; omission keeps the saved image.',
+          example: 'sidebar.webp',
+        },
+        linkUrl: {
+          type: 'string',
+          maxLength: 2048,
+          description:
+            'Trimmed HTTP(S) URL with hostname or internal path starting with one slash. Query/hash are allowed. No control characters, internal whitespace, backslashes or malformed URLs. Omission keeps the existing link; blank removes it.',
+          example: 'https://wa.me/6212345?text=Halo%20ETH',
+        },
+        openInNewTab: {
+          type: 'string',
+          enum: ['true', 'false'],
+          description:
+            'Omission preserves the setting if the final link exists; without a link it is reset to false and explicit true is invalid.',
+        },
+      },
+      example: {
+        version: 0,
+        imageAlt: 'Konsultasi impor dengan ETH Cargo',
+        image: 'sidebar.webp',
+        linkUrl: '/layanan#konsultasi',
+        openInNewTab: 'false',
+      },
+    },
+  })
+  @ApiDataResponse(200, CmsArticleSidebarCtaResponseDto)
+  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiConflictResponse({
+    type: ApiErrorResponseDto,
+    description: 'ARTICLE_SIDEBAR_CTA_VERSION_CONFLICT',
+  })
+  @ApiPayloadTooLargeResponse({
+    type: ApiErrorResponseDto,
+    description:
+      'PAYLOAD_TOO_LARGE with fields.image: [MAX_SIZE] for files over 5 MiB.',
+  })
+  @ApiUnsupportedMediaTypeResponse({ type: ApiErrorResponseDto })
+  @ApiInternalServerErrorResponse({ type: ApiErrorResponseDto })
+  updateSidebarCta(
+    @CurrentUser() user: AuthUser,
+    @Body() input: UpdateArticleSidebarCtaDto,
+    @UploadedFile() image?: Express.Multer.File,
+  ) {
+    return this.sidebarCta.update(user.id, input, image);
+  }
 
   @Get('article-homepage')
   @ApiTags('Articles')
@@ -327,18 +492,14 @@ export class ArticleController {
   @Post('cms/banners')
   @CmsAccess()
   @ApiTags('Article banners')
-  @UseInterceptors(FileInterceptor('image', uploadOptions))
+  @UseInterceptors(BannerUploadInterceptor)
   @ApiConsumes('multipart/form-data')
   @ApiOperation({ summary: 'Create an article banner and upload its image' })
   @ApiBody({
     schema: {
       type: 'object',
       required: ['title', 'description', 'image'],
-      properties: {
-        title: { type: 'string', maxLength: 180 },
-        description: { type: 'string', maxLength: 1000 },
-        image: { type: 'string', format: 'binary' },
-      },
+      properties: bannerMultipartProperties,
     },
   })
   @ApiDataResponse(201, ArticleBannerResponseDto)
@@ -347,28 +508,32 @@ export class ArticleController {
   createBanner(
     @CurrentUser() user: AuthUser,
     @Body() input: CreateBannerDto,
-    @UploadedFile() image?: Express.Multer.File,
+    @UploadedFiles() files?: BannerFiles,
   ) {
-    return this.articles.createBanner(user.id, input, image);
+    return this.articles.createBanner(user.id, input, files);
   }
 
   @Put('cms/banners/:id')
   @CmsAccess()
   @ApiTags('Article banners')
-  @UseInterceptors(FileInterceptor('image', uploadOptions))
+  @UseInterceptors(BannerUploadInterceptor)
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
-    summary:
-      'Replace an article banner text; upload a new image only when image is sent',
+    summary: 'Update a reusable article banner',
+    description:
+      'Omitting either file retains that image. Omitted alt is retained unless removing mobile. A new mobile file requires new alt; alt alone requires an existing mobile image. Duplicate parts are rejected.',
   })
   @ApiBody({
     schema: {
       type: 'object',
       required: ['title', 'description'],
       properties: {
-        title: { type: 'string', maxLength: 180 },
-        description: { type: 'string', maxLength: 1000 },
-        image: { type: 'string', format: 'binary' },
+        ...bannerMultipartProperties,
+        removeMobileImage: {
+          type: 'boolean',
+          description:
+            'Send literal true or false. True clears both mobile fields and cannot be combined with mobileImage or mobileImageAlt. False preserves normal update behavior.',
+        },
       },
     },
   })
@@ -379,10 +544,10 @@ export class ArticleController {
   updateBanner(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() input: CreateBannerDto,
-    @UploadedFile() image?: Express.Multer.File,
+    @Body() input: UpdateBannerDto,
+    @UploadedFiles() files?: BannerFiles,
   ) {
-    return this.articles.updateBanner(user.id, id, input, image);
+    return this.articles.updateBanner(user.id, id, input, files);
   }
 
   @Delete('cms/banners/:id')
@@ -390,7 +555,7 @@ export class ArticleController {
   @ApiTags('Article banners')
   @ApiOperation({
     summary:
-      'Delete an article banner that no article uses; its image object is kept',
+      'Delete an article banner that no article uses; both image objects are kept',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ type: ApiErrorResponseDto })

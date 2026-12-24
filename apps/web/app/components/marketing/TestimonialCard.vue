@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import googleLogo from '~/assets/images/marketing/google.png'
+import type { TestimonialPhoto } from '~/data/homeGoogleReviews'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   name: string
   reviewSource: string
-  reviewDate: string
   content: string
   avatar: string
   stars: number
   reviewUrl: string
-  attachments?: number
-}>(), {
-  attachments: 0,
-})
+  photo?: TestimonialPhoto
+  isMarqueeCopy?: boolean
+}>()
+
+const emit = defineEmits<{
+  openPhoto: [photo: TestimonialPhoto, name: string]
+}>()
 
 const avatarFailed = ref(false)
 const avatarImage = useTemplateRef<HTMLImageElement>('avatarImage')
@@ -38,8 +41,7 @@ const optimizedAvatar = computed(() => {
 
 <template>
   <article
-    class="w-[350px] shrink-0 rounded-2xl border border-border-300 bg-bg-0 p-4"
-    :class="attachments > 0 ? 'min-h-[212px]' : 'min-h-[152px]'"
+    class="flex w-[min(350px,calc(100vw_-_32px))] shrink-0 flex-col rounded-2xl border border-border-300 bg-bg-0 p-4"
   >
     <div class="flex items-start gap-3">
       <img
@@ -71,10 +73,12 @@ const optimizedAvatar = computed(() => {
           <a
             :href="reviewUrl"
             target="_blank"
-            rel="noopener noreferrer"
+            rel="noopener noreferrer nofollow"
             title="Lihat di Google Maps"
+            :tabindex="isMarqueeCopy ? -1 : undefined"
             :aria-label="`Baca ulasan ${name} di Google Maps`"
             class="shrink-0 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+            @mousedown="isMarqueeCopy && $event.preventDefault()"
           >
             <img :src="googleLogo" alt="Google" width="24" height="24" loading="lazy" class="size-6 object-contain">
           </a>
@@ -105,29 +109,34 @@ const optimizedAvatar = computed(() => {
               <use href="#testimonial-star" />
             </svg>
           </div>
-          <p class="shrink-0 text-[11px] font-medium text-text-tertiary lg:font-normal">
-            {{ reviewDate }}
-          </p>
         </div>
-
-        <p class="mt-3 line-clamp-4 text-[13px] font-normal leading-[1.45] whitespace-pre-line text-text-tertiary">
-          {{ content }}
-        </p>
       </div>
     </div>
 
-    <div
-      v-if="attachments > 0"
-      class="mt-3 flex gap-2"
-      role="group"
-      aria-label="Lampiran ulasan"
-    >
-      <div
-        v-for="attachment in attachments"
-        :key="attachment"
-        aria-hidden="true"
-        class="h-[50px] w-[100px] rounded-lg bg-bg-100"
-      />
+    <p class="mt-3 line-clamp-4 text-left text-[13px] font-normal leading-[1.45] whitespace-pre-line text-text-tertiary">
+      {{ content }}
+    </p>
+
+    <div v-if="photo" class="mt-auto pt-3">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        :aria-label="`Perbesar foto ulasan ${name}`"
+        :tabindex="isMarqueeCopy ? -1 : undefined"
+        class="block aspect-[3/2] w-32 cursor-zoom-in overflow-hidden rounded-lg border border-border-300 bg-bg-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+        @mousedown="isMarqueeCopy && $event.preventDefault()"
+        @click="emit('openPhoto', photo, name)"
+      >
+        <img
+          :src="photo.src"
+          :width="photo.width"
+          :height="photo.height"
+          alt=""
+          loading="lazy"
+          decoding="async"
+          class="size-full object-cover"
+        >
+      </button>
     </div>
   </article>
 </template>

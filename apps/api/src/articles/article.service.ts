@@ -7,11 +7,16 @@ import { isDeepStrictEqual } from 'node:util';
 import { MediaKind, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { fieldValidationException } from '../http/validation-exception.js';
-import { ArticleMediaService } from './article-media.service.js';
+import {
+  ArticleMediaService,
+  type UploadedArticleImage,
+} from './article-media.service.js';
+import { validateImage } from '../media/validate-image.js';
 import { lockArticleMediaReferences } from './article-media-reference-lock.js';
 import {
   articleInclude,
   articleCardSelect,
+  bannerInclude,
   toArticleCardResponse,
   toArticleResponse,
   toBannerResponse,
@@ -23,7 +28,11 @@ import type {
   CreateArticleDto,
   UpdateArticleDto,
 } from './dto/create-article.dto.js';
-import type { CreateBannerDto } from './dto/create-banner.dto.js';
+import type {
+  BannerFiles,
+  CreateBannerDto,
+  UpdateBannerDto,
+} from './dto/create-banner.dto.js';
 import type { UpdateTaxonomyDto } from './dto/update-taxonomy.dto.js';
 import type { CreateTaxonomyDto } from './dto/create-taxonomy.dto.js';
 import type {
@@ -204,7 +213,7 @@ export class ArticleService {
   async listBanners() {
     const values = await this.prisma.articleBanner.findMany({
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
-      include: { image: true },
+      include: bannerInclude,
     });
     return values.map(toBannerResponse);
   }
@@ -212,96 +221,174 @@ export class ArticleService {
   async createBanner(
     createdById: string,
     input: CreateBannerDto,
-    file: Express.Multer.File | undefined,
+    files: BannerFiles | undefined,
   ) {
-    const title = input.title.trim();
-    const description = input.description.trim();
-    for (const [field, value] of Object.entries({ title, description })) {
-      if (!value) throw fieldValidationException({ [field]: ['REQUIRED'] });
-    }
-    const uploaded = await this.media.uploadImage(
-      MediaKind.BANNER_ILLUSTRATION,
-      file,
-    );
-    try {
-      const banner = await this.prisma.$transaction(async (transaction) => {
-        const image = await transaction.mediaAsset.create({
-          data: {
-            ...uploaded,
-            kind: MediaKind.BANNER_ILLUSTRATION,
-            uploadedById: createdById,
-          },
-        });
-        return transaction.articleBanner.create({
-          data: {
-            title,
-            description,
-            imageMediaId: image.id,
-            createdById,
-          },
-          include: { image: true },
-        });
-      });
-      return toBannerResponse(banner);
-    } catch (error) {
-      await this.media.discard(uploaded.objectKey);
-      throw error;
-    }
+    return this.saveBanner(createdById, input, files);
   }
 
   async updateBanner(
     updatedById: string,
     bannerId: string,
-    input: CreateBannerDto,
-    file: Express.Multer.File | undefined,
+    input: UpdateBannerDto,
+    files: BannerFiles | undefined,
+  ) {
+    return this.saveBanner(updatedById, input, files, bannerId);
+  }
+
+  private async saveBanner(
+    userId: string,
+    input: UpdateBannerDto,
+    files: BannerFiles | undefined,
+    bannerId?: string,
   ) {
     const title = input.title.trim();
     const description = input.description.trim();
     for (const [field, value] of Object.entries({ title, description })) {
       if (!value) throw fieldValidationException({ [field]: ['REQUIRED'] });
     }
-    const existing = await this.prisma.articleBanner.findUnique({
-      where: { id: bannerId },
-      include: { image: true },
-    });
-    if (!existing) throw new NotFoundException('Article banner not found');
-
-    const uploaded = file
-      ? await this.media.uploadImage(MediaKind.BANNER_ILLUSTRATION, file)
-      : undefined;
-    try {
-      const banner = await this.prisma.$transaction(async (transaction) => {
-        const image = uploaded
-          ? await transaction.mediaAsset.create({
-              data: {
-                ...uploaded,
-                kind: MediaKind.BANNER_ILLUSTRATION,
-                uploadedById: updatedById,
-              },
-            })
-          : undefined;
-        const updated = await transaction.articleBanner.update({
-          where: { id: bannerId },
-          data: {
-            title,
-            description,
-            ...(image ? { imageMediaId: image.id } : {}),
-          },
-          include: { image: true },
-        });
-        if (image) {
-          await transaction.mediaAsset.delete({
-            where: { id: existing.imageMediaId },
-          });
-        }
-        return updated;
+    const desktop = files?.image?.[0];
+    const mobile = files?.mobileImage?.[0];
+    const { removeMobileImage, mobileImageAlt } = input;
+    if (removeMobileImage && mobile) {
+      throw fieldValidationException({
+        mobileImage: ['CONFLICTS_WITH_REMOVE'],
       });
-      if (uploaded) await this.media.discard(existing.image.objectKey);
-      return toBannerResponse(banner);
+    }
+    if (mobile && !mobileImageAlt) {
+      throw fieldValidationException({ mobileImageAlt: ['REQUIRED'] });
+    }
+    if (
+      mobileImageAlt !== undefined &&
+      (removeMobileImage || (!bannerId && !mobile))
+    ) {
+      throw fieldValidationException({
+        mobileImageAlt: ['MOBILE_IMAGE_REQUIRED'],
+      });
+    }
+    if (bannerId) {
+      const existing = await this.prisma.articleBanner.findUnique({
+        where: { id: bannerId },
+        select: { mobileImageMediaId: true },
+      });
+      if (!existing) throw new NotFoundException('Article banner not found');
+      if (
+        mobileImageAlt !== undefined &&
+        !mobile &&
+        !existing.mobileImageMediaId
+      ) {
+        throw fieldValidationException({
+          mobileImageAlt: ['MOBILE_IMAGE_REQUIRED'],
+        });
+      }
+    }
+
+    const validatedDesktop =
+      desktop || !bannerId ? await validateImage(desktop, 'image') : undefined;
+    const validatedMobile = mobile
+      ? await validateImage(mobile, 'mobileImage')
+      : undefined;
+
+    const uploaded: UploadedArticleImage[] = [];
+    const kind = MediaKind.BANNER_ILLUSTRATION;
+    const upload = async (
+      image: Awaited<ReturnType<typeof validateImage>> | undefined,
+    ) => {
+      if (!image) return undefined;
+      const asset = await this.media.uploadValidatedImage(kind, image);
+      uploaded.push(asset);
+      return asset;
+    };
+    const persist = async () => {
+      const desktopUpload = await upload(validatedDesktop);
+      const mobileUpload = await upload(validatedMobile);
+      return this.prisma.$transaction(async (db) => {
+        // Serialize replacements against the row (including desktop-only writers).
+        // Use the existing exclusive lock before checking non-FK media references.
+        const replacesMedia = Boolean(
+          bannerId && (desktopUpload || mobileUpload || removeMobileImage),
+        );
+        if (replacesMedia) await lockArticleMediaReferences(db, 'delete-asset');
+
+        let existing;
+        if (bannerId) {
+          await db.$queryRaw`SELECT id FROM "ArticleBanner" WHERE id = ${bannerId}::uuid FOR UPDATE`;
+          existing = await db.articleBanner.findUnique({
+            where: { id: bannerId },
+            include: bannerInclude,
+          });
+          if (!existing)
+            throw new NotFoundException('Article banner not found');
+          if (
+            mobileImageAlt !== undefined &&
+            !mobileUpload &&
+            !existing.mobileImage
+          ) {
+            throw fieldValidationException({
+              mobileImageAlt: ['MOBILE_IMAGE_REQUIRED'],
+            });
+          }
+        }
+
+        const createAsset = (asset: UploadedArticleImage) =>
+          db.mediaAsset.create({
+            data: { ...asset, kind, uploadedById: userId },
+          });
+        const image = desktopUpload
+          ? await createAsset(desktopUpload)
+          : undefined;
+        const mobileImage = mobileUpload
+          ? await createAsset(mobileUpload)
+          : undefined;
+        const text = { title, description };
+        const mobileFields = removeMobileImage
+          ? { mobileImageMediaId: null, mobileImageAlt: null }
+          : { mobileImageMediaId: mobileImage?.id, mobileImageAlt };
+        if (!existing) {
+          const banner = await db.articleBanner.create({
+            data: {
+              ...text,
+              ...mobileFields,
+              imageMediaId: image!.id,
+              createdById: userId,
+            },
+            include: bannerInclude,
+          });
+          return { banner, discarded: [] };
+        }
+
+        const banner = await db.articleBanner.update({
+          where: { id: existing.id },
+          data: { ...text, ...mobileFields, imageMediaId: image?.id },
+          include: bannerInclude,
+        });
+        const discarded: string[] = [];
+        const replaced = [
+          image ? existing.image : null,
+          mobileImage || removeMobileImage ? existing.mobileImage : null,
+        ].filter((asset) => asset !== null);
+        for (const asset of replaced) {
+          if (discarded.includes(asset.objectKey)) continue;
+          if (!(await this.media.isAssetInUse(db, asset))) {
+            await db.mediaAsset.delete({ where: { id: asset.id } });
+            discarded.push(asset.objectKey);
+          }
+        }
+        return { banner, discarded };
+      });
+    };
+
+    let result: Awaited<ReturnType<typeof persist>>;
+    try {
+      result = await persist();
     } catch (error) {
-      if (uploaded) await this.media.discard(uploaded.objectKey);
+      await Promise.all(
+        uploaded.map(({ objectKey }) => this.media.discard(objectKey)),
+      );
       throw error;
     }
+    // After commit, a cleanup failure must never roll back uploads now in use.
+    await Promise.all(result.discarded.map((key) => this.media.discard(key)));
+    return toBannerResponse(result.banner);
   }
 
   async deleteBanner(bannerId: string) {

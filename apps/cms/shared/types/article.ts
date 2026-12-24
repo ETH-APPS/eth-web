@@ -39,6 +39,8 @@ export interface ArticleBanner {
   description: string
   isDefault: boolean
   image: ArticleMedia
+  mobileImage: ArticleMedia | null
+  mobileImageAlt: string | null
 }
 
 export interface ArticleAuthor {

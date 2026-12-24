@@ -1,24 +1,56 @@
 import type { AxiosInstance } from 'axios'
 import type { ApiEnvelope } from '#shared/types/api'
-import type { ArticleFaq, ArticleHomepage, ArticleList, PublishedArticle } from '#shared/types/article'
+import type { ArticleFaq, ArticleHomepage, ArticleList, ArticleMedia, PublishedArticle } from '#shared/types/article'
+
+type ArticleDetailPayload = Omit<PublishedArticle, 'faq' | 'banner'> & {
+  faq?: unknown
+  banner: Omit<PublishedArticle['banner'], 'mobileImage' | 'mobileImageAlt'> & {
+    mobileImage?: unknown
+    mobileImageAlt?: unknown
+  }
+}
 
 export async function getArticleHomepage(api: AxiosInstance, signal?: AbortSignal) {
   const response = await api.get<ApiEnvelope<ArticleHomepage>>('/article-homepage', { signal })
   return response.data.data
 }
 
-export async function getArticle(api: AxiosInstance, slug: string, signal?: AbortSignal) {
-  const response = await api.get<ApiEnvelope<Omit<PublishedArticle, 'faq'> & { faq?: unknown }>>(`/articles/${encodeURIComponent(slug)}`, { signal })
+export async function getArticle(api: AxiosInstance, slug: string, signal?: AbortSignal): Promise<PublishedArticle> {
+  const response = await api.get<ApiEnvelope<ArticleDetailPayload>>(`/articles/${encodeURIComponent(slug)}`, { signal })
   const article = response.data.data
-  return { ...article, faq: isArticleFaq(article.faq) ? article.faq : null }
+  const { mobileImage, mobileImageAlt } = article.banner
+  const image = isMobileImage(mobileImage) ? mobileImage : null
+  return {
+    ...article,
+    faq: isArticleFaq(article.faq) ? article.faq : null,
+    banner: {
+      ...article.banner,
+      mobileImage: image,
+      mobileImageAlt: image && isText(mobileImageAlt) ? mobileImageAlt : null,
+    },
+  }
+}
+
+const isRecord = (entry: unknown): entry is Record<string, unknown> =>
+  typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+const isText = (entry: unknown): entry is string => typeof entry === 'string' && entry.trim() !== ''
+const isPositiveInteger = (entry: unknown): entry is number =>
+  typeof entry === 'number' && Number.isSafeInteger(entry) && entry > 0
+
+function isMobileImage(value: unknown): value is ArticleMedia {
+  if (!isRecord(value) || !isText(value.url) || !isText(value.id) || !isText(value.kind)
+    || typeof value.mimeType !== 'string' || !value.mimeType.startsWith('image/')
+    || !isPositiveInteger(value.sizeBytes) || !isPositiveInteger(value.width) || !isPositiveInteger(value.height))
+    return false
+
+  // API media is HTTP(S); also allow same-origin paths without resolving against the browser.
+  const url = value.url.trim()
+  return !url.includes('\\') && (/^\/(?!\/)/.test(url)
+    || (/^https?:\/\//i.test(url) && URL.canParse(url)))
 }
 
 // Allow older API responses without FAQ; shape checking is not HTML sanitization.
 function isArticleFaq(value: unknown): value is ArticleFaq {
-  const isRecord = (entry: unknown): entry is Record<string, unknown> =>
-    typeof entry === 'object' && entry !== null && !Array.isArray(entry)
-  const isText = (entry: unknown): entry is string => typeof entry === 'string' && entry.trim() !== ''
-
   return isRecord(value) && isText(value.subtitle)
     && (value.description === undefined || typeof value.description === 'string')
     && Array.isArray(value.items) && value.items.length > 0
