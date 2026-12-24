@@ -4,6 +4,22 @@ Lihat [kontrak pemulihan](../../docs/deployment/configuration-recovery-plan.md)
 dan [alur rilis](../../docs/deployment/release-flow.md). Paket ini tidak memasang
 atau mengaktifkan recovery di VM.
 
+## Regresi nama container
+
+Suite recovery menambah lima skenario per scope: rollback nama baru ke paket
+lama dan retry, nama salah scope, nama duplikat, nama PostgreSQL invalid, dan
+nama tetap pada migration. Jalur sukses/replay juga mencakup snapshot bernama.
+Classifier storage membaca paket versi 1 lama dan bernama tanpa perubahan schema.
+
+Jalankan `python3 deploy/tests/test_container_name_runtime.py` untuk mengecek
+perilaku Compose/DNS sungguhan. Tes ini memakai image `node:24-slim` yang sudah
+ada, jaringan internal khusus run, dan nama acak; tidak memakai nama deployment
+atau Docker socket di dalam container. Probe PostgreSQL dan tunnel di suite itu
+adalah stand-in untuk DNS, bukan koneksi ke database/tunnel operasional.
+`bash deploy/tests/test-postgres-backup.sh` menguji rename PostgreSQL 17,
+identitas mount tmpfs, discovery dengan label, dan dump/restore sentinel; nama
+volume operasional diperiksa terpisah oleh `test_compose_parity.py`.
+
 Dari root repository, dengan image lokal `node:24-slim` dan `python:3.12-slim`,
 jalankan `bash deploy/tests/test-config-recovery.sh`. Skenario launcher dan
 validasi paket berjalan di Linux dengan `--network none`, tanpa Docker socket

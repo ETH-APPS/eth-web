@@ -9,7 +9,8 @@ import { createHash } from 'node:crypto'
 const scenario = process.env.SCENARIO
 const recovery = scenario.includes('_recovery_')
 const recoveryBootstrapSuccess = scenario.endsWith('_recovery_bootstrap_success')
-const recoverySuccess = scenario.endsWith('_recovery_success') || recoveryBootstrapSuccess
+const nameTransition = scenario.endsWith('_recovery_name_transition')
+const recoverySuccess = scenario.endsWith('_recovery_success') || recoveryBootstrapSuccess || nameTransition
 const v2 = process.env.V2 === '1'
 const stagingTransition = scenario === 'mixed_staging_v2'
 const stagingStack = v2 && scenario.startsWith('staging_')
@@ -275,12 +276,21 @@ const model=(project,tag,old)=>{
   if(web){environment={NUXT_API_BASE_URL:old?'http://api-old:3001':'http://api:3001',NUXT_PUBLIC_SITE_URL:old?'https://old.example':'https://dummy.example',NUXT_DUCKING_SIGNING_SECRET:scope==='production'?'new-fixture':'fixture'};}
   const healthcheck={test:['CMD','node','-e',"fetch('http://127.0.0.1:"+(name==='api'?'3001/health':'3000/api/health')+"').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval:old?'15s':'30s',retries:5};
   services[name]={image:name==='postgres'?'postgres:17-bookworm':repo[name]+':'+tag,environment:Object.fromEntries(Object.entries(environment).map(([k,v])=>[k,v.replaceAll('$','$$$$')])),networks:nets,healthcheck,restart:'unless-stopped',logging:{driver:'json-file',options:{'max-size':'10m','max-file':'3'}}};
+  if(!old&&name!=='migrate') {
+   const prefix=scope==='production'?'eth-prod':'eth-staging';
+   const suffix=web?'web':cms?name:'crm';
+   services[name].container_name=prefix+'-'+suffix+'-1';
+   if(name==='api'&&state.scenario.endsWith('_name_wrong_scope'))services[name].container_name=(scope==='production'?'eth-staging':'eth-prod')+'-api-1';
+   if(name==='api'&&state.scenario.endsWith('_name_duplicate'))services[name].container_name=prefix+'-cms-1';
+   if(name==='postgres'&&state.scenario.endsWith('_name_invalid'))services[name].container_name='foreign-postgres';
+  }
+  if(!old&&name==='migrate'&&state.scenario.endsWith('_name_migration'))services[name].container_name='migration-fixture';
  }
  return {name:project,services,networks};
 };
 const describe=(item,config)=>{
- const svc=config.services[item.service];const labels={};const name=item.project+'-'+item.service+'-1';
- const networks=Object.fromEntries(Object.entries(svc.networks).map(([k,v])=>{const name=config.networks[k].name;return [name,{NetworkID:netId(name),Aliases:[item.project+'-'+item.service+'-1',item.service,...(v?.aliases??[])]}];}));
+ const svc=config.services[item.service];const labels={};const name=svc.container_name??item.project+'-'+item.service+'-1';
+ const networks=Object.fromEntries(Object.entries(svc.networks).map(([k,v])=>{const net=config.networks[k].name;return [net,{NetworkID:netId(net),Aliases:[name,item.service,...(v?.aliases??[])]}];}));
  const image=state.images[item.image]??Object.values(state.images).find(x=>x.id===item.imageId);
  if(image)labels['org.opencontainers.image.revision']=image.revision;
  const Env=Object.entries({...Object.fromEntries(defaults.Env.map(v=>v.split('='))),...Object.fromEntries(Object.entries(svc.environment).map(([k,v])=>[k,v.replaceAll('$$','$')]))}).map(([k,v])=>k+'='+v);
@@ -419,7 +429,7 @@ if(args[0]==='compose'){
    const label='new-'+service+'-'+(++state.counter);const id=state.recovery?hash(label):label;
     const candidate=tag===state.tag;
     const healthy=!(candidate && (service==='cms'&&['bootstrap_failure','rollback','merge_rollback'].includes(state.scenario)||
-      service==='api'&&(state.scenario==='staging_api_health'||state.scenario.endsWith('_recovery_api')||state.scenario.endsWith('_avatar_remove')||state.scenario.endsWith('_replay_fail')||state.scenario.endsWith('_bootstrap'))||service==='cms'&&state.scenario.endsWith('_recovery_cms')||service==='staging-web'&&state.scenario==='staging_web_health'));
+      service==='api'&&(state.scenario==='staging_api_health'||state.scenario.endsWith('_recovery_api')||state.scenario.endsWith('_recovery_name_transition')||state.scenario.endsWith('_avatar_remove')||state.scenario.endsWith('_replay_fail')||state.scenario.endsWith('_bootstrap'))||service==='cms'&&state.scenario.endsWith('_recovery_cms')||service==='staging-web'&&state.scenario==='staging_web_health'));
     const networks={};
     let apiUrl;
     if(target[0]==='cms'){
@@ -516,7 +526,7 @@ const invoke = (revision = requestedSha) => spawnSync(runner, arguments_, {
   encoding: 'utf8', timeout: recovery ? 120_000 : 30_000,
 })
 const result = invoke()
-const final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
+let final = JSON.parse(fs.readFileSync('/test/state.json', 'utf8'))
 const output = result.stdout + result.stderr
 assert.ifError(result.error)
 assert(!output.includes(prodPassword) && !output.includes(stagePassword), 'credentials leaked to output')
@@ -568,6 +578,10 @@ if (recoverySuccess) {
         assert.equal(manifest.baseline[service].container, item.id)
         assert.equal(manifest.baseline[service].image, item.imageId)
         assert.equal(model.services[service].image, item.imageId)
+        const suffix = app === 'cms' ? service : app
+        const expectedName = item.model?.services[service].container_name
+        if (kind === 'accepted') assert.equal(expectedName, `eth-${scope === 'production' ? 'prod' : scope}-${suffix}-1`)
+        assert.equal(model.services[service].container_name, expectedName)
         assert.equal(manifest.baseline[service].revision, kind === 'accepted' ? artifactSha :
           Object.values(state.images).find(image => image.id === item.imageId).revision)
       }
@@ -604,6 +618,33 @@ if (recoverySuccess) {
     assert.deepEqual(operatorFiles.map(file => fs.readFileSync(file)), operatorBaseline)
     assert.deepEqual(state.volumes, initial.volumes)
     for (const item of Object.values(initial.containers).filter(x=>x.service==='postgres'||x.service==='cloudflared')) assert.deepEqual(state.containers[item.id], item)
+  }
+  if (nameTransition) {
+    assert.match(assertOutput(result, 1), /API\/CMS rollback succeeded from verified snapshot/)
+    assertProtected(final)
+    for (const app of Object.keys(allMarkers(requestedSha))) {
+      assert.notEqual(fs.existsSync(markerPath(app)) ? fs.readFileSync(markerPath(app), 'utf8').trim() : '', requestedSha)
+    }
+    const pointer = assertPackage('cms', 'snapshot', final, initial, requestedSha)
+    const restored = final
+    for (const [service, item] of Object.entries(members(restored, 'cms'))) {
+      assert.equal(item.model.services[service].container_name, undefined)
+      assert.equal(item.imageId, members(initial, 'cms')[service].imageId)
+    }
+    const dir = `${snapshotRoot}/cms/${pointer.attempt}/snapshot`
+    const files = ['compose.json', 'manifest.json'].map(file => `${dir}/${file}`)
+    const saved = files.map(file => fs.readFileSync(file))
+    restored.scenario = scenario.replace('_name_transition', '_success')
+    fs.writeFileSync('/test/state.json', JSON.stringify(restored))
+    assertOutput(invoke(), 0)
+    assert.deepEqual(files.map(file => fs.readFileSync(file)), saved)
+    final = read('/test/state.json')
+    assertMarkers(allMarkers(requestedSha))
+    for (const app of Object.keys(services)) assertPackage(app, 'accepted', final, restored, requestedSha, app === 'web' ? requestedSha : sha)
+    assertManifests(final, restored, requestedSha, sha, oldTag, oldSha)
+    assertProtected(final)
+    console.log(`PASS ${scenario}`)
+    process.exit(0)
   }
   assertOutput(result, 0)
   assertMarkers(allMarkers(requestedSha))
@@ -730,7 +771,7 @@ if (recovery) {
   } else {
     assert.deepEqual(final.mutations,[],output)
     const maintenance = ['rotate', 'avatar_wrong_scope', 'avatar_invalid', 'avatar_non_api', 'spaces_rotate', 'spaces_unknown'].includes(suffix)
-    assert.match(output, suffix === 'invalid' ? /invalid configuration recovery flag/ : maintenance ? /requires maintenance/ : suffix === 'drift' ? /container or image drifted/ : /not reproducible/)
+    assert.match(output, suffix === 'invalid' ? /invalid configuration recovery flag/ : maintenance ? /requires maintenance/ : suffix === 'drift' ? /container or image drifted/ : suffix === 'name_migration' ? /migration must not have a fixed container name/ : suffix.startsWith('name_') ? /container name is not allowed/ : /not reproducible/)
     if (suffix.startsWith('avatar_')) assert.match(output, /SPACES_AVATAR_PREFIX/)
     if (suffix === 'spaces_rotate') assert.match(output, /SPACES_SECRET_ACCESS_KEY/)
     if (suffix === 'spaces_unknown') assert.match(output, /SPACES_UNKNOWN_CONFIG/)

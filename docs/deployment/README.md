@@ -15,6 +15,7 @@ Checkpoint bertanggal di bawah dipertahankan sebagai riwayat.
 | [PR dan CI](../deployment-map.md#ikuti-satu-perubahan-ke-staging) | [Workflow ke runner VM](../deployment-map.md#siapa-menjalankan-apa) |
 | [Promosi artifact](../deployment-map.md#saat-kandidat-masuk-production-bedakan-tiga-identitas) | [Alur rilis teknis](release-flow.md) |
 | [Kegagalan dan recovery](../deployment-map.md#alur-kegagalan-dan-recovery) | [Kontrak konfigurasi](configuration-recovery-plan.md) |
+| Nama container | [Tabel nama dan transisi staging → production](container-names.md) |
 | [Backup](../deployment-map.md#alur-backup-database) dan [restore latihan](../deployment-map.md#alur-restore-latihan) | [Runbook backup](database-backup-offsite.md) |
 | [Maintenance storage](../deployment-map.md#alur-maintenance-storage) | [Policy, dry-run dan penerimaan](storage-lifecycle.md) |
 | Profil CMS dan upload avatar | [Persiapan env staging sebelum merge](cms-production.md#persiapan-env-avatar-sebelum-merge-staging) |

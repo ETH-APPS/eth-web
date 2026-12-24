@@ -508,7 +508,7 @@ class RetentionTests(unittest.TestCase):
         self.assertNotIn(old, [src for src, _, _ in plan.archive_manifests])
 
     def recovery_package(self, component="crm", scope="staging", role="accepted", current=1, previous=2,
-                         attempt="a" * 32):
+                         attempt="a" * 32, named=False):
         root = self.paths.state / "config-recovery"
         base = root / scope / component
         folder = base / attempt
@@ -526,6 +526,9 @@ class RetentionTests(unittest.TestCase):
             package = folder / package_role
             package.mkdir(mode=0o700)
             model = {"name": project, "services": {s: {"image": self.cmd.find(family[s], number)["Id"]} for s in services}, "networks": {}}
+            if named and package_role == "accepted":
+                assert (component, scope) == ("crm", "staging")
+                model["services"]["crm-staging"]["container_name"] = "eth-staging-crm-1"
             path = package / "compose.json"
             path.write_text(json.dumps(model))
             path.chmod(0o600)
@@ -906,10 +909,12 @@ class RetentionTests(unittest.TestCase):
                 shutil.rmtree(self.paths.state / "config-recovery")
 
     def test_current_recovery_pins_exact_images_and_predecessor_without_cross_family_fanout(self):
-        base, folder = self.recovery_package()
+        base, folder = self.recovery_package(named=True)
+        # Current explicit name and its legacy predecessor remain live references.
         # A missing local tag is valid when recovery uses the exact image ID.
         self.cmd.find("eth-crm", 1)["RepoTags"] = []
         plan = self.lifecycle.plan()
+        self.assertIn(("staging", "crm", folder.name), plan.keep_snapshots)
         for number in (1, 2):
             self.assertIn(self.cmd.find("eth-crm", number)["Id"], plan.keep)
             self.assertIn(sha(number), plan.protected_revisions)

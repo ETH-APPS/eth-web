@@ -7,6 +7,7 @@ configure() {
   case "$1/$scope" in
     cms/staging|cms/production)
       PROFILE=cms PROJECT_NAME="eth-cms-$scope" COMPOSE_PATH="/etc/eth-cms/$scope/cms.compose.yaml"
+      if [[ "$scope" == production ]]; then CMS_CONTAINER_PREFIX=eth-prod; else CMS_CONTAINER_PREFIX=eth-staging; fi
       POSTGRES_ENV_PATH="/etc/eth-cms/$scope/postgres.env"
       API_ENV_PATH="/etc/eth-cms/$scope/api.env" CMS_ENV_PATH="/etc/eth-cms/$scope/cms.env"
       CMS_NETWORK_ALIAS="cms-$scope" RELEASE_ROOT="/var/lib/eth-cms-deploy/$scope/releases" ;;
@@ -29,7 +30,7 @@ compose() (
   local HOME=/root COMPOSE_IGNORE_ORPHANS=true IMAGE_TAG="$tag"
   export HOME COMPOSE_IGNORE_ORPHANS IMAGE_TAG
   case "$PROFILE" in
-    cms) export POSTGRES_ENV_FILE="$POSTGRES_ENV_PATH" API_ENV_FILE="$API_ENV_PATH" CMS_ENV_FILE="$CMS_ENV_PATH" CMS_NETWORK_ALIAS ;;
+    cms) export POSTGRES_ENV_FILE="$POSTGRES_ENV_PATH" API_ENV_FILE="$API_ENV_PATH" CMS_ENV_FILE="$CMS_ENV_PATH" CMS_NETWORK_ALIAS CMS_CONTAINER_PREFIX ;;
     web-staging) export WEB_STAGING_ENV_FILE=/etc/eth-web/staging/ducking.env ARTICLE_NETWORK=eth-cms-staging_egress ;;
     web-production) export ARTICLE_NETWORK=eth-cms-production_egress NUXT_PUBLIC_SITE_URL="${SITE_URL:?}" NUXT_DUCKING_SIGNING_SECRET="${SIGNING_SECRET:?}" ;;
     crm-staging|crm-production) ;;
@@ -336,10 +337,21 @@ def duration(value):
     return int(sum(Decimal(number) * units[unit] for number, unit in re.findall(expr, value)))
 
 
+def approved_name(service):
+    suffix = {'staging-web': 'web', 'crm-production': 'crm', 'crm-staging': 'crm'}.get(service, service)
+    return f"eth-{'prod' if scope == 'production' else 'staging'}-{suffix}-1"
+
+
+def validate_name(data, name):
+    require('container_name' not in data or data['container_name'] == approved_name(name),
+            'container name is not allowed for component/environment')
+
+
 def service_model(model, name, frozen=False):
     data = model['services'][name]
-    allowed = {'image', 'environment', 'healthcheck', 'logging', 'networks', 'restart', 'command', 'entrypoint'}
+    allowed = {'image', 'environment', 'healthcheck', 'logging', 'networks', 'restart', 'command', 'entrypoint', 'container_name'}
     require(set(data) <= allowed | (set() if frozen else {'profiles', 'depends_on'}))
+    validate_name(data, name)
     require(data.get('command') is None and data.get('entrypoint') is None)
     require(data['restart'] in ('unless-stopped', 'always', 'no'))
     health = data['healthcheck']
@@ -384,7 +396,9 @@ def match(model, name, live, image):
     require(labels['com.docker.compose.project'] == project and labels['com.docker.compose.service'] == name
             and labels['com.docker.compose.oneoff'].lower() == 'false')
     require({k: v for k, v in labels.items() if not k.startswith('com.docker.compose.')} == (defaults.get('Labels') or {}), 'runtime application labels differ')
-    expected_name = f'{project}-{name}-1'
+    # Version 1 snapshots without container_name must replay Compose's old name.
+    # A name from one generation cannot satisfy the other generation's model.
+    expected_name = data.get('container_name', f'{project}-{name}-1')
     require(live['Name'] == '/' + expected_name)
     require(config.get('Hostname') in (expected_name, live['Id'][:12]))
     networks = network_model(model, name)
@@ -420,6 +434,8 @@ def candidate(model):
     db = None
     if component == 'cms':
         postgres, migrate = (model['services'][name] for name in ('postgres', 'migrate'))
+        validate_name(postgres, 'postgres')
+        require('container_name' not in migrate, 'migration must not have a fixed container name')
         require(migrate['image'] == 'eth-cms-api-migrate:' + sha and model_env(migrate) == model_env(model['services']['api']))
         require(postgres['image'] == 'postgres:17-bookworm')
         db = model_env(postgres)
@@ -433,6 +449,10 @@ def check_db(desired, has_apps):
     current = runtime('postgres', allow_absent=True)
     require(current or not has_apps, 'application pair has no running PostgreSQL baseline')
     if current:
+        # PostgreSQL is not part of application replay. The operator may leave
+        # its legacy name in place; identity checks are still against its ID.
+        require(current['Name'] in (f'/{project}-postgres-1', '/' + approved_name('postgres')),
+                'unexpected PostgreSQL container name')
         require(current['Config']['Image'] == 'postgres:17-bookworm')
         actual = environment(current['Config']['Env'])
         defaults = environment(inspect('image', checked_id(current['Image'], IMAGE))['Config'].get('Env'))

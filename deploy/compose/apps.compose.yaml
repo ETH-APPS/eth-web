@@ -1,7 +1,10 @@
 # Select one fixed profile and its existing Compose project.
+# The CMS helper sets CMS_CONTAINER_PREFIX to eth-prod or eth-staging.
+# Compose interpolates inactive profiles too; the fallback is not a deployment scope.
 services:
   postgres:
     profiles: [cms]
+    container_name: ${CMS_CONTAINER_PREFIX:-eth-unscoped}-postgres-1
     image: postgres:17-bookworm
     env_file:
       - ${POSTGRES_ENV_FILE:-/dev/null}
@@ -41,6 +44,7 @@ services:
 
   api:
     profiles: [cms]
+    container_name: ${CMS_CONTAINER_PREFIX:-eth-unscoped}-api-1
     image: eth-cms-api:${IMAGE_TAG:?IMAGE_TAG must be set}
     env_file:
       - ${API_ENV_FILE:-/dev/null}
@@ -65,6 +69,7 @@ services:
 
   cms:
     profiles: [cms]
+    container_name: ${CMS_CONTAINER_PREFIX:-eth-unscoped}-cms-1
     image: eth-cms-web:${IMAGE_TAG:?IMAGE_TAG must be set}
     env_file:
       - ${CMS_ENV_FILE:-/dev/null}
@@ -90,6 +95,7 @@ services:
         max-file: "3"
   staging-web:
     profiles: [web-staging]
+    container_name: eth-staging-web-1
     image: eth-web-staging:${IMAGE_TAG:?IMAGE_TAG must be set}
     env_file:
       - path: ${WEB_STAGING_CAPTCHA_ENV_FILE:-/etc/eth-web/staging/recaptcha.env}
@@ -118,6 +124,7 @@ services:
         max-file: "3"
   web:
     profiles: [web-production]
+    container_name: eth-prod-web-1
     image: eth-web-web:${IMAGE_TAG:?IMAGE_TAG must be set}
     env_file:
       - path: ${WEB_PRODUCTION_CAPTCHA_ENV_FILE:-/etc/eth-web/recaptcha.env}
@@ -144,6 +151,7 @@ services:
         max-file: "3"
   crm-staging:
     profiles: [crm-staging]
+    container_name: eth-staging-crm-1
     image: eth-crm:${IMAGE_TAG:?IMAGE_TAG must be set}
     restart: unless-stopped
     networks:
@@ -162,6 +170,7 @@ services:
         max-file: "3"
   crm-production:
     profiles: [crm-production]
+    container_name: eth-prod-crm-1
     image: eth-crm:${IMAGE_TAG:?IMAGE_TAG must be set}
     restart: unless-stopped
     networks:
