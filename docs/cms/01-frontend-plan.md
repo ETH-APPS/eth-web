@@ -64,6 +64,7 @@ layout `dashboard` memuat sidebar/header CMS. Navigasi berasal dari satu daftar.
 | `/articles/tags` | `pages/articles/tags.vue` | — | Alihkan ke panel Tag di halaman Kategori & Tag |
 | `/articles/banners` | `pages/articles/banners/index.vue` | dashboard | Daftar, pencarian, dan pratinjau banner CTA artikel |
 | `/articles/banners/create` | `pages/articles/banners/create.vue` | dashboard | Buat banner CTA dengan pratinjau langsung |
+| `/articles/sidebar-cta` | `pages/articles/sidebar-cta.vue` | dashboard | Pengaturan global untuk gambar dan link sidebar semua artikel |
 | `/media` | `pages/media.vue` | dashboard | Placeholder |
 | `/kurs` | `pages/kurs.vue` | dashboard | [Pengaturan margin kurs RMB](../rmb-rate/02-cms-plan.md) |
 | `/profile` | `pages/profile.vue` | dashboard | Profil akun dan avatar melalui API; akses dari akun di kanan atas |
@@ -156,11 +157,22 @@ cookie/Authorization dari browser ke host bebas.
 Daftar `/articles` membaca endpoint publik GET `/articles` melalui BFF same-origin.
 Respons tetap dikelola Vue Query dan tidak diduplikasi ke global store. GET banner
 memakai route BFF eksplisit agar tidak berbenturan dengan route multipart POST.
-Halaman Banner memakai query dan mutation yang sama dengan editor artikel.
-Form banner hanya menerima gambar, judul, dan deskripsi. Banner baru tersedia
-untuk dipilih di editor artikel setelah penyimpanan berhasil.
+Halaman Banner dan editor artikel berbagi service dan cache banner. Form banner
+menerima judul, deskripsi, gambar desktop, serta gambar mobile opsional dengan
+alt. Banner baru tersedia untuk dipilih setelah penyimpanan terkonfirmasi.
+Lihat [kontrak multipart dan verifikasi CMS](../../apps/cms/README.md#gambar-mobile-untuk-banner-artikel).
 Halaman Kategori & Tag memakai cache yang sama dengan editor artikel. Form
 mengirim nama, lalu daftar menampilkan slug yang dibentuk oleh API.
+
+CTA Sidebar Artikel memakai singleton dengan query key `['article-sidebar-cta']`
+dan route BFF eksplisit `GET/PUT /api/cms/article-sidebar-cta`. Baseline versi
+yang ditinjau terpisah dari isian dan file lokal, serta tidak diganti oleh
+refetch saat editor sedang mengubah form. Konflik dan hasil simpan ambigu
+memerlukan peninjauan hasil GET tanpa replay PUT. Tidak ada data CTA global
+dalam payload artikel atau draft. CTA memakai batas multipart default 6 MiB;
+override 11 MiB hanya untuk banner isi artikel. Lihat [alur editor, tes, dan
+urutan rilis](../../apps/cms/README.md#cta-sidebar-artikel-global). Web publik
+belum membaca pengaturan ini pada tahap CMS.
 
 Untuk multipart, teruskan stream dan Content-Type/boundary secara konsisten;
 jangan mengubah file menjadi JSON/base64. Jangan mengulang request mutation secara
@@ -198,8 +210,8 @@ dan OpenAPI. Server Nuxt tidak menyalin validasi bisnis artikel ke lapisan baru.
   Undo/redo boleh bekerja secara lokal.
   Ekstensi gambar mempertahankan ID sementara/media dan alt yang wajib diisi.
 - [x] Pilih banner default bila tersedia, tetapi boleh memilih banner lain.
-  Bila tidak ada default, wajib pilih/buat banner. Banner baru hanya meminta
-  title, description, dan satu gambar; WhatsApp/email tetap di frontend publik.
+  Bila tidak ada default, wajib pilih/buat banner. Gambar mobile bersifat opsional
+  dan tidak memuat CTA tambahan; WhatsApp/email tetap di frontend publik.
 - [x] File hanya JPEG/PNG/WebP maksimal 5 MiB. Pemilihan file menampilkan preview
   lokal; tidak langsung upload. Bebaskan object URL saat file diganti/dihapus.
 - [x] Saat Terbitkan: validasi form; siapkan kategori/tag/banner baru yang dipilih;

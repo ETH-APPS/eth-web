@@ -97,6 +97,7 @@ async function confirmDelete() {
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <p class="wrap-anywhere text-[13px] font-semibold text-text-secondary">{{ banner.title }}</p>
                 <span v-if="banner.isDefault" class="rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-medium text-green-800">Default</span>
+                <span v-if="banner.mobileImage" class="rounded-full bg-bg-100 px-2 py-0.5 text-[10px] font-medium text-text-secondary">Ada gambar mobile</span>
               </div>
               <p class="mt-0.5 line-clamp-2 wrap-anywhere text-[11px] leading-relaxed text-text-tertiary">{{ banner.description }}</p>
             </div>

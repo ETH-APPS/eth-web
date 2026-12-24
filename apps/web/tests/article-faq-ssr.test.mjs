@@ -14,6 +14,7 @@ const authorArticle = (author, slug) => ({
 })
 const nofollowLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer nofollow">Referensi pilihan</a>'
 const ordinaryLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Referensi biasa</a>'
+const mobileMedia = { id: 'mobile', kind: 'BANNER_ILLUSTRATION', url: '/banner-mobile.webp', mimeType: 'image/webp', sizeBytes: 1024, width: 480, height: 280 }
 const answer = '<p><strong>Tebal</strong> dan <em>miring</em> — 中文 📦<br>Baris kedua</p>'
   + '<ul><li><a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Internal</a></li></ul>'
   + '<ol><li><a href="https://example.test/" target="_blank" rel="noopener noreferrer">Eksternal</a></li></ol>'
@@ -21,10 +22,18 @@ const answer = '<p><strong>Tebal</strong> dan <em>miring</em> — 中文 📦<br
 
 test('published FAQ renders in raw article HTML with existing metadata and HTTP errors', async (t) => {
   const detailRequests = []
+  const ctaRequests = []
+  let ctaResponse = { request_id: 'cta-fixture', data: null }
+  let ctaStatus = 200
   let subtitle = 'Pengantar pertama'
   const api = createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost')
     const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
+    if (pathname === '/article-sidebar-cta') {
+      ctaRequests.push({ url: req.url, auth: req.headers.authorization, cookie: req.headers.cookie })
+      if (ctaStatus === 'disconnect') return req.socket.destroy()
+      return res.writeHead(ctaStatus, { 'content-type': 'application/json' }).end(JSON.stringify(ctaResponse))
+    }
     if (pathname.startsWith('/authors/')) {
       const slug = pathname.split('/').at(-1)
       const author = [widya, baariq].find(author => author.slug === slug || `author-${author.id}` === slug || `previous-${author.slug}` === slug)
@@ -49,6 +58,9 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
       banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
     }
     if (slug === 'baru-terbit') article.updatedAt = article.publishedAt
+    if (slug === 'pertama') Object.assign(article.banner, { mobileImage: mobileMedia, mobileImageAlt: 'Ilustrasi impor & ekspor' })
+    if (slug === 'nonaktif') Object.assign(article.banner, { mobileImage: null, mobileImageAlt: null })
+    if (slug === 'malformed') Object.assign(article.banner, { mobileImage: { ...mobileMedia, width: 0 }, mobileImageAlt: 'Tidak layak tampil' })
     if (slug === 'edit-hari-sama') {
       article.publishedAt = '2025-01-01T20:00:00Z'
       article.updatedAt = '2025-01-02T03:00:00Z'
@@ -123,6 +135,12 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   assert.match(html, /<title>SEO pertama<\/title>/)
   assert.match(html, /name="keywords" content="logistik"/)
   assert.match(html, /property="og:image" content="https:\/\/web-fixture\.test\/cover\.png"/)
+  assert.match(html, /"image":"https:\/\/web-fixture\.test\/cover\.png"/)
+  const mobile = html.match(/<div class="-mx-4 mt-8 lg:hidden"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? ''
+  assert.match(mobile, /^<img\b[^>]*src="\/banner-mobile\.webp"[^>]*alt="Ilustrasi impor &amp; ekspor"[^>]*width="480"[^>]*height="280"[^>]*>$/)
+  assert.match(html, /<section[^>]*aria-labelledby="illustrated-cta-[^"]+"[^>]*class="hidden lg:block/)
+  assert.doesNotMatch(html, /<section[^>]*id="article-mobile-quote"/)
+  assert.ok(html.indexOf(mobile) > positions[1] && html.indexOf(mobile) < positions[2])
   assert.deepEqual(detailRequests, ['pertama'])
 
   for (const [slug, published, updated] of [
@@ -155,6 +173,11 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
     const result = await read(slug)
     assert.ok(result.includes('Isi artikel tetap tampil.'))
     assert.equal(section(result), undefined)
+    const fallback = result.match(/<section\b[^>]*id="article-mobile-quote"[^>]*>[\s\S]*?<\/section>/)?.[0] ?? ''
+    assert.match(fallback, /-mx-4 mt-8 lg:hidden/)
+    assert.match(fallback, /mailto:ethcargo@hotmail\.com/)
+    assert.match(fallback, /https:\/\/wa\.me\//)
+    assert.doesNotMatch(result, /<img\b[^>]*src="\/banner-mobile\.webp"/)
   }
   for (const [slug, status] of [['hilang', 404], ['terjadwal', 404], ['upstream-error', 502]]) {
     const result = await read(slug, status)
@@ -207,5 +230,59 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
 
     assert.equal((await get('/artikel/author/author-00000000-0000-4000-8000-000000000000')).status, 404)
     assert.equal((await get('/artikel/author/resolver-failure')).status, 502)
+  })
+
+  await t.test('global sidebar CTA BFF and SSR distinguish fallback, links, and read failures', async () => {
+    const bff = () => fetch(`${origin}/api/article-sidebar-cta?upstream=https://ignored.test`, { headers: { Authorization: 'Bearer not-forwarded', Cookie: 'fixture=not-forwarded' } })
+    const sidebar = html => html.match(/<aside\b[^>]*lg:sticky[^>]*>[\s\S]*?<\/aside>/)?.[0]
+    const img = html => sidebar(html)?.match(/<img\b[^>]*>/)?.[0]
+    const metadata = html => html.match(/<(?:title|meta\b[^>]*(?:og:image|description)|link\b[^>]*canonical|script\b[^>]*application\/ld\+json)[\s\S]*?(?:<\/title>|<\/script>|(?<!=)>)/g)
+    const before = ctaRequests.length
+    const empty = await bff()
+    assert.equal(empty.status, 200)
+    assert.equal(empty.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await empty.json(), ctaResponse)
+    const original = await read('pertama')
+    assert.match(img(original), /src="[^\"]*article-cta[^\"]*\.webp"/)
+    assert.match(img(original), /alt="Impor dari China diurus satu pintu bersama ETH Cargo" width="1240" height="1920" loading="lazy" decoding="async"/)
+    assert.doesNotMatch(sidebar(original), /<a\b[^>]*>\s*<img/)
+    assert.equal(ctaRequests.length, before + 2)
+
+    const settings = {
+      key: 'ARTICLE_SIDEBAR_CTA', image: { id: 'sidebar', kind: 'BANNER_ILLUSTRATION', url: `${origin}/favicon-eth.png`, mimeType: 'image/png', sizeBytes: 124, width: 512, height: 512 },
+      imageAlt: 'Pengaturan & gambar', linkUrl: null, openInNewTab: false, updatedAt: '2026-12-24T12:00:00.000Z',
+    }
+    for (const [linkUrl, openInNewTab] of [[null, false], ['/layanan?from=cta#kontak', false], ['https://wa.me/62123?text=Halo%20ETH', true]]) {
+      ctaResponse = { request_id: 'cta-fixture', data: { ...settings, linkUrl, openInNewTab } }
+      const html = await read('pertama')
+      const image = img(html)
+      assert.ok(image?.includes(`src="${settings.image.url}" alt="Pengaturan &amp; gambar" width="512" height="512"`))
+      assert.match(image, /lg:max-h-\[calc\(100dvh-300px\)\] lg:w-auto lg:max-w-full/)
+      const anchor = sidebar(html).match(/(<a\b[^>]*>)<img/)?.[1]
+      if (!linkUrl) assert.equal(anchor, undefined)
+      else {
+        assert.ok(anchor?.includes(`href="${linkUrl}"`))
+        assert.match(anchor, /target="_blank" rel="noopener noreferrer"/)
+      }
+      assert.deepEqual(metadata(html), metadata(original))
+    }
+
+    ctaResponse = { request_id: 'cta-fixture', data: { ...settings, linkUrl: 'javascript:alert(1)' } }
+    for (const status of [200, 404, 503, 'disconnect']) {
+      ctaStatus = status
+      const response = await bff()
+      assert.equal(response.status, status === 'disconnect' ? 502 : status)
+      if (status === 200) assert.deepEqual(await response.json(), ctaResponse)
+      assert.equal(response.headers.get('cache-control'), 'no-store')
+      const html = await read('pertama')
+      assert.match(sidebar(html), /Daftar isi/)
+      assert.equal(img(html), undefined)
+      assert.deepEqual(metadata(html), metadata(original))
+    }
+    const errorsBefore = ctaRequests.length
+    await read('hilang', 404)
+    await read('upstream-error', 502)
+    assert.equal(ctaRequests.length, errorsBefore)
+    assert.ok(ctaRequests.every(request => request.url === '/article-sidebar-cta' && !request.auth && !request.cookie))
   })
 })

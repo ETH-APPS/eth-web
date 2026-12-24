@@ -1,5 +1,4 @@
 import type {
-  ArticleBanner,
   ArticleCategory,
   ArticleDraft,
   ArticleTag,
@@ -8,10 +7,19 @@ import type {
 } from '../generated/prisma/client.js';
 import { readArticleFaq } from './article-faq.js';
 
+export const bannerInclude = {
+  image: true,
+  mobileImage: true,
+} satisfies Prisma.ArticleBannerInclude;
+
+type BannerWithImages = Prisma.ArticleBannerGetPayload<{
+  include: typeof bannerInclude;
+}>;
+
 export const articleInclude = {
   coverMedia: true,
   category: true,
-  banner: { include: { image: true } },
+  banner: { include: bannerInclude },
   author: { include: { authorProfile: true } },
   tags: { include: { tag: true } },
 } satisfies Prisma.ArticleInclude;
@@ -87,13 +95,15 @@ export function toTaxonomyResponse(
   return { id: value.id, name: value.name, slug: value.slug };
 }
 
-export function toBannerResponse(value: ArticleBanner & { image: MediaAsset }) {
+export function toBannerResponse(value: BannerWithImages) {
   return {
     id: value.id,
     title: value.title,
     description: value.description,
     isDefault: value.isDefault,
     image: toMediaResponse(value.image),
+    mobileImage: value.mobileImage ? toMediaResponse(value.mobileImage) : null,
+    mobileImageAlt: value.mobileImageAlt,
   };
 }
 
@@ -166,7 +176,7 @@ type DraftCardReferences = {
   media: Map<string, MediaAsset>;
   categories: Map<string, ArticleCategory>;
   tags: Map<string, ArticleTag>;
-  banners: Map<string, ArticleBanner & { image: MediaAsset }>;
+  banners: Map<string, BannerWithImages>;
   author: {
     id: string;
     firstName: string;

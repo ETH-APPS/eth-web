@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const site = 'https://web-fixture.test'
 const primary = 'delivery-order-artinya'
-const slugs = [primary, 'kedua', 'api-error', 'hilang']
+const slugs = [primary, 'kedua', 'mobile-a', 'api-error', 'hilang', 'mobile-b']
 const route = slug => `/artikel/${slug}`
 const cover = { id: 'cover', url: '/favicon-eth.png', width: 512, height: 512 }
 const author = { id: 'author', name: 'Penulis Uji', slug: 'penulis', jobTitle: 'Editor', bio: 'Profil penulis.', linkedinUrl: '' }
@@ -21,7 +21,7 @@ const cards = slugs.map(slug => ({
   cover, coverImageAlt: 'Sampul fixture', tags: slug === 'kedua' ? [{ id: 'logistik', name: 'logistik', slug: 'logistik' }] : [], author,
   category: { id: 'logistik', slug: 'logistik', name: 'Logistik' },
 }))
-const catalog = { items: cards, pagination: { page: 1, limit: 100, total: cards.length, totalPages: 1 } }
+const catalogFor = (items) => ({ items, pagination: { page: 1, limit: 100, total: items.length, totalPages: 1 } })
 
 async function until(read, message, timeout = 5_000) {
   const end = Date.now() + timeout
@@ -58,12 +58,37 @@ test('article navigation keeps the loading shell stable and cached content visib
   assert.ok(process.env.CHROME_BIN, 'Set CHROME_BIN to Chrome/Chromium and build web first')
   const gates = new Map()
   const requests = []
+  let sidebar = null
+  let sidebarStatus = 200
+  let sidebarReads = 0
   let fail = true
   let failPrimary = false
   let authorAvatarUrl = cover.url
+  let mobileA = 'a'
+  let showMobileFaq = false
+  let catalog = catalogFor(cards.filter(card => !card.slug.startsWith('mobile-')))
+  const bannerMedia = (id) => ({
+    id, kind: 'BANNER_ILLUSTRATION', url: `http://127.0.0.1:${api.address().port}/fixture-mobile-${id}.svg`,
+    mimeType: 'image/svg+xml', sizeBytes: 150, width: 480, height: 280,
+  })
   const api = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, 'http://fixture.test')
     const send = (data, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ data }))
+    if (pathname === '/article-sidebar-cta') {
+      sidebarReads++
+      return res.writeHead(sidebarStatus, { 'content-type': 'application/json' }).end(JSON.stringify({ request_id: 'sidebar-fixture', data: sidebar }))
+    }
+    if (pathname === '/fixture-sidebar-broken') return res.writeHead(404).end()
+    if (pathname === '/fixture-sidebar-custom') {
+      return res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="1920"><rect width="1240" height="1920" fill="#17675d"/><circle cx="620" cy="960" r="400" fill="#e1baa0"/></svg>')
+    }
+    if (pathname.startsWith('/fixture-mobile-')) {
+      if (pathname === '/fixture-mobile-broken.svg') return res.writeHead(404).end()
+      const color = pathname.endsWith('-a.svg') ? '#536ba4' : '#17675d'
+      return res.writeHead(200, { 'content-type': 'image/svg+xml' }).end(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="280"><rect width="480" height="280" fill="${color}"/><circle cx="240" cy="140" r="80" fill="white"/></svg>`,
+      )
+    }
     if (pathname === '/authors/penulis' || pathname === '/authors/previous-penulis')
       return send({ slug: 'penulis' })
     if (pathname === '/article-homepage') return send({ featured: [], popular: [], categories: [], allArticles: catalog })
@@ -80,8 +105,12 @@ test('article navigation keeps the loading shell stable and cached content visib
       ...card, seoTitle: `SEO ${slug}`, seoDescription: `Deskripsi ${slug}`, seoKeywords: ['logistik'], keyPoints: [],
       author: { ...card.author, avatarUrl: authorAvatarUrl },
       bodyHtml: `<h2>Pengantar</h2><p>Isi ${slug}.</p>`,
-      banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
-      faq: slug === primary ? {
+      banner: {
+        id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover,
+        mobileImage: slug === 'mobile-a' ? bannerMedia(mobileA) : slug === 'mobile-b' ? bannerMedia('b') : null,
+        mobileImageAlt: slug === 'mobile-a' ? `Gambar mobile ${mobileA.toUpperCase()}` : slug === 'mobile-b' ? 'Gambar mobile B' : null,
+      },
+      faq: slug === primary || (slug === 'mobile-a' && showMobileFaq) ? {
         subtitle: 'Pertanyaan umum',
         items: [{ question: 'Apa itu delivery order?', answerHtml: '<p>Jawaban fixture.</p>' }],
       } : undefined,
@@ -453,5 +482,234 @@ test('article navigation keeps the loading shell stable and cached content visib
   authorAvatarUrl = '/favicon-eth.png/not-an-image'
   await cdp('Page.reload')
   await wait(`${hydrated} && ${authorReady} && ${gone(avatar)}`)
+
+  const resize = (width, height = 900) => cdp('Emulation.setDeviceMetricsOverride', { width, height, mobile: false, deviceScaleFactor: 1 })
+  const image = 'img[alt^="Gambar mobile "]'
+  const desktop = '.article-body + section[aria-labelledby^="illustrated-cta-"]'
+  const fallback = '#article-mobile-quote'
+  const scrollBanner = () => js(`${q('.article-body > p:last-child')}.scrollIntoView({ block: 'start', behavior: 'instant' })`)
+  const imageReady = id => `${visible(image)} && ${q(image)}.src.endsWith('/fixture-mobile-${id}.svg') && ${q(image)}.naturalWidth === 480`
+  async function captureBanner(name) {
+    const artifactDir = process.env.ARTICLE_BROWSER_ARTIFACTS
+    if (!artifactDir) return
+    await mkdir(artifactDir, { recursive: true })
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 })
+    await scrollBanner()
+    // On desktop the sticky navbar switches to light colors after scrolling.
+    // Wait for the scroll handler to run before sampling its CSS transitions.
+    await wait(`scrollY > 24 && document.querySelector('header').classList.contains('bg-white') && !document.querySelector('header').className.includes('backdrop-blur')`)
+    await wait(`Array.from(document.images).filter(img => img.checkVisibility() && img.getBoundingClientRect().top < innerHeight).every(img => img.complete)`)
+    await cdp('Runtime.evaluate', {
+      expression: `document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))).then(() => Promise.allSettled(document.querySelector('header').getAnimations({ subtree: true }).map(animation => animation.finished))).then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))`,
+      awaitPromise: true,
+    })
+    const { data } = await cdp('Page.captureScreenshot', { format: 'png' })
+    await writeFile(join(artifactDir, `${name}.png`), Buffer.from(data, 'base64'))
+  }
+  authorAvatarUrl = cover.url
+  catalog = catalogFor(cards.filter(card => card.slug !== 'mobile-b'))
+  // Capture with the same data/state as the original desktop and fallback baseline.
+  for (const [slug, width] of [[primary, 390], [primary, 1440], ['mobile-a', 1440]]) {
+    await resize(width)
+    await open(route(slug), heading(slug))
+    await captureBanner(`banner-${slug}-${width}`)
+  }
+
+  showMobileFaq = true
+  await resize(390)
+  const beforeMobile = count('mobile-a')
+  await open(route('mobile-a'), heading('mobile-a'))
+  const mobileDoc = await js('performance.timeOrigin')
+  await scrollBanner()
+  await wait(imageReady('a'))
+  await captureBanner('banner-mobile-a-390')
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  for (const [width, height] of [[320, 400], [390, 900], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 480]]) {
+    const mobile = width < 1024
+    await resize(width, height)
+    await checkLayout(width, height, 'mobile-image', false)
+    assert.equal(await js(visible(desktop)), !mobile)
+    assert.equal(await js(visible(image)), mobile)
+    assert.ok(await js(gone(fallback)))
+    const tocButton = 'button[aria-controls="mobile-blog-toc"]'
+    assert.equal(await js(visible(tocButton)), mobile)
+    assert.ok(await js(visible('#article-faq')))
+    assert.ok(await js(`(() => {
+      const [body, banner, faq, author] = [${q('.article-body')}, ${q(mobile ? image : desktop)}, ${q('#article-faq')}, ${q('#article-author-title')}].map(el => el.getBoundingClientRect())
+      return body.bottom <= banner.top && banner.bottom <= faq.top && faq.bottom <= author.top
+    })()`))
+    if (mobile) {
+      assert.ok(await js(`(() => {
+        const img = ${q(image)}
+        const { width, height, left, right } = img.getBoundingClientRect()
+        const slot = img.parentElement.getBoundingClientRect()
+        return Math.abs(height - width * 280 / 480) < 1
+          && left === slot.left && right === slot.right
+          && left === 0 && right === document.documentElement.clientWidth
+          && img.alt === 'Gambar mobile A' && img.tabIndex === -1 && !img.closest('a, button')
+          && img.parentElement.children.length === 1 && !img.parentElement.textContent.trim()
+      })()`), `${width}px: mobile image should fill the same viewport width as the fallback, stay proportional, and be non-interactive`)
+      await js(`${q(tocButton)}.focus({ preventScroll: true })`)
+      assert.ok(await js(`${q(tocButton)}.matches(':focus-visible')`))
+    }
+    t.diagnostic(`${width}×${height}: banner variant, navbar, TOC, FAQ/order, and no overflow`)
+  }
+  for (const width of [1023, 1024, 1023]) {
+    await resize(width)
+    await wait(width < 1024 ? imageReady('a') : visible(desktop))
+  }
+  assert.equal(await js('performance.timeOrigin'), mobileDoc)
+  assert.equal(count('mobile-a'), beforeMobile + 1, 'SSR hydration and resize must not fetch detail again')
+
+  const router = `${q('#__nuxt')}.__vue_app__.config.globalProperties.$nuxt.$router`
+  const navigate = slug => js(`void ${router}.push(${JSON.stringify(route(slug))})`)
+  const mobileKey = JSON.stringify(['articles', 'detail', 'mobile-a'])
+  const refetchMobile = () => js(`void ${queryClient}.refetchQueries({ queryKey: ${mobileKey}, exact: true })`)
+  await resize(390)
+  mobileA = 'broken'
+  await refetchMobile()
+  await scrollBanner()
+  await wait(`${visible(fallback)} && ${gone(image)}`, 'Broken image must fall back on the same article')
+  await captureBanner('banner-mobile-broken-390')
+  assert.equal(count('mobile-a'), beforeMobile + 2, 'Image failure must not fetch article detail')
+  await navigate('mobile-b')
+  await wait(heading('mobile-b'))
+  await scrollBanner()
+  await wait(imageReady('b'))
+  assert.equal(await js(`${q(image)}.alt`), 'Gambar mobile B')
+  await navigate(primary)
+  await wait(`${heading(primary)} && ${visible(fallback)} && ${gone(image)}`)
+  await js('history.back()')
+  await wait(`${path(route('mobile-b'))} && ${heading('mobile-b')}`)
+  await scrollBanner()
+  await wait(imageReady('b'))
+  await js('history.back()')
+  await wait(`${path(route('mobile-a'))} && ${heading('mobile-a')}`)
+  await scrollBanner()
+  await wait(`${visible(fallback)} && ${gone(image)}`)
+  mobileA = 'updated'
+  await refetchMobile()
+  await scrollBanner()
+  await wait(imageReady('updated'))
+  assert.equal(await js(`${q(image)}.alt`), 'Gambar mobile UPDATED')
+  await js('history.forward()')
+  await wait(`${path(route('mobile-b'))} && ${heading('mobile-b')}`)
+  await scrollBanner()
+  await wait(imageReady('b'))
+  await js('history.forward()')
+  await wait(`${heading(primary)} && ${visible(fallback)} && ${gone(image)}`)
+  assert.equal(await js('performance.timeOrigin'), mobileDoc)
+  mobileA = 'broken'
+  await open(route('mobile-a'), heading('mobile-a'))
+  await scrollBanner()
+  await wait(`${visible(fallback)} && ${gone(image)}`, 'Broken SSR image must fall back after hydration')
+  const baseline = process.env.ARTICLE_BROWSER_BASELINE
+  const artifacts = process.env.ARTICLE_BROWSER_ARTIFACTS
+  async function identical(name, baselineName = name) {
+    if (!baseline) return
+    assert.ok(artifacts, 'Set ARTICLE_BROWSER_ARTIFACTS to compare with ARTICLE_BROWSER_BASELINE')
+    const [before, after] = await Promise.all([readFile(join(baseline, `${baselineName}.png`)), readFile(join(artifacts, `${name}.png`))])
+    assert.ok(before.equals(after), `Screenshot changed: ${name} vs ${baselineName}`)
+  }
+  for (const name of [`banner-${primary}-1440`, `banner-${primary}-390`, 'banner-mobile-a-390']) await identical(name)
+
+  const sidebarImage = 'aside:has(#article-toc-title) img'
+  const sidebarLink = 'aside:has(#article-toc-title) a:has(img)'
+  const sidebarKey = JSON.stringify(['article-sidebar-cta'])
+  const state = `${queryClient}.getQueryState(${sidebarKey})`
+  const fetchSidebar = async (status = 'success') => {
+    const before = sidebarReads
+    await js(`void ${queryClient}.refetchQueries({ queryKey: ${sidebarKey}, exact: true })`)
+    await until(() => sidebarReads > before, 'No sidebar revalidation')
+    await wait(`${state}.fetchStatus === 'idle' && ${state}.status === '${status}'`)
+    assert.equal(sidebarReads, before + 1)
+  }
+  await resize(1440)
+  const fresh = sidebarReads
+  await open(route(primary), heading(primary))
+  await scrollBanner()
+  await wait(`${visible(sidebarImage)} && ${q(sidebarImage)}.naturalWidth > 0`)
+  assert.deepEqual(await js(`[${q(sidebarImage)}.getAttribute('width'), ${q(sidebarImage)}.getAttribute('height')]`), ['1240', '1920'])
+  const staticUrl = await js(`${q(sidebarImage)}.src`)
+  const staticAlt = await js(`${q(sidebarImage)}.alt`)
+  assert.equal(sidebarReads, fresh + 1, 'SSR fallback must not refetch on hydration')
+  const geometry = () => js(`(() => {
+    const selectors = ['aside:has(#article-toc-title)', '#article-toc-title', 'article[aria-labelledby="article-detail-title"]', '${sidebarImage}'];
+    return selectors.map(s => { const {x,y,width,height}=document.querySelector(s).getBoundingClientRect(); return [x,y,width,height] });
+  })()`)
+  const oldLayout = await geometry()
+  const media = { id: 'sidebar', kind: 'BANNER_ILLUSTRATION', url: staticUrl, mimeType: 'image/webp', sizeBytes: 12345, width: 1240, height: 1920 }
+  sidebar = { key: 'ARTICLE_SIDEBAR_CTA', image: media, imageAlt: staticAlt, linkUrl: null, openInNewTab: false, updatedAt: '2026-12-24T12:00:00.000Z' }
+  await fetchSidebar()
+  await captureBanner('sidebar-same-1440')
+  assert.deepEqual(await geometry(), oldLayout)
+  await identical('sidebar-same-1440', `banner-${primary}-1440`)
+
+  const mediaOrigin = `http://127.0.0.1:${api.address().port}`
+  const customUrl = `${mediaOrigin}/fixture-sidebar-custom`
+  const customReady = `${q(sidebarImage)}?.src === ${JSON.stringify(customUrl)} && ${q(sidebarImage)}.naturalWidth === 1240`
+  sidebar = { ...sidebar, image: { ...media, url: customUrl }, imageAlt: 'CTA global fixture', linkUrl: '/artikel/kedua?from=cta#kontak' }
+  await fetchSidebar()
+  await wait(customReady)
+  assert.deepEqual(await geometry(), oldLayout, 'A linked image at the same ratio must not change layout')
+  assert.deepEqual(await js(`[${q(sidebarLink)}.getAttribute('href'), ${q(sidebarLink)}.getAttribute('target'), ${q(sidebarLink)}.getAttribute('rel')]`), [sidebar.linkUrl, '_blank', 'noopener noreferrer'])
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  assert.ok(await js(`(() => { const el=${q(sidebarLink)}; el.focus({preventScroll:true}); return el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none' && el.querySelector('img').alt === 'CTA global fixture' })()`))
+  await js('document.activeElement.blur()')
+  await captureBanner('sidebar-custom-1440')
+  sidebar = { ...sidebar, linkUrl: 'https://wa.me/62123?text=Halo%20ETH', openInNewTab: true }
+  await fetchSidebar()
+  assert.deepEqual(await js(`[${q(sidebarLink)}.getAttribute('href'), ${q(sidebarLink)}.target, ${q(sidebarLink)}.rel]`), [sidebar.linkUrl, '_blank', 'noopener noreferrer'])
+  for (const [width, height] of [[320, 800], [390, 900], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 480]]) {
+    await resize(width, height)
+    await scrollBanner()
+    await checkLayout(width, height, 'sidebar-custom', false)
+    const desktop = width >= 1024
+    assert.equal(await js(visible(sidebarImage)), desktop)
+    if (desktop) assert.ok(await js(`(() => {
+      const img=${q(sidebarImage)}, r=img.getBoundingClientRect(), toc=document.querySelector('#article-toc-title').closest('nav');
+      const aside=toc.parentElement;
+      return getComputedStyle(aside).position==='sticky' && getComputedStyle(toc.querySelector('ul')).overflowY==='auto'
+        && Math.abs(r.height*1240/1920-r.width)<1 && r.height<=innerHeight-300+1 && r.width<=aside.clientWidth
+        && r.top-toc.getBoundingClientRect().bottom>=15;
+    })()`), `${width}×${height}: sticky, TOC scroll, height/width, aspect ratio`)
+    t.diagnostic(`${width}×${height}: CTA desktop-only, no overflow; desktop sticky/TOC/ratio checked`)
+  }
+  sidebar = { ...sidebar, linkUrl: null, openInNewTab: false }
+  await fetchSidebar()
+  assert.ok(await js(`${gone(sidebarLink)} && ${customReady}`))
+
+  const cached = sidebarReads
+  await navigate('kedua')
+  await wait(`${heading('kedua')} && ${customReady}`)
+  await js('history.back()')
+  await wait(`${heading(primary)} && ${customReady}`)
+  await js('history.forward()')
+  await wait(`${heading('kedua')} && ${customReady}`)
+  assert.equal(sidebarReads, cached, 'Fresh cache must be shared across slugs and history')
+  sidebarStatus = 503
+  await fetchSidebar('error')
+  assert.ok(await js(customReady), 'Failed refetch retains a successful snapshot')
+  const noSnapshot = sidebarReads
+  await open(route(primary), heading(primary))
+  assert.ok(await js(`${gone(sidebarImage)} && !!${q('#article-toc-title')}`))
+  assert.equal(sidebarReads, noSnapshot + 1, 'Failed SSR must not immediately repeat the GET on hydration')
+  sidebarStatus = 200
+  sidebar = { ...sidebar, image: { ...media, url: `${mediaOrigin}/fixture-sidebar-broken` }, linkUrl: '/artikel/kedua' }
+  const configured = sidebarReads
+  await open(route(primary), heading(primary))
+  await scrollBanner()
+  await wait(`${gone(sidebarImage)} && ${gone(sidebarLink)}`, 'Broken configured image must remove its link, not fall back')
+  assert.equal(sidebarReads, configured + 1, 'Configured SSR must not refetch on hydration')
+  assert.ok(await js(`${state}.data.image.url.endsWith('/fixture-sidebar-broken')`))
+  sidebar = { ...sidebar, image: { ...media, url: customUrl } }
+  await fetchSidebar()
+  await wait(`${customReady} && ${visible(sidebarLink)}`)
+  await resize(390)
+  await open(route(primary), heading(primary))
+  await captureBanner('sidebar-custom-390')
+  await identical('sidebar-custom-390', `banner-${primary}-390`)
   assert.deepEqual(hydrationWarnings, [])
 })

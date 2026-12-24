@@ -11,35 +11,32 @@ export function useArticleBanners() {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: bannerKey,
-    queryFn: () => listBanners($api),
+    queryFn: ({ signal }) => listBanners($api, signal),
     staleTime: 5 * 60 * 1000,
   })
-  const mutation = useMutation({
-    mutationFn: (input: CreateBannerInput) => createBannerRequest($api, input),
-    onSuccess: async (banner) => {
+  // Keep upload variables (File) out of the Vue Query mutation cache.
+  async function saveBanner(request: () => Promise<ArticleBanner>, editing: boolean) {
+    try {
+      const banner = await request()
       await queryClient.cancelQueries({ queryKey: bannerKey })
-      queryClient.setQueryData<ArticleBanner[]>(bannerKey, values => [
-        banner,
-        ...(values ?? []).filter(item => item.id !== banner.id),
-      ])
+      queryClient.setQueryData<ArticleBanner[]>(bannerKey, (values = []) => {
+        if (editing && values.some(item => item.id === banner.id))
+          return values.map(item => item.id === banner.id ? banner : item)
+        return [banner, ...values.filter(item => item.id !== banner.id)]
+      })
       void queryClient.invalidateQueries({ queryKey: bannerKey })
-      toast.success('Banner berhasil dibuat.')
-    },
-    onError: () => toast.error('Banner gagal dibuat. Periksa isian dan gambar lalu coba lagi.'),
-  })
-
-  const updateMutation = useMutation({
-    mutationFn: ({ id, input }: { id: string, input: UpdateBannerInput }) => updateBannerRequest($api, id, input),
-    onSuccess: async (banner) => {
-      await queryClient.cancelQueries({ queryKey: bannerKey })
-      queryClient.setQueryData<ArticleBanner[]>(bannerKey, values => (
-        (values ?? []).map(item => item.id === banner.id ? banner : item)
-      ))
-      void queryClient.invalidateQueries({ queryKey: bannerKey })
-      toast.success('Perubahan banner berhasil disimpan.')
-    },
-    onError: () => toast.error('Banner gagal disimpan. Periksa isian dan gambar lalu coba lagi.'),
-  })
+      if (editing) {
+        // Embedded banners in article/draft reads are now stale. Do not reload an open editor.
+        for (const key of ['detail', 'cms-detail', 'cms-list', 'draft', 'revision-editor'])
+          void queryClient.invalidateQueries({ queryKey: ['articles', key], refetchType: 'none' })
+      }
+      toast.success(editing ? 'Perubahan banner berhasil disimpan.' : 'Banner berhasil dibuat.')
+      return banner
+    } catch (error) {
+      toast.error('Penyimpanan banner belum terkonfirmasi.')
+      throw error
+    }
+  }
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteBannerRequest($api, id),
@@ -63,13 +60,11 @@ export function useArticleBanners() {
   }
 
   function createBanner(input: CreateBannerInput) {
-    mutation.reset()
-    return mutation.mutateAsync(input)
+    return saveBanner(() => createBannerRequest($api, input), false)
   }
 
   function updateBanner(id: string, input: UpdateBannerInput) {
-    updateMutation.reset()
-    return updateMutation.mutateAsync({ id, input })
+    return saveBanner(() => updateBannerRequest($api, id, input), true)
   }
 
   return {
@@ -77,11 +72,7 @@ export function useArticleBanners() {
     isLoading: query.isPending,
     loadError: query.error,
     reloadBanners: query.refetch,
-    isCreatingBanner: mutation.isPending,
-    bannerError: mutation.error,
     createBanner,
-    isUpdatingBanner: updateMutation.isPending,
-    bannerUpdateError: updateMutation.error,
     updateBanner,
     isDeletingBanner: deleteMutation.isPending,
     deleteBanner,

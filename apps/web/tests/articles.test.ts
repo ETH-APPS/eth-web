@@ -3,8 +3,65 @@ import { createServer } from 'node:http'
 import { test } from 'node:test'
 import type { AddressInfo } from 'node:net'
 import axios from 'axios'
-import { getArticleCatalog } from '../app/services/api/articles.ts'
+import { getArticle, getArticleCatalog } from '../app/services/api/articles.ts'
+import { getArticleSidebarCta } from '../app/services/api/articleSidebarCta.ts'
 import { prepareArticleContent } from '../app/utils/articlePresentation.ts'
+
+test('sidebar CTA accepts only a successful explicit null or valid settings; links are unchanged', async () => {
+  const media = { id: 'sidebar', kind: 'BANNER_ILLUSTRATION', url: 'https://fixture.test/sidebar.webp', mimeType: 'image/webp', sizeBytes: 2048, width: 1240, height: 1920 }
+  const settings = { key: 'ARTICLE_SIDEBAR_CTA', image: media, imageAlt: 'CTA fixture', openInNewTab: false, updatedAt: '2026-12-24T12:00:00.000Z' }
+  const envelope = (data: unknown) => ({ request_id: 'fixture', data })
+  let response: unknown
+  const signal = new AbortController().signal
+  const api = axios.create({ adapter: async config => {
+    assert.equal(config.url, '/article-sidebar-cta')
+    assert.equal(config.signal, signal)
+    return { data: response, status: 200, statusText: 'OK', headers: {}, config }
+  } })
+  response = envelope(null)
+  assert.equal(await getArticleSidebarCta(api, signal), null)
+  for (const linkUrl of [null, '/layanan?from=cta#kontak', 'https://wa.me/62123?text=Halo%20ETH']) {
+    const data = { ...settings, linkUrl, openInNewTab: Boolean(linkUrl) }
+    response = envelope(data)
+    assert.deepEqual(await getArticleSidebarCta(api, signal), data)
+  }
+  for (const invalid of [
+    null, {}, { data: null }, envelope(undefined), envelope({ ...settings, linkUrl: null, openInNewTab: true }),
+    ...['', '//foreign.test', '/\\foreign.test', '/x\u0000', '/x y', 'https:///foreign.test', 'https://[bad', 'javascript:alert(1)', '/%xx'].map(linkUrl => envelope({ ...settings, linkUrl })),
+    ...[{ url: '//foreign.test/img' }, { url: 'data:image/png;base64,x' }, { width: 0 }, { height: '1920' }].map(change => envelope({ ...settings, linkUrl: null, image: { ...media, ...change } })),
+    envelope({ ...settings, linkUrl: null, imageAlt: '' }), envelope({ ...settings, linkUrl: null, updatedAt: 'invalid' }),
+  ]) {
+    response = invalid
+    await assert.rejects(getArticleSidebarCta(api, signal), /Invalid article sidebar CTA response/)
+  }
+  const failure = new Error('network fixture')
+  const unavailable = axios.create({ adapter: async () => { throw failure } })
+  await assert.rejects(getArticleSidebarCta(unavailable), error => error === failure)
+})
+
+test('article detail preserves valid mobile media and ignores unusable or legacy media', async () => {
+  const media = { id: 'mobile', kind: 'BANNER_ILLUSTRATION', url: 'https://fixture.test/banner.webp', mimeType: 'image/webp', sizeBytes: 2048, width: 480, height: 280 }
+  const desktop = { ...media, id: 'desktop', url: '/desktop.webp' }
+  const banner = { id: 'banner', title: 'Banner', description: 'Deskripsi', isDefault: true, image: desktop }
+  const alt = 'Ilustrasi dari CMS'
+  for (const [fields, expectedImage, expectedAlt] of [
+    [{ mobileImage: media, mobileImageAlt: alt }, media, alt],
+    [{ mobileImage: media, mobileImageAlt: null }, media, null],
+    [{ mobileImage: null, mobileImageAlt: null }, null, null],
+    [{}, null, null],
+    ...[{ url: ' ' }, { url: 'javascript:invalid' }, { url: 'https://' }, { width: 0 }, { height: '280' }, { width: 0.5 }]
+      .map(field => [{ mobileImage: { ...media, ...field }, mobileImageAlt: alt }, null, null]),
+  ] as const) {
+    const requests: string[] = []
+    const api = axios.create({ adapter: async (config) => {
+      requests.push(config.url ?? '')
+      return { data: { data: { banner: { ...banner, ...fields } } }, status: 200, statusText: 'OK', headers: {}, config }
+    } })
+    const article = await getArticle(api, 'artikel')
+    assert.deepEqual(article.banner, { ...banner, mobileImage: expectedImage, mobileImageAlt: expectedAlt })
+    assert.deepEqual(requests, ['/articles/artikel'])
+  }
+})
 
 test('catalog follows backend pagination and rejects an incomplete result', async (t) => {
   const requestedPages: number[] = []

@@ -118,6 +118,60 @@ sampai loading terlihat, lalu memeriksa histori, kegagalan API, retry, 404,
 hydration, dan overflow pada matriks viewport. Isi `ARTICLE_BROWSER_ARTIFACTS`
 dengan direktori tujuan jika ingin menyimpan screenshot 390px dan 1440px.
 
+### CTA sidebar artikel global
+
+Detail `/artikel/:slug` membaca `GET /article-sidebar-cta` saat SSR melalui
+API privat, dan melalui `GET /api/article-sidebar-cta` (`no-store`) saat
+navigasi klien. Keduanya publik, tanpa sesi atau token CMS. Satu query global
+dipakai untuk semua slug, bukan bagian dari respons detail atau katalog.
+
+- Envelope sukses dengan `data: null` memakai `article-cta.webp` lama tanpa
+  tautan. Jika konfigurasi valid, gambar memakai URL, alt, dan dimensi dari
+  API. Sidebar tetap mulai 1024 px, di bawah daftar isi; banner isi dan
+  gambar mobile tidak memakai pengaturan ini.
+- `linkUrl: null` menghasilkan gambar biasa. Link valid selalu membuka tab
+  baru dengan `rel="noopener noreferrer"`, termasuk konfigurasi lama.
+- Request gagal atau respons rusak bukan `data: null`: snapshot sukses yang
+  masih ada tetap dipakai; tanpa snapshot, hanya area CTA yang disembunyikan.
+  Gambar konfigurasi yang gagal dimuat disembunyikan beserta tautannya, tanpa
+  mengganti cache atau memakai aset fallback. URL baru dicoba lagi.
+
+Cache Vue Query mengikuti `staleTime` 60 detik, tanpa polling, retry berulang,
+atau refetch saat fokus. Snapshot SSR yang sukses dibawa ke browser tanpa GET
+ulang saat hydration. Perubahan CMS terlihat pada reload atau saat navigasi
+memicu fetch setelah cache kedaluwarsa, tanpa rebuild web. Kegagalan SSR tidak
+langsung diulang saat hydration; kunjungan artikel berikutnya dapat membaca lagi.
+
+Tes service, BFF/SSR, dan Chrome ikut `test:articles`, `test:articles:ssr`, dan
+`test:articles:browser` (build sebelum dua suite terakhir). Untuk perbandingan
+screenshot, jalankan suite browser pada build sebelum perubahan dengan
+`ARTICLE_BROWSER_ARTIFACTS`, lalu pada build baru dengan direktori tujuan
+berbeda dan `ARTICLE_BROWSER_BASELINE` menunjuk direktori baseline.
+
+Prasyarat cutover: migration `20261224120000_article_sidebar_cta_settings` dan
+endpoint API publik siap. **Konfigurasi awal CMS tidak wajib**: `200` dengan
+`data: null` mempertahankan gambar lama. Lihat [handoff web](../../docs/article-cms/02-frontend-plan.md#handoff-cta-sidebar-global).
+
+### Gambar mobile banner detail artikel
+
+`/artikel/:slug` membaca `banner.mobileImage` dan `banner.mobileImageAlt` dari
+respons detail yang sama; tidak ada endpoint, request detail, atau cache banner
+terpisah. Di bawah 1024 px, slot banner menampilkan gambar saja dengan URL, alt,
+dan dimensi intrinsik dari API. Gambar mengisi lebar slot CTA mobile existing
+tanpa crop. Jika gambar tidak ada, tidak valid, atau gagal dimuat, slot kembali
+ke CTA mobile existing. URL baru dan navigasi ke artikel lain mendapat percobaan
+pemuatan baru. Desktop mulai 1024 px, gambar sidebar, dan cover untuk Open
+Graph/BlogPosting tetap tidak berubah.
+
+SSR merender cabang awal berdasarkan data; CSS `lg:hidden` menentukan
+visibilitas saat resize. Perubahan dari CMS terlihat pada fetch detail atau
+reload berikutnya sesuai cache per slug yang sudah ada, tanpa rebuild web.
+Tes adapter, SSR, dan Chrome memakai API loopback dan aset lokal/sintetis.
+Set `ARTICLE_BROWSER_ARTIFACTS` untuk menyimpan screenshot banner 390/1440 px.
+Urutan rilis: migration `20261223120000_add_article_banner_mobile_image` → API
+dengan field mobile → CMS → web. Lihat [handoff CMS](../cms/README.md#gambar-mobile-untuk-banner-artikel)
+dan [catatan frontend](../../docs/article-cms/02-frontend-plan.md#handoff-banner-detail-mobile).
+
 ### FAQ artikel publik
 
 Detail `/artikel/:slug` merender `data.faq` dalam kolom isi artikel, sesudah

@@ -5,6 +5,7 @@ import { assertSameOrigin, backendApi, upstreamError } from './api'
 import { cmsAccessToken } from './auth'
 
 const MAX_MULTIPART_BYTES = 6 * 1024 * 1024
+export const bannerMultipartLimit = { maxBytes: 11 * 1024 * 1024, statusText: 'Banner multipart exceeds 11 MiB' }
 
 export async function readCmsArticleJson<T>(event: H3Event) {
   const tooLarge = () => createError({ status: 413, statusText: 'Article JSON exceeds 4 MiB' })
@@ -14,15 +15,17 @@ export async function readCmsArticleJson<T>(event: H3Event) {
   return readBody<T>(event)
 }
 
-export async function forwardCmsMultipart<T>(event: H3Event, path: string, method: 'post' | 'put' | 'patch' = 'post') {
+export async function forwardCmsMultipart<T>(event: H3Event, path: string, method: 'post' | 'put' | 'patch' = 'post',
+  { maxBytes, statusText } = { maxBytes: MAX_MULTIPART_BYTES, statusText: 'Upload too large' },
+) {
   assertSameOrigin(event)
   const contentType = getHeader(event, 'content-type') ?? ''
   if (!contentType.startsWith('multipart/form-data;'))
     throw createError({ status: 415, statusText: 'Multipart form data required' })
 
   const contentLength = Number(getHeader(event, 'content-length') ?? 0)
-  if (contentLength > MAX_MULTIPART_BYTES)
-    throw createError({ status: 413, statusText: 'Upload too large' })
+  const tooLarge = () => createError({ status: 413, statusText })
+  if (contentLength > maxBytes) throw tooLarge()
 
   const token = await cmsAccessToken(event)
   const reader = getRequestWebStream(event)?.getReader()
@@ -34,9 +37,9 @@ export async function forwardCmsMultipart<T>(event: H3Event, path: string, metho
         const { done, value } = await reader.read()
         if (done) break
         bytes += value.byteLength
-        if (bytes > MAX_MULTIPART_BYTES) {
+        if (bytes > maxBytes) {
           void reader.cancel().catch(() => {})
-          throw createError({ status: 413, statusText: 'Upload too large' })
+          throw tooLarge()
         }
         chunks.push(value)
       }
@@ -55,7 +58,7 @@ export async function forwardCmsMultipart<T>(event: H3Event, path: string, metho
         'Content-Type': contentType,
         'Content-Length': body.length,
       },
-      maxBodyLength: MAX_MULTIPART_BYTES,
+      maxBodyLength: maxBytes,
       maxRedirects: 0,
     })
     setResponseStatus(event, response.status)

@@ -13,6 +13,15 @@ a {
   text-decoration: none;
 }
 
+.cms-file-picker-label {
+  @apply inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-border-200 bg-transparent px-3 text-xs font-medium text-primary-600;
+}
+
+/* Keep the click target larger than the visible outline. */
+.cms-file-picker-trigger {
+  @apply inline-flex min-h-11 shrink-0 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:opacity-60;
+}
+
 .cms-toaster[data-sonner-toaster] {
   font-family: inherit;
   --normal-bg: #fff;

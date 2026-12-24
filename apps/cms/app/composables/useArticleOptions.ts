@@ -5,9 +5,8 @@ export function useArticleOptions() {
     banners,
     isLoading: isLoadingBanners,
     loadError: bannerLoadError,
-    isCreatingBanner,
-    bannerError,
     createBanner,
+    reloadBanners,
   } = useArticleBanners()
 
   return {
@@ -26,12 +25,11 @@ export function useArticleOptions() {
     )),
     isCreatingCategory: categories.isCreating,
     isCreatingTag: tags.isCreating,
-    isCreatingBanner,
     categoryError: categories.createError,
     tagError: tags.createError,
-    bannerError,
     createCategory: categories.create,
     createTag: tags.create,
     createBanner,
+    reloadBanners,
   }
 }

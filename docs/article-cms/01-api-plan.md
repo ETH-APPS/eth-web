@@ -12,6 +12,46 @@ di `apps/cms`. Urutan rilis mengikuti [fase CMS](../cms/00-phases.md) dan
 dahulu melalui staging dan `main`; konsumsi API oleh website publik menyusul.
 Dokumen ini tetap menjadi sumber kontrak backend, bukan lokasi duplikasi rencana UI.
 
+## CTA sidebar artikel global
+
+Satu konfigurasi per environment untuk gambar di bawah daftar isi. Kontrak
+multipart, contoh, respons dan error ada di [README API](../../apps/api/README.md#cta-sidebar-artikel-global)
+dan `/docs-json`. Endpoint ini tidak mengubah `Article`, `ArticleDraft`, banner
+isi atau gambar mobile. Simpan dengan versi terakhir; cleanup pengganti memakai
+reference lock galeri dan FK media `ON DELETE RESTRICT`. Penghapusan object lama
+hanya dilakukan setelah commit jika tidak lagi direferensikan. Baseline posisi
+dan ukuran sidebar tidak diubah pada tahap backend ini.
+
+Rehearsal khusus singleton untuk review rilis, setelah SHA kandidat dan target
+rollback runtime dikonfirmasi:
+
+```sh
+node apps/api/test/migration-compat/run.mjs "$PRODUCTION_API_SHA" "$CANDIDATE_SHA" --sidebar-cta
+```
+
+Rehearsal lokal pada 24 Desember 2026 lulus untuk source baseline
+`e92da23343b6f9e6a630e939418738fd72e30a9e` (image `eth-cms-api:e92da23343b6`
+tercatat pada [audit production 19 Desember](../audit/closure-2026-12-19.md))
+dan working tree kandidat di atas `f2d86b8a6356cb6f89d9c76167aca6a33d749cad`.
+Tiga fase dijalankan langsung pada satu PostgreSQL 17 loopback disposable
+dengan client Prisma masing-masing versi dan fake storage, tanpa restore.
+Ledger bertambah dari 16 menjadi 22 migration tanpa mengubah entri lama.
+Kandidat membaca artikel lama tanpa perubahan, menemukan tepat satu record
+awal tanpa media, lalu menulis CTA. Setelah itu baseline berhasil membaca dan
+mengedit artikel serta membuat banner. Penghapusan media CTA di galeri oleh
+baseline gagal `500 INTERNAL_ERROR` karena FK, sebelum storage disentuh;
+gambar dan setting tetap utuh. Baseline belum mengenali `409 MEDIA_IN_USE`
+untuk kasus ini dan tidak melayani endpoint CTA baru. Ini bukan bukti bahwa
+rollback image memulihkan fitur CTA. Identitas image production yang saat ini
+aktif belum terkonfirmasi; ulangi rehearsal dengan SHA runtime dan commit
+kandidat yang tepat sebelum mengandalkan rollback image.
+
+Urutan kesiapan: migration additive → API → satu pengaturan CMS → isi konfigurasi
+awal → cutover web. Tidak ada rilis pada tugas ini. Selama transisi `data: null`
+dapat mempertahankan gambar statis; 5xx bukan status belum dikonfigurasi. Perubahan
+setting kemudian cukup dibaca ulang dari endpoint global, bukan rebuild atau
+update per artikel. Environment tetap terpisah.
+
 ## Kontrak aktif FAQ per artikel
 
 API mendukung FAQ opsional pada create/edit artikel, draft baru/revisi, dan
@@ -121,6 +161,13 @@ backend juga lulus. Tes memakai database khusus `_test` dan object storage fake.
   ilustrasi. Satu banner bisa dipakai banyak artikel; perubahan banner pada
   fase berikutnya akan memengaruhi semua pemakainya. WhatsApp dan email bukan
   field banner. Hanya WhatsApp yang menjadi tautan di frontend.
+- `ArticleBanner` juga mendukung `mobileImage` dan `mobileImageAlt` nullable;
+  kontrak multipart dan respons ada di [README API](../../apps/api/README.md#banner-artikel-multipart-dan-respons).
+  Handoff web: di bawah 1024 px, saat ilustrasi kanan disembunyikan, tampilkan
+  hanya gambar mobile dengan alt jika tersedia, tanpa link, tombol, judul,
+  deskripsi, atau email. Jika tidak ada gambar mobile, pertahankan banner
+  existing. Desktop tetap memakai banner existing. Rilis migration/API dulu,
+  lalu CMS, kemudian web; perubahan backend tidak mengubah UI.
 - Nama, jabatan, bio, dan LinkedIn penulis berasal dari profil akun. Akun,
   profil, dan izin CMS untuk sekarang diprovisi langsung di database; tidak ada
   endpoint publik untuk memberi izin CMS. Validasi field profil, termasuk URL

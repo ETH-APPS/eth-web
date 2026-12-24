@@ -17,7 +17,7 @@ async function close(server) {
   server.closeAllConnections()
   await new Promise(resolve => server.close(resolve))
 }
-export async function startProfileFixture() {
+export async function startProfileFixture({ handleCmsRequest } = {}) {
   const initial = {
     id: '329416ef-36cd-4c5a-a15b-82a9b5ca5a96', email: fixtureEmail,
     firstName: 'Widya', lastName: 'Nuraini', avatarUrl: null,
@@ -70,6 +70,7 @@ export async function startProfileFixture() {
         return send(200, { ...state.user, permissions: state.allowCms ? ['CMS_ACCESS'] : [] })
       }
       if (!state.allowCms) return fail(403, 'FORBIDDEN')
+      if (handleCmsRequest && await handleCmsRequest({ req, res, route, raw, send, fail })) return
       if (route === 'PATCH /cms/profile') {
         const contentType = req.headers['content-type']
         const parts = await new Response(raw, { headers: { 'content-type': contentType } }).formData()
