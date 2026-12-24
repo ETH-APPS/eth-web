@@ -110,12 +110,12 @@ const optimizedAvatar = computed(() => {
             </svg>
           </div>
         </div>
-
-        <p class="mt-3 line-clamp-4 text-[13px] font-normal leading-[1.45] whitespace-pre-line text-text-tertiary">
-          {{ content }}
-        </p>
       </div>
     </div>
+
+    <p class="mt-3 line-clamp-4 text-left text-[13px] font-normal leading-[1.45] whitespace-pre-line text-text-tertiary">
+      {{ content }}
+    </p>
 
     <div v-if="photo" class="mt-auto pt-3">
       <button
