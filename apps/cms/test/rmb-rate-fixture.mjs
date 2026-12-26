@@ -49,7 +49,7 @@ export async function startRmbRateFixture({ handleCmsRequest, handlePublicReques
     state.paths.push(methodPath)
     let raw = ''
     for await (const chunk of req) raw += chunk
-    const body = raw ? JSON.parse(raw) : {}
+    const body = req.headers['content-type']?.startsWith('multipart/form-data;') ? raw : raw ? JSON.parse(raw) : {}
     const send = (status, envelope) => {
       res.writeHead(status, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({ request_id: 'fixture-request', ...envelope }))

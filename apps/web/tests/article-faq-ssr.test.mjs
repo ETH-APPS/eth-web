@@ -61,6 +61,11 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
     if (slug === 'pertama') Object.assign(article.banner, { mobileImage: mobileMedia, mobileImageAlt: 'Ilustrasi impor & ekspor' })
     if (slug === 'nonaktif') Object.assign(article.banner, { mobileImage: null, mobileImageAlt: null })
     if (slug === 'malformed') Object.assign(article.banner, { mobileImage: { ...mobileMedia, width: 0 }, mobileImageAlt: 'Tidak layak tampil' })
+    if (slug === 'banner-linked') Object.assign(article.banner, { mobileImage: mobileMedia, mobileImageAlt: 'Banner dari CMS', linkUrl: '/artikel/kedua?from=banner&ref=%2f#kontak' })
+    if (slug === 'banner-http') article.banner.linkUrl = 'http://example.test/contact#hello'
+    if (slug === 'banner-whatsapp') article.banner.linkUrl = 'https://wa.me/62123?text=Halo%20CMS'
+    if (slug === 'banner-null') article.banner.linkUrl = null
+    if (slug === 'banner-invalid') Object.assign(article.banner, { mobileImage: mobileMedia, linkUrl: 'javascript:alert(1)' })
     if (slug === 'edit-hari-sama') {
       article.publishedAt = '2025-01-01T20:00:00Z'
       article.updatedAt = '2025-01-02T03:00:00Z'
@@ -142,6 +147,31 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   assert.doesNotMatch(html, /<section[^>]*id="article-mobile-quote"/)
   assert.ok(html.indexOf(mobile) > positions[1] && html.indexOf(mobile) < positions[2])
   assert.deepEqual(detailRequests, ['pertama'])
+
+  const articleCtas = markup => [...markup.matchAll(/(<a\b[^>]*>)\s*<span>Konsultasi Gratis<\/span>/g)].map(match => match[1])
+  function assertCta(anchor, href) {
+    assert.ok(anchor?.includes(`href="${href.replaceAll('&', '&amp;')}"`), anchor)
+    assert.match(anchor, /\btarget="_blank"/)
+    assert.match(anchor, /\brel="nofollow noopener noreferrer"/)
+  }
+  const defaultHref = articleCtas(html)[0].match(/href="([^"]+)"/)[1]
+  assert.match(defaultHref, /^https:\/\/wa\.me\/6281323459722\?text=/)
+  assertCta(articleCtas(html)[0], defaultHref)
+  const internal = '/artikel/kedua?from=banner&ref=%2f#kontak'
+  const linked = await read('banner-linked')
+  assert.equal(articleCtas(linked).length, 1)
+  assertCta(articleCtas(linked)[0], internal)
+  const mobileAnchor = linked.match(/(<a\b[^>]*>)<img\b[^>]*src="\/banner-mobile\.webp"[^>]*alt="Banner dari CMS"[^>]*><\/a>/)?.[1]
+  assertCta(mobileAnchor, internal)
+  for (const [slug, href] of [['banner-http', 'http://example.test/contact#hello'], ['banner-whatsapp', 'https://wa.me/62123?text=Halo%20CMS'], ['banner-null', defaultHref], ['legacy', defaultHref]]) {
+    const anchors = articleCtas(await read(slug))
+    assert.equal(anchors.length, 2, slug)
+    anchors.forEach(anchor => assertCta(anchor, href))
+  }
+  const invalid = await read('banner-invalid')
+  assertCta(articleCtas(invalid)[0], defaultHref)
+  assert.match(invalid, /<div class="-mx-4 mt-8 lg:hidden"[^>]*><img\b[^>]*src="\/banner-mobile\.webp"/)
+  assert.doesNotMatch(invalid, /href="javascript:/i)
 
   for (const [slug, published, updated] of [
     ['baru-terbit', '1 Januari 2025'],

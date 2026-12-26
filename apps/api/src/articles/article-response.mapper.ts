@@ -104,6 +104,7 @@ export function toBannerResponse(value: BannerWithImages) {
     image: toMediaResponse(value.image),
     mobileImage: value.mobileImage ? toMediaResponse(value.mobileImage) : null,
     mobileImageAlt: value.mobileImageAlt,
+    linkUrl: value.linkUrl,
   };
 }
 

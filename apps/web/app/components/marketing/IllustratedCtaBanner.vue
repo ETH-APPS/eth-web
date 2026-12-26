@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   emailLabel?: string
   ctaLabel?: string
   ctaTo: string
+  ctaRel?: string
   animatedCta?: boolean
   image: string
   loadImage?: boolean
@@ -94,7 +95,7 @@ const titleId = `illustrated-cta-${useId()}`
               v-if="animatedCta"
               :href="ctaTo"
               target="_blank"
-              rel="noopener noreferrer"
+              :rel="ctaRel ?? 'noopener noreferrer'"
               variant="plain"
               class="inline-flex min-h-9 items-center justify-center gap-2 rounded-full bg-green-500 px-3 text-[12px] font-semibold text-white transition-[background-color,color,box-shadow] hover:bg-green-100 hover:text-green-700 hover:ring-2 hover:ring-inset hover:ring-green-700 focus-visible:bg-green-100 focus-visible:text-green-700 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-700"
             >
@@ -107,7 +108,7 @@ const titleId = `illustrated-cta-${useId()}`
               v-else
               :href="ctaTo"
               target="_blank"
-              rel="noopener noreferrer"
+              :rel="ctaRel ?? 'noopener noreferrer'"
               class="inline-flex min-h-9 items-center justify-center gap-2 rounded-full bg-green-700 px-3 text-[12px] font-semibold text-white transition-colors hover:bg-green-800 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
             >
               <span>{{ ctaLabel }}</span>
@@ -144,6 +145,7 @@ const titleId = `illustrated-cta-${useId()}`
       :email-label="emailLabel"
       :cta-label="ctaLabel"
       :cta-to="ctaTo"
+      :cta-rel="ctaRel"
       :image="image"
       :load-image="loadImage"
       :image-alt="imageAlt"

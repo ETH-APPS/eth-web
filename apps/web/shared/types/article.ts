@@ -72,6 +72,7 @@ export interface PublishedArticle extends Omit<ArticleCard, 'author'> {
     image: ArticleMedia
     mobileImage: ArticleMedia | null
     mobileImageAlt: string | null
+    linkUrl: string | null
   }
 }
 

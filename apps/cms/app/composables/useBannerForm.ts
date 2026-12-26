@@ -1,6 +1,7 @@
 import type { ArticleBanner } from '#shared/types/article'
 import { BannerSaveUnconfirmed, type CreateBannerInput, type UpdateBannerInput } from '~/services/api/articles'
 import { cmsAccessError, cmsApiFailure } from '~/utils/api-error'
+import { articleCtaLinkError } from '~/utils/article-cta-link'
 
 export const bannerImageAccept = 'image/jpeg,image/png,image/webp'
 const maxBytes = 5 * 1024 * 1024
@@ -8,6 +9,7 @@ const fieldLabels = {
   title: 'Judul banner', description: 'Deskripsi', image: 'Gambar banner',
   mobileImage: 'Gambar mobile', mobileImageAlt: 'Teks alternatif gambar mobile',
   removeMobileImage: 'Penghapusan gambar mobile',
+  linkUrl: 'Link tujuan',
 }
 
 function useBannerFile() {
@@ -45,10 +47,11 @@ export function useBannerForm(actions: {
   const mobile = useBannerFile()
   const title = ref('')
   const description = ref('')
+  const linkUrl = ref('')
   const mobileAlt = ref('')
   const removing = ref(false)
   const altBeforeReplacement = ref('')
-  const errors = reactive({ title: '', description: '', image: '', mobileImage: '', mobileImageAlt: '', removeMobileImage: '' })
+  const errors = reactive({ title: '', description: '', linkUrl: '', image: '', mobileImage: '', mobileImageAlt: '', removeMobileImage: '' })
   const formError = ref('')
   const busy = ref(false)
   const checking = ref(false)
@@ -59,6 +62,7 @@ export function useBannerForm(actions: {
   const desktopUrl = computed(() => desktop.url.value || stored.value?.image.url)
   const mobileUrl = computed(() => removing.value ? undefined : mobile.url.value || stored.value?.mobileImage?.url)
   const dirty = computed(() => title.value !== (stored.value?.title ?? '') || description.value !== (stored.value?.description ?? '')
+    || linkUrl.value !== (stored.value?.linkUrl ?? '')
     || mobileAlt.value !== (stored.value?.mobileImageAlt ?? '') || !!desktop.file.value || !!mobile.file.value || removing.value || uncertain.value)
 
   function clearErrors() {
@@ -71,6 +75,7 @@ export function useBannerForm(actions: {
     stored.value = banner
     title.value = banner?.title ?? ''
     description.value = banner?.description ?? ''
+    linkUrl.value = banner?.linkUrl ?? ''
     mobileAlt.value = banner?.mobileImageAlt ?? ''
     altBeforeReplacement.value = mobileAlt.value
     removing.value = false
@@ -134,6 +139,8 @@ export function useBannerForm(actions: {
     if (busy.value || uncertain.value || checking.value) return
     clearErrors()
     const content = { title: title.value.trim(), description: description.value.trim() }
+    errors.linkUrl = articleCtaLinkError(linkUrl.value)
+    const link = linkUrl.value.trim()
     const alt = mobileAlt.value.trim()
     if (!content.title || content.title.length > 180) errors.title = 'Isi judul banner (maksimal 180 karakter).'
     if (!content.description || content.description.length > 1000) errors.description = 'Isi deskripsi (maksimal 1.000 karakter).'
@@ -143,6 +150,8 @@ export function useBannerForm(actions: {
     if (writeAlt && (!alt || Array.from(alt).length > 300)) errors.mobileImageAlt = 'Isi teks alternatif gambar mobile (maksimal 300 karakter).'
     if (Object.values(errors).some(Boolean)) return
 
+    // An omitted link in an older read must not turn into a clear on PUT.
+    const linkInput = link !== (stored.value?.linkUrl ?? '') ? { linkUrl: link } : {}
     const mobileUpload = mobile.file.value ? { mobileImage: mobile.file.value, mobileImageAlt: alt } : {}
     const desktopInput = desktop.file.value ? { image: desktop.file.value } : {}
     attempted.value = { ...content, id: stored.value?.id }
@@ -150,11 +159,11 @@ export function useBannerForm(actions: {
     try {
       const banner = stored.value && actions.updateBanner
         ? await actions.updateBanner(stored.value.id, {
-          ...content, ...desktopInput, previousMobileImageId: stored.value.mobileImage?.id,
+          ...content, ...linkInput, ...desktopInput, previousMobileImageId: stored.value.mobileImage?.id,
           ...(removing.value ? { removeMobileImage: true } : mobile.file.value ? mobileUpload
             : writeAlt && alt !== stored.value.mobileImageAlt ? { mobileImageAlt: alt } : {}),
         })
-        : desktop.file.value && await actions.createBanner({ ...content, image: desktop.file.value, ...mobileUpload })
+        : desktop.file.value && await actions.createBanner({ ...content, ...linkInput, image: desktop.file.value, ...mobileUpload })
       if (banner) reset(stored.value ? banner : undefined)
       return banner
     } catch (error) {
@@ -164,6 +173,7 @@ export function useBannerForm(actions: {
         if (!codes?.length) continue
         errors[field] = codes.includes('MAX_SIZE') && (field === 'image' || field === 'mobileImage')
           ? 'Ukuran gambar maksimal 5 MiB.'
+          : field === 'linkUrl' && codes.includes('MAX_LENGTH') ? 'Link tujuan maksimal 2.048 karakter.'
           : `${fieldLabels[field]} tidak valid. Periksa isian dan coba lagi.`
       }
       uncertain.value = error instanceof BannerSaveUnconfirmed || status === undefined || status >= 500 || status === 408
@@ -178,7 +188,7 @@ export function useBannerForm(actions: {
   }
 
   return {
-    stored, title, description, mobileAlt, removing, errors, formError, busy, dirty, uncertain,
+    stored, title, description, linkUrl, mobileAlt, removing, errors, formError, busy, dirty, uncertain,
     desktopFile: desktop.file, mobileFile: mobile.file, desktopUrl, mobileUrl, chooseDesktop, chooseMobile,
     cancelMobile, removeMobile, reset, save, checking, reviewed, reviewError, reviewSaved, allowRetry,
   }

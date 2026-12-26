@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { MediaKind, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { fieldValidationException } from '../http/validation-exception.js';
+import { isArticleCtaLink } from './article-cta-link.js';
 import {
   ArticleMediaService,
   type UploadedArticleImage,
@@ -248,7 +249,14 @@ export class ArticleService {
     }
     const desktop = files?.image?.[0];
     const mobile = files?.mobileImage?.[0];
-    const { removeMobileImage, mobileImageAlt } = input;
+    const { removeMobileImage, mobileImageAlt, linkUrl } = input;
+    // Match PostgreSQL character counting, including Unicode variation selectors.
+    if (linkUrl && Array.from(linkUrl).length > 2048) {
+      throw fieldValidationException({ linkUrl: ['MAX_LENGTH'] });
+    }
+    if (linkUrl && !isArticleCtaLink(linkUrl)) {
+      throw fieldValidationException({ linkUrl: ['INVALID_FORMAT'] });
+    }
     if (removeMobileImage && mobile) {
       throw fieldValidationException({
         mobileImage: ['CONFLICTS_WITH_REMOVE'],
@@ -339,7 +347,12 @@ export class ArticleService {
         const mobileImage = mobileUpload
           ? await createAsset(mobileUpload)
           : undefined;
-        const text = { title, description };
+        // Undefined omits the column; never replay a previously read link.
+        const text = {
+          title,
+          description,
+          linkUrl: linkUrl === '' ? null : linkUrl,
+        };
         const mobileFields = removeMobileImage
           ? { mobileImageMediaId: null, mobileImageAlt: null }
           : { mobileImageMediaId: mobileImage?.id, mobileImageAlt };

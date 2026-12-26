@@ -31,6 +31,11 @@ let live = structuredClone(original)
 let draft
 let standaloneDraft
 let scheduled
+const newArticles = new Map()
+const newArticleRequests = []
+let createFailure = 0
+let detailFailure = false
+let respondToSchedule
 const writes = []
 const slugWrites = []
 const snapshot = article => ({
@@ -46,8 +51,10 @@ const makeDraft = (payload, version = 1) => ({
 const articleAuthor = user => ({ id: user.id, name: 'Editor Fixture', slug: 'editor', jobTitle: 'Editor', bio: '', linkedinUrl: '' })
 const fixture = await startRmbRateFixture({
   handlePublicRequest({ req, send, user }) {
-    if (req.method !== 'GET' || req.url !== `/articles/${slug}`) return false
-    send(200, { data: { ...live, author: articleAuthor(user) } })
+    if (req.method !== 'GET') return false
+    const article = req.url === `/articles/${slug}` ? live : [...newArticles.values()].find(article => article.status === 'PUBLISHED' && req.url === `/articles/${article.slug}`)
+    if (!article) return false
+    send(200, { data: { ...article, author: articleAuthor(user) } })
     return true
   },
   handleCmsRequest,
@@ -59,7 +66,10 @@ function handleCmsRequest({ req, body, send, fail, user }) {
   const author = articleAuthor(user)
   const ok = data => { send(200, { data }); return true }
   const reject = (status, code) => { fail(status, code); return true }
+  const newArticleId = path.startsWith('/cms/articles/') ? path.split('/')[3] : ''
+  const newArticle = newArticles.get(newArticleId)
   if (method === 'GET') {
+    if (newArticle) return detailFailure ? reject(503, 'DETAIL_UNAVAILABLE') : ok(newArticle)
     if (path === `/cms/articles/${articleId}`) return ok(scheduled ? { ...scheduled, author, status: 'SCHEDULED' } : { ...live, author, status: 'PUBLISHED' })
     if (path === '/cms/article-drafts') return ok(draft ? [{ ...draft, payload: undefined }] : [])
     if (path === draftPath) {
@@ -73,14 +83,42 @@ function handleCmsRequest({ req, body, send, fail, user }) {
       items: [
         ...(draft ? [{ ...draft, slug, status: 'DRAFT', publishedAt: null, cover, category, banner, tags: [], author }] : []),
         { ...live, author, status: 'PUBLISHED' },
+        ...newArticles.values(),
       ],
-      pagination: { page: 1, limit: 12, total: draft ? 2 : 1, totalPages: 1 },
-      stats: { draft: draft ? 1 : 0, published: 1, scheduled: 0, categories: [category] },
+      pagination: { page: 1, limit: 12, total: (draft ? 2 : 1) + newArticles.size, totalPages: 1 },
+      stats: { draft: draft ? 1 : 0, published: 1 + [...newArticles.values()].filter(article => article.status === 'PUBLISHED').length, scheduled: [...newArticles.values()].filter(article => article.status === 'SCHEDULED').length, categories: [category] },
     })
     return false
   }
   if (!path.startsWith('/cms/article')) return false
   writes.push(`${method} ${path}`)
+  const persistNew = (payload, scheduledAt) => {
+    newArticleRequests.push({ method, path, scheduledAt, payload })
+    const respond = () => {
+      if (createFailure === 400) return reject(400, 'FIXTURE_VALIDATION_ERROR')
+      const id = `33333333-3333-4333-8333-${String(newArticleRequests.length).padStart(12, '0')}`
+      const article = { ...original, ...payload, id, author, publishedAt: scheduledAt ?? publishedAt, status: scheduledAt ? 'SCHEDULED' : 'PUBLISHED' }
+      newArticles.set(id, article)
+      if (createFailure) return reject(createFailure, 'FIXTURE_SAVE_UNCERTAIN')
+      if (path === `${draftPath}/publish`) standaloneDraft = undefined
+      return ok(article)
+    }
+    if (scheduledAt) respondToSchedule = respond
+    else respond()
+    return true
+  }
+  if (method === 'POST' && path === '/cms/articles/assets') return ok(cover)
+  if (method === 'POST' && path === '/cms/articles') return persistNew(body, body.scheduledAt)
+  if (method === 'PUT' && newArticle) {
+    const updated = { ...newArticle, ...body, publishedAt: body.scheduledAt ?? newArticle.publishedAt }
+    newArticles.set(newArticleId, updated)
+    return ok(updated)
+  }
+  if (method === 'DELETE' && newArticle) {
+    newArticles.delete(newArticleId)
+    send(204)
+    return true
+  }
   if (method === 'POST' && path === '/cms/article-drafts') {
     slugWrites.push([method, path, body.slug])
     standaloneDraft = { ...makeDraft(body), articleId: null }
@@ -106,6 +144,10 @@ function handleCmsRequest({ req, body, send, fail, user }) {
     return ok(draft)
   }
   if (method === 'POST' && path === `${draftPath}/publish`) {
+    if (standaloneDraft) {
+      if (body.version !== standaloneDraft.version) return reject(409, 'ARTICLE_DRAFT_VERSION_CONFLICT')
+      return persistNew(standaloneDraft.payload, body.scheduledAt)
+    }
     if (!draft || body.version !== draft.version) return reject(409, 'ARTICLE_DRAFT_VERSION_CONFLICT')
     if (body.scheduledAt !== undefined) return reject(400, 'VALIDATION_ERROR')
     const { title, bodyHtml, faq, coverImageAlt } = draft.payload
@@ -418,8 +460,260 @@ try {
     ['PUT', `/cms/articles/${articleId}`, `${slug}-jadwal`],
   ])
   console.log('Verified manual slug hyphens in draft POST/PUT and scheduled article PUT')
+
+  const createLink = 'a[href="/articles/create"]'
+  const bodyEditor = '[aria-label="Isi artikel"][contenteditable]'
+  const review = 'dialog[aria-labelledby="publication-review-title"][open]'
+  const picker = 'dialog[aria-labelledby="publication-picker-title"][open]'
+  const submittedTime = 'fieldset time[datetime]'
+  const submit = label => click(`button[type="submit"][aria-label="${label}"]`)
+  const routeIs = path => wait(`location.pathname + location.search === ${JSON.stringify(path)}`)
+  const openList = async () => {
+    await c('Page.navigate', { url: `${fixture.origin}/articles` })
+    await list(0)
+  }
+  const editPath = id => `/articles/${id}/edit?cms=1`
+  const chooseTime = async (hour, minute, nextMonth = false) => {
+    await click('#article-schedule')
+    await wait(`!!${q(picker)}`)
+    if (nextMonth) {
+      await click(`${picker} [aria-label="Bulan berikutnya"]`)
+      await click(`${picker} button[aria-pressed]:not(:disabled)`)
+    }
+    await fill(`${picker} input[max="23"]`, hour)
+    await fill(`${picker} input[max="59"]`, minute)
+    await byText('Pilih waktu')
+  }
+  const prepareNew = async name => {
+    await openList()
+    await click(createLink)
+    await editor('')
+    await wait(`!${q('#article-category')}.disabled && !!${q('#article-category option[value="category"]')}`)
+    await fill(title, name)
+    await fill('#article-summary', 'Ringkasan penjadwalan fixture.')
+    await fill('#article-cover-alt', 'Sampul fixture')
+    await fill('#key-point-1', 'Poin fixture')
+    await js(`${q('#article-category')}.value = 'category'; ${q('#article-category')}.dispatchEvent(new Event('change', { bubbles: true }))`)
+    await js(`(() => {
+      const files = new DataTransfer()
+      files.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9V8AAAAASUVORK5CYII='), ch => ch.charCodeAt(0))], 'fixture.png', { type: 'image/png' }))
+      const input = ${q('#article-cover')}
+      input.files = files.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+      ${q(bodyEditor)}.editor.commands.setContent('<p>Isi penjadwalan fixture.</p>')
+    })()`)
+  }
+  const prepareSchedule = async () => {
+    await click('input[name="publication-mode"][value="schedule"]')
+    await chooseTime('09', '15', true)
+    await submit('Jadwalkan artikel')
+    await wait(`!!${q(review)}`)
+  }
+  const confirmTwice = () => js(`{
+    const button = [...${q(review)}.querySelectorAll('button')].find(e => e.textContent.trim() === 'Ya, jadwalkan')
+    button.click(); button.click()
+  }`)
+  const currentContent = () => js(`({ title: ${q(title)}.value, bodyHtml: ${q(bodyEditor)}.editor.getHTML() })`)
+  const typeInto = async selector => {
+    await js(`${q(selector)}.focus()`)
+    const focused = await js(`document.activeElement === ${q(selector)}`)
+    await c('Input.dispatchKeyEvent', { type: 'keyDown', key: 'x', code: 'KeyX', windowsVirtualKeyCode: 88, text: 'x' })
+    await c('Input.dispatchKeyEvent', { type: 'keyUp', key: 'x', code: 'KeyX', windowsVirtualKeyCode: 88 })
+    return focused
+  }
+  const assertContentLocked = async expected => {
+    for (const selector of [title, bodyEditor]) {
+      assert.equal(await typeInto(selector), false, `${selector} accepted focus during scheduling`)
+      assert.deepEqual(await currentContent(), expected)
+    }
+  }
+  const waitForSchedule = async () => {
+    for (let i = 0; i < 150 && !respondToSchedule; i++) await delay(40)
+    assert.ok(respondToSchedule, `Scheduling request did not reach fixture: ${JSON.stringify(writes)}`)
+  }
+  const releaseSchedule = () => {
+    const respond = respondToSchedule
+    respondToSchedule = undefined
+    respond()
+  }
+  const assertSentContent = expected => {
+    const { title, bodyHtml } = newArticleRequests.at(-1).payload
+    assert.deepEqual({ title, bodyHtml }, expected)
+  }
+  const assertScheduledEditor = async article => {
+    await routeIs(editPath(article.id))
+    await editor(article.title)
+    assert.equal(await js(`${q(bodyEditor)}.editor.getHTML()`), article.bodyHtml)
+    assert.equal(await js(`${q(submittedTime)}.getAttribute('datetime')`), article.publishedAt)
+    assert.equal(await js(`${q('fieldset legend')}.textContent.trim()`), 'Terjadwal')
+    assert.equal(article.status, 'SCHEDULED')
+    assert.equal(await js('document.documentElement.scrollWidth <= innerWidth + 1'), true)
+  }
+
+  // A fresh create on both viewports: use only the returned ID, not the slug or draft ID.
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    await setViewport(width, height)
+    await prepareNew(`Artikel terjadwal ${width}`)
+    await prepareSchedule()
+    const before = newArticleRequests.length
+    const beforeConfirms = confirms.length
+    const { entries, currentIndex } = await c('Page.getNavigationHistory')
+    const content = await currentContent()
+    await confirmTwice()
+    await waitForSchedule()
+    await routeIs('/articles/create')
+    await assertContentLocked(content)
+    assertSentContent(content)
+    assert.equal(await js(`${q('button[aria-label="Jadwalkan artikel"]')}.disabled`), true)
+    releaseSchedule()
+    await wait(`location.search === '?cms=1'`)
+    const article = [...newArticles.values()].at(-1)
+    assert.equal(newArticleRequests.length, before + 1)
+    assert.equal(article.publishedAt, newArticleRequests.at(-1).scheduledAt)
+    assert.equal(confirms.length, beforeConfirms)
+    await assertScheduledEditor(article)
+    assert.deepEqual(await currentContent(), content)
+    await c('Page.reload')
+    await assertScheduledEditor(article)
+    assert.equal(newArticleRequests.length, before + 1)
+
+    await fill(title, `Isi diperbarui ${width}`)
+    await js(`${q(bodyEditor)}.editor.commands.setContent('<p>Isi setelah edit.</p>')`)
+    await chooseTime('10', '45')
+    await submit('Simpan perubahan')
+    await wait(`!!${q(review)}`)
+    await byText('Simpan, tetap terjadwal')
+    await wait(`document.body.innerText.includes('Jadwal tayang tersimpan.') && !${q('button[aria-label="Simpan perubahan"]')}`)
+    await routeIs(editPath(article.id))
+    const edited = newArticles.get(article.id)
+    assert.equal(edited.title, `Isi diperbarui ${width}`)
+    assert.equal(edited.bodyHtml, '<p>Isi setelah edit.</p>')
+    assert.equal(Date.parse(edited.publishedAt) - Date.parse(article.publishedAt), 90 * 60_000)
+    await c('Page.reload')
+    await assertScheduledEditor(edited)
+
+    const beforeDelete = writes.length
+    accept = false
+    await byText('Hapus artikel')
+    assert.match(confirms.at(-1), /Hapus artikel/)
+    assert.equal(writes.length, beforeDelete)
+    await assertScheduledEditor(edited)
+    accept = true
+    if (width === 390) {
+      await byText('Hapus artikel')
+      await routeIs('/articles')
+      assert.deepEqual(writes.slice(beforeDelete), [`DELETE /cms/articles/${article.id}`])
+      assert.equal(newArticles.has(article.id), false)
+    } else {
+      const history = await c('Page.getNavigationHistory')
+      assert.equal(history.currentIndex, currentIndex)
+      assert.equal(history.entries[currentIndex].url, `${fixture.origin}${editPath(article.id)}`)
+      assert.equal(history.entries[currentIndex - 1].id, entries[currentIndex - 1].id)
+      await js('history.back()')
+      await list(0)
+      assert.equal(newArticleRequests.length, before + 1)
+      await click(`a[href="${editPath(article.id)}"]`)
+      await assertScheduledEditor(edited)
+      await byText('Hapus artikel')
+      await routeIs('/articles')
+      assert.deepEqual(writes.slice(beforeDelete), [`DELETE /cms/articles/${article.id}`])
+    }
+    console.log(`Verified create → scheduled editor, reload, reschedule, and delete/cancel at ${width}px`)
+  }
+
+  for (const [width, height] of [[390, 844], [1440, 900]]) {
+    await setViewport(width, height)
+    const path = `/articles/${draftId}/edit?draft=1`
+    const name = `Draft siap dijadwalkan ${width}`
+    standaloneDraft = { ...makeDraft({ ...structuredClone(snapshot(original)), title: name, slug: `draft-siap-dijadwalkan-${width}` }), articleId: null }
+    await c('Page.navigate', { url: `${fixture.origin}${path}` })
+    await editor(name)
+    await fill(title, `Judul dari draft ${width}`)
+    await js(`${q(bodyEditor)}.editor.commands.setContent('<p>Isi terbaru dari draft.</p>')`)
+    await prepareSchedule()
+    const content = await currentContent()
+    await js(`window.removeEditGuard = document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$router.beforeEach(to => {
+      if (to.query.cms === '1') return new Promise(resolve => { window.finishEditNavigation = resolve })
+    })`)
+    const beforeDraft = newArticleRequests.length
+    const beforeWrites = writes.length
+    await confirmTwice()
+    await waitForSchedule()
+    await assertContentLocked(content)
+    assertSentContent(content)
+    releaseSchedule()
+    await wait(`typeof window.finishEditNavigation === 'function'`)
+    await routeIs(path)
+    await assertContentLocked(content)
+    await js(`window.finishEditNavigation(${width === 390})`)
+    const fromDraft = [...newArticles.values()].at(-1)
+    assert.equal(standaloneDraft, undefined)
+    assert.equal(newArticleRequests.length, beforeDraft + 1)
+    if (width === 1440) {
+      const draftLink = `a[href="${editPath(fromDraft.id)}"]`
+      await wait(`!!${q(draftLink)}`)
+      await routeIs(path)
+      await assertContentLocked(content)
+      assert.equal(await js(`!!${q('button[aria-label="Jadwalkan artikel"]')}`), false)
+      detailFailure = true
+      await js('window.removeEditGuard()')
+      await click(draftLink)
+      await routeIs(editPath(fromDraft.id))
+      await wait(`document.body.innerText.includes('Artikel tidak dapat dimuat')`)
+      detailFailure = false
+      await c('Page.reload')
+    }
+    await assertScheduledEditor(fromDraft)
+    assert.deepEqual(await currentContent(), content)
+    assert.deepEqual(writes.slice(beforeWrites), [`PUT ${draftPath}`, `POST ${draftPath}/publish`])
+    console.log(`Verified draft keyboard lock during save and navigation${width === 1440 ? ', including blocked redirect and fallback' : ''} at ${width}px`)
+  }
+
+  for (const failure of [400, 503]) {
+    createFailure = failure
+    const name = `Artikel gagal ${failure}`
+    await prepareNew(name)
+    await prepareSchedule()
+    const before = newArticleRequests.length
+    const size = newArticles.size
+    const scheduleText = await js(`${q('#article-schedule-value')}.textContent`)
+    const content = await currentContent()
+    await confirmTwice()
+    await waitForSchedule()
+    await assertContentLocked(content)
+    assertSentContent(content)
+    releaseSchedule()
+    const error = failure === 400 ? 'FIXTURE_VALIDATION_ERROR' : 'Hasil publikasi belum dapat dikonfirmasi.'
+    await wait(`document.body.innerText.includes(${JSON.stringify(error)})`)
+    await routeIs('/articles/create')
+    await editor(name)
+    assert.equal(await js(`${q(bodyEditor)}.editor.getHTML()`), '<p>Isi penjadwalan fixture.</p>')
+    assert.equal(await js(`${q('#article-schedule-value')}.textContent`), scheduleText)
+    assert.equal(newArticleRequests.length, before + 1)
+    assert.equal(newArticles.size, size + (failure === 503 ? 1 : 0))
+    assert.equal(await js(`${q('button[aria-label="Jadwalkan artikel"]')}.disabled`), failure === 503)
+    if (failure === 400) {
+      assert.equal(await typeInto(title), true)
+      assert.equal(await typeInto(bodyEditor), true)
+      const edited = await currentContent()
+      assert.notEqual(edited.title, content.title)
+      assert.notEqual(edited.bodyHtml, content.bodyHtml)
+    }
+  }
+  createFailure = 0
+  await prepareNew('Artikel terbit langsung')
+  await click('#publication-now')
+  await submit('Terbitkan artikel')
+  await wait(`!!${q(review)}`)
+  await byText('Ya, terbitkan sekarang')
+  await wait(`document.body.innerText.includes('Artikel berhasil diterbitkan.')`)
+  await routeIs('/articles/create')
+  assert.equal(newArticleRequests.at(-1).scheduledAt, undefined)
+  assert.equal([...newArticles.values()].at(-1).status, 'PUBLISHED')
+  console.log('Verified draft scheduling, navigation fallback, detail failure/reload, rejected/uncertain saves, single-submit, Back, and direct publication')
   console.log(`Screenshots: ${artifacts}`)
 } finally {
+  respondToSchedule?.()
   ws?.close()
   if (chrome.pid && chrome.exitCode === null && chrome.signalCode === null) {
     const exited = once(chrome, 'exit')

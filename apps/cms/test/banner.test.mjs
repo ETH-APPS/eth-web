@@ -62,6 +62,31 @@ test('POST and PUT forward two 5 MiB files with boundary, bytes, and alt unmodif
   }
 })
 
+test('forwards link URL verbatim, blank distinctly from omission, and field errors', async () => {
+  const linkUrl = `/${'🛳'.repeat(2047)}`
+  const raw = multipart({ ...base, mobileImageAlt: 'Alt', linkUrl }, { image: desktop, mobileImage: mobile })
+  const response = await send(postRoute, 'POST', raw)
+  check(response, 201)
+  assert.equal((await response.json()).data.linkUrl, linkUrl)
+  assert.ok(fixture.writes.at(-1).raw.equals(raw))
+  assert.deepEqual(fixture.writes.at(-1).fields, ['title', 'description', 'mobileImageAlt', 'linkUrl', 'image', 'mobileImage'])
+
+  for (const [fields, expected] of [[{ ...base, linkUrl: '/layanan?q=%2F#cta' }, '/layanan?q=%2F#cta'], [base, '/layanan?q=%2F#cta'], [{ ...base, linkUrl: '' }, null]]) {
+    const result = await send(putRoute, 'PUT', multipart(fields))
+    check(result, 200)
+    assert.equal((await result.json()).data.linkUrl, expected)
+    assert.equal(fixture.writes.at(-1).link, fields.linkUrl ?? null)
+    assert.deepEqual(fixture.writes.at(-1).files, {})
+  }
+  const fields = { linkUrl: ['INVALID_FORMAT'] }
+  fixture.scenario.failure = { status: 400, code: 'VALIDATION_ERROR', fields }
+  try {
+    const result = await send(putRoute, 'PUT', multipart({ ...base, linkUrl: '//invalid.test' }))
+    check(result, 400)
+    assert.deepEqual((await result.json()).data.error.fields, fields)
+  } finally { fixture.scenario.failure = null }
+})
+
 test('rejects both banner routes above 11 MiB before forwarding, even if chunked', async () => {
   const raw = multipart(base, { image: Buffer.alloc(11 * MiB) })
   const count = fixture.state.paths.length

@@ -65,6 +65,11 @@ test('import guide reads the current published snapshot on every SSR and preserv
   assert.match(html, /Jawaban <strong>pertama<\/strong>/)
   assert.doesNotMatch(html, /application\/ld\+json/)
   assert.match(html, /id="complete-guide-author"[^>]*>Penulis Khusus Panduan<\/h2>/)
+  const guideCta = html.match(/(<a\b[^>]*>)\s*<span>Konsultasi Gratis<\/span>/)?.[1]
+  assert.ok(guideCta)
+  assert.match(guideCta, /href="https:\/\/wa\.me\//)
+  assert.match(guideCta, /target="_blank"/)
+  assert.match(guideCta, /rel="noopener noreferrer"/)
   assert.match(html, /<img[^>]*src="https:\/\/media\.example\.test\/guide\.webp"[^>]*alt="Foto profil Penulis Khusus Panduan"/)
   assert.match(html, /href="\/artikel\/author\/penulis-panduan"[^>]*>\s*Lihat Profil/)
   const profile = await get('/artikel/author/penulis-panduan')
