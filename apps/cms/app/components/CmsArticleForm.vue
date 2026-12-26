@@ -81,6 +81,7 @@ const publicationError = ref('')
 const scheduleInput = ref(currentSchedule.value ? toWibScheduleInput(currentSchedule.value) : '')
 const scheduleError = ref('')
 const savedSchedule = ref<string>()
+const scheduledEditPath = ref('')
 const publicationReview = useTemplateRef<HTMLDialogElement>('publicationReview')
 const pendingScheduledAt = ref<string>()
 const reviewTime = ref<string>()
@@ -128,6 +129,7 @@ const saveState = ref<'idle' | 'saving' | 'saved' | 'failed' | 'conflict'>('idle
 const liveRevisionConflict = computed(() => draftPublishErrorCode.value === 'ARTICLE_REVISION_CONFLICT')
 const isPreparingDraftPublish = ref(false)
 const isPublishing = computed(() => confirmingPublication.value || isPreparingDraftPublish.value || isPublishingArticle.value)
+const scheduleContentLocked = computed(() => !!scheduledEditPath.value || (canSchedule && confirmingPublication.value && !!pendingScheduledAt.value))
 const revisionWriteInProgress = computed(() => isRevision && (saveState.value === 'saving' || isPublishing.value))
 const faqBusy = computed(() => isPublishing.value || saveState.value === 'saving' || !!publishResult.value)
 const faqSignature = computed(() => JSON.stringify([faqState.value, faqContent.subtitle, faqContent.description,
@@ -512,7 +514,7 @@ async function handlePublish() {
 }
 
 async function confirmPublication() {
-  if (isPublishing.value) return
+  if (!publicationReview.value?.open || isPublishing.value) return
   const scheduledAt = pendingScheduledAt.value
   if (currentSchedule.value && Date.parse(currentSchedule.value) <= Date.now()) {
     publicationReview.value?.close()
@@ -525,13 +527,27 @@ async function confirmPublication() {
     scheduleError.value = 'Waktu tayang sudah lewat. Pilih tanggal dan jam baru (WIB).'
     return
   }
-  publicationReview.value?.close()
   confirmingPublication.value = true
+  publicationReview.value.close()
   try {
-    await publishConfirmed(scheduledAt)
+    const scheduledArticle = await publishConfirmed(scheduledAt)
+    if (scheduledArticle?.id) await openScheduledEditor(scheduledArticle.id)
   } finally {
     confirmingPublication.value = false
   }
+}
+
+async function openScheduledEditor(id: string) {
+  allowLeave = true
+  // Keep the saved form inert even if the router aborts the transition.
+  scheduledEditPath.value = `/articles/${encodeURIComponent(id)}/edit?cms=1`
+  try {
+    const failure = await navigateTo(scheduledEditPath.value, { replace: true })
+    if (failure === undefined) return
+  } catch {
+    // Saving already succeeded. Leave the edit link in the success panel.
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 async function refreshAfterPublication() {
@@ -569,6 +585,7 @@ async function publishConfirmed(scheduledAt?: string) {
       if (scheduledAt) savedSchedule.value = article.publishedAt
       emit('saved', article)
       notifyPublication()
+      if (canSchedule && scheduledAt) return article
       allowLeave = true
       if (!scheduledAt && !verificationWarning.value) await navigateTo('/articles')
       else window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -607,7 +624,8 @@ async function publishConfirmed(scheduledAt?: string) {
       ...(bannerId.value ? { bannerId: bannerId.value } : {}),
       authorId: user.value.id,
     }, scheduledAt, !!currentSchedule.value)
-    if (Date.parse(article.publishedAt) > Date.now() && (scheduledAt || currentSchedule.value)) savedSchedule.value = article.publishedAt
+    const scheduledNewArticle = canSchedule && !!scheduledAt
+    if (scheduledNewArticle || (Date.parse(article.publishedAt) > Date.now() && (scheduledAt || currentSchedule.value))) savedSchedule.value = article.publishedAt
     if (props.mode === 'edit') {
       currentSchedule.value = savedSchedule.value
       publicationTime.value = article.publishedAt
@@ -615,6 +633,7 @@ async function publishConfirmed(scheduledAt?: string) {
     scheduleNotice.value = ''
     emit('saved', article)
     notifyPublication()
+    if (scheduledNewArticle) return article
     window.scrollTo({ top: 0, behavior: 'smooth' })
   } catch {
     applyApiFieldErrors()
@@ -639,6 +658,7 @@ function notifyPublication() {
     id="article-create-form"
     :label="mode === 'edit' ? 'ARTIKEL / EDIT' : mode === 'draft' ? 'ARTIKEL / DRAFT' : 'ARTIKEL / BARU'"
     :title="mode === 'edit' ? 'Edit artikel' : isRevision ? 'Edit draft revisi' : mode === 'draft' ? 'Edit draft artikel' : 'Tulis artikel'"
+    :busy="scheduleContentLocked"
     @submit="handlePublish"
   >
     <template #toolbar>
@@ -653,7 +673,8 @@ function notifyPublication() {
     <CmsArticleFormSuccess v-if="publishResult" :message="savedSchedule ? 'Jadwal tayang tersimpan.' : mode === 'edit' ? 'Perubahan artikel tersimpan.' : isRevision ? 'Revisi berhasil diterbitkan.' : 'Artikel berhasil diterbitkan.'">
       <p v-if="savedSchedule" class="mt-1">Waktu tayang: {{ formatArticleSchedule(savedSchedule) }}.</p>
       <p class="mt-1">{{ publishResult.title }} · ID {{ publishResult.id }} · /artikel/{{ publishResult.slug }}</p>
-      <NuxtLink v-if="savedSchedule || (mode === 'draft' && verificationWarning)" to="/articles" class="mt-2 inline-block font-semibold underline">Lihat daftar artikel</NuxtLink>
+      <NuxtLink v-if="scheduledEditPath" :to="scheduledEditPath" replace class="mt-2 inline-block font-semibold underline">Buka edit artikel</NuxtLink>
+      <NuxtLink v-else-if="savedSchedule || (mode === 'draft' && verificationWarning)" to="/articles" class="mt-2 inline-block font-semibold underline">Lihat daftar artikel</NuxtLink>
     </CmsArticleFormSuccess>
     <p v-if="scheduleNotice" role="alert" class="mb-5 rounded-lg border border-warning-400 bg-[#fffbeb] px-4 py-3 text-[12px] text-warning-700">{{ scheduleNotice }}</p>
     <div v-if="liveRevisionConflict" role="alert" class="mb-5 rounded-lg border border-error-600 bg-primary-50 px-4 py-3 text-[12px] text-error-700">
@@ -821,7 +842,7 @@ function notifyPublication() {
     >
       <form novalidate class="p-5 sm:p-6" @submit.prevent="addBanner">
         <h2 id="banner-dialog-title" class="text-lg font-semibold text-primary-500">Tambah banner CTA</h2>
-        <p class="mt-1 text-[11px] text-text-disable">WhatsApp dan email tetap menggunakan konfigurasi frontend.</p>
+        <p class="mt-1 text-[11px] text-text-disable">Alamat email banner tetap menggunakan konfigurasi frontend.</p>
 
         <fieldset :disabled="isCreatingBanner" class="min-w-0">
         <label for="banner-title" :class="[labelClass, 'mt-5']">Judul banner <span class="text-primary-500">*</span></label>
@@ -831,6 +852,8 @@ function notifyPublication() {
         <label for="banner-description" :class="[labelClass, 'mt-4']">Deskripsi <span class="text-primary-500">*</span></label>
         <textarea id="banner-description" v-model="bannerDescription" required rows="3" maxlength="1000" placeholder="Deskripsi singkat banner" :class="[inputClass, 'resize-y']" :aria-invalid="!!bannerErrors.description" :aria-describedby="bannerErrors.description ? 'dialog-banner-description-error' : undefined" />
         <p v-if="bannerErrors.description" id="dialog-banner-description-error" role="alert" class="mt-1 text-[11px] text-error-600">{{ bannerErrors.description }}</p>
+
+        <CmsBannerLinkField class="mt-4" :form="bannerForm" />
 
         <p :class="[labelClass, 'mt-4']">Gambar banner <span class="text-primary-500">*</span></p>
         <input ref="bannerInput" type="file" :accept="bannerImageAccept" aria-label="Gambar banner" tabindex="-1" class="sr-only" @change="handleBannerImage">

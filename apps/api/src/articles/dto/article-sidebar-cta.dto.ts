@@ -11,6 +11,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { MediaAssetResponseDto } from './article-response.dto.js';
+import { trimArticleCtaLink } from '../article-cta-link.js';
 
 export const ARTICLE_SIDEBAR_CTA = 'ARTICLE_SIDEBAR_CTA';
 export const maxSidebarCtaVersion = 2_147_483_647;
@@ -37,11 +38,7 @@ export class UpdateArticleSidebarCtaDto {
   @ValidateIf((_input, value: unknown) => value !== undefined)
   @IsString()
   @MaxLength(2048)
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' && (!value.trim() || !/[\p{Cc}]/u.test(value))
-      ? value.trim()
-      : value,
-  )
+  @Transform(({ value }: { value: unknown }) => trimArticleCtaLink(value))
   linkUrl?: string;
 
   @Transform(({ value }: { value: unknown }) =>

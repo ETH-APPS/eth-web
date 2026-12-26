@@ -78,6 +78,8 @@ async function submitBanner() {
           </label>
           <p v-if="errors.description" id="banner-description-error" role="alert" class="text-[12px] text-error-600">{{ errors.description }}</p>
 
+          <CmsBannerLinkField :form="form" />
+
           <div>
             <p class="text-[12px] font-medium text-text-secondary">Gambar banner</p>
             <input id="banner-image" type="file" :accept="bannerImageAccept" aria-label="Gambar banner" :aria-invalid="!!errors.image" :aria-describedby="errors.image ? 'banner-image-error' : undefined" class="peer sr-only" @change="chooseDesktop">

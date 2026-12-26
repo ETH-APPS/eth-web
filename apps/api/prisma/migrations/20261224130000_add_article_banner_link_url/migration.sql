@@ -1,0 +1,1 @@
+ALTER TABLE "ArticleBanner" ADD COLUMN "linkUrl" VARCHAR(2048);

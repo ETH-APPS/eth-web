@@ -783,8 +783,11 @@ repository. Tes API mengganti operasi storage dengan fake, tanpa akses bucket.
 ### Banner artikel: multipart dan respons
 
 Semua route CMS banner tetap memerlukan `CMS_ACCESS`. Kirim setiap field paling
-banyak sekali. Limit banner: dua file, empat field teks (maks. 4 KiB per field
-sebelum validasi DTO), dan enam bagian multipart. Limit upload lain tidak berubah.
+banyak sekali. Limit parser untuk POST dan PUT: maksimal dua file (satu `image`
+dan satu `mobileImage`, masing-masing 5 MiB), lima field teks (8 KiB per field
+sebelum validasi DTO), dan tujuh part total. POST hanya mengenal empat field
+teks; PUT mengenal lima. Batas total BFF CMS banner tetap 11 MiB. Limit endpoint
+upload lain tidak berubah.
 
 | Field | `POST /cms/banners` | `PUT /cms/banners/:id` |
 | --- | --- | --- |
@@ -793,6 +796,30 @@ sebelum validasi DTO), dan enam bagian multipart. Limit upload lain tidak beruba
 | `mobileImage` | File opsional | Opsional; menambah atau mengganti gambar mobile, dan membutuhkan alt baru |
 | `mobileImageAlt` | Wajib dengan file mobile; dilarang tanpa file | Wajib dengan file baru; alt saja boleh jika gambar mobile sudah ada. Jika tidak dikirim, alt lama dipertahankan kecuali saat menghapus |
 | `removeMobileImage` | Tidak didukung | Opsional, literal `true` atau `false`. `true` melepas gambar dan mengosongkan alt, termasuk jika sudah kosong; tidak boleh dikirim bersama file atau alt mobile. `false` tidak melepas gambar |
+| `linkUrl` | Opsional; tidak dikirim atau blank menyimpan `null` | Opsional; tidak dikirim mempertahankan nilai terkini, blank menghapus override (`null`) |
+
+`linkUrl` menerima URL HTTP(S) absolut dengan hostname, atau path internal yang
+diawali tepat satu `/`. Query dan fragment diperbolehkan, termasuk URL WhatsApp
+HTTPS. Nilai di-trim dan dibatasi 2.048 karakter. URL malformed, protocol-relative,
+backslash, karakter kontrol pada URL nonblank, whitespace internal, dan escape
+persen yang rusak ditolak. API tidak menghubungi tujuan. JSON `null`, array,
+serta string `null` dan `undefined` bukan cara mengosongkan link. Field berulang
+dan field tak dikenal (termasuk `target`, `rel`, `nofollow`, `openInNewTab`)
+ditolak. Error validasi URL mengacu pada `error.fields.linkUrl`.
+
+Contoh PUT multipart tanpa file (judul dan deskripsi tetap wajib):
+
+```sh
+curl -X PUT "$API_URL/cms/banners/$BANNER_ID" \
+  -H "Authorization: Bearer $CMS_TOKEN" \
+  -F 'title=Konsultasi impor' \
+  -F 'description=Tim kami siap membantu.' \
+  --form-string 'linkUrl=/layanan?from=banner#konsultasi'
+```
+
+Untuk menghapus override, kirim `--form-string 'linkUrl='`. Untuk mempertahankannya,
+jangan kirim part `linkUrl`. Update link tanpa perubahan gambar tidak mengunggah,
+menghapus, atau mengganti media. Menghapus gambar mobile tidak menghapus link.
 
 Alt di-trim, tidak boleh kosong, dan maksimal 300 karakter. Field ambigu atau
 kombinasi tidak valid ditolak. Error validasi file mobile memakai `mobileImage`.
@@ -814,7 +841,8 @@ Contoh objek `data` banner dengan gambar mobile (ID dan URL sintetis):
   "isDefault": false,
   "image": { "id": "00000000-0000-4000-8000-000000000002", "kind": "BANNER_ILLUSTRATION", "url": "https://cdn.example.test/articles/test/banners/desktop.webp", "mimeType": "image/webp", "sizeBytes": 2048, "width": 800, "height": 600 },
   "mobileImage": { "id": "00000000-0000-4000-8000-000000000003", "kind": "BANNER_ILLUSTRATION", "url": "https://cdn.example.test/articles/test/banners/mobile.webp", "mimeType": "image/webp", "sizeBytes": 1024, "width": 480, "height": 280 },
-  "mobileImageAlt": "Ilustrasi layanan impor"
+  "mobileImageAlt": "Ilustrasi layanan impor",
+  "linkUrl": "/layanan?from=banner#konsultasi"
 }
 ```
 
@@ -822,7 +850,9 @@ Tanpa gambar mobile, objek yang sama tetap menyertakan `image` desktop dan
 `"mobileImage": null, "mobileImageAlt": null`. Bentuk ini juga dipakai untuk
 banner pada detail artikel publik/CMS, mutasi artikel, detail draft, dan kartu
 draft CMS. Kartu publik/homepage tetap tanpa banner. Artikel/draft tetap
-merujuk `bannerId`; perubahan banner tidak menulis ulang artikel atau draft.
+merujuk `bannerId`; semua pemakai membaca link banner terkini tanpa menulis
+ulang artikel atau draft, termasuk revision dan tanggal artikel. `linkUrl`
+selalu ada pada objek banner dan bernilai `null` jika tidak ada override.
 
 Media yang masih dirujuk tidak bisa dihapus lewat galeri (`409 MEDIA_IN_USE`).
 Menghapus banner yang dipakai artikel tetap ditolak (`409 BANNER_IN_USE`).
@@ -832,11 +862,35 @@ setelah referensi berubah dan transaksi berhasil; kegagalan cleanup storage
 tidak membatalkan perubahan yang sudah commit.
 
 Migration additive `20261223120000_add_article_banner_mobile_image` menambah
-kolom nullable dan FK `ON DELETE RESTRICT`, tanpa backfill. Urutkan rilis:
-migration → API → CMS membuka upload mobile → web membaca field baru. Tahap CMS
-perlu meninjau batas total multipart 6 MiB di `apps/cms/server/utils/cms.ts`:
-dua file yang masing-masing valid mungkin melebihi batas proxy. Sesuaikan hanya
-jalur banner secara terukur pada tahap tersebut, bukan limit global.
+kolom media nullable dan FK `ON DELETE RESTRICT`. Migration
+`20261224130000_add_article_banner_link_url` menambah `VARCHAR(2048)` nullable;
+banner lama mendapat `null` tanpa backfill WhatsApp. Urutkan rilis: migration
+→ API → CMS → web. Untuk rehearsal dengan artifact production terkonfirmasi
+dan SHA kandidat, gunakan:
+
+```sh
+node apps/api/test/migration-compat/run.mjs "$PRODUCTION_API_SHA" "$CANDIDATE_SHA" --banner-link
+```
+
+Rehearsal source lokal pada 24 Desember 2026 memakai baseline audit
+`e92da23343b6f9e6a630e939418738fd72e30a9e` dan kandidat worktree di atas
+`7ee1bf27144c6d8f1b589abb43859c056684232c`. Prisma Client masing-masing versi
+menjalankan tiga fase pada satu PostgreSQL 17 disposable tanpa restore. Ledger
+bertambah 16 → 23 tanpa mengubah checksum lama. Kandidat membaca banner lama
+dengan link `null`, menyimpan link tanpa storage, dan perubahan teks/gambar
+oleh API lama tidak menghapus link. Ini bukan bukti artifact production aktif:
+konfirmasi SHA/digest runtime dan ulangi dengan kandidat rilis sebelum
+mengandalkan rollback image.
+
+Handoff: CMS menambah input link opsional tanpa pilihan tab atau nofollow.
+Web memasang URL yang sama hanya pada tombol desktop **Konsultasi Gratis**,
+gambar mobile/tablet, atau tombol fallback bila gambar mobile tidak ada atau
+gagal dimuat. Jika `linkUrl` kosong, gambar mobile tetap noninteraktif dan
+tombol desktop/fallback tetap memakai WhatsApp bawaan frontend. Semua tautan
+CTA banner, termasuk WhatsApp bawaan, wajib memakai `target="_blank"` dan
+`rel="nofollow noopener noreferrer"`. Ilustrasi dan area banner desktop tidak
+menjadi tautan; email, layout dan ukuran banner tetap. Backend tidak merender
+anchor; atribut wajib diverifikasi di raw HTML SSR dan browser pada tahap web.
 
 ### CTA sidebar artikel global
 

@@ -230,6 +230,7 @@ model ArticleBanner {
   mobileImageMediaId String? @unique @db.Uuid
   mobileImage        MediaAsset? @relation("BannerMobileImage", fields: [mobileImageMediaId], references: [id], onDelete: Restrict)
   mobileImageAlt     String?     @db.VarChar(300)
+  linkUrl            String?     @db.VarChar(2048)
   isDefault    Boolean      @default(false)
   createdById  String       @db.Uuid
   createdBy    User         @relation("BannerCreator", fields: [createdById], references: [id])

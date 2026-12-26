@@ -65,7 +65,12 @@ test('article navigation keeps the loading shell stable and cached content visib
   let failPrimary = false
   let authorAvatarUrl = cover.url
   let mobileA = 'a'
+  let linkedBanners = false
   let showMobileFaq = false
+  const internalCta = '/artikel/kedua?from=banner&ref=%2f#kontak'
+  const defaultWhatsapp = 'https://wa.me/6281323459722?text=' + encodeURIComponent('Halo, saya tertarik untuk import barang dari China, boleh tanya-tanya dulu? ETH-WB')
+  const customWhatsapp = 'https://wa.me/62123?text=Halo%20CMS'
+  const invalidCta = '//elsewhere.test'
   let catalog = catalogFor(cards.filter(card => !card.slug.startsWith('mobile-')))
   const bannerMedia = (id) => ({
     id, kind: 'BANNER_ILLUSTRATION', url: `http://127.0.0.1:${api.address().port}/fixture-mobile-${id}.svg`,
@@ -107,6 +112,7 @@ test('article navigation keeps the loading shell stable and cached content visib
       bodyHtml: `<h2>Pengantar</h2><p>Isi ${slug}.</p>`,
       banner: {
         id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover,
+        ...(linkedBanners && { linkUrl: slug === 'mobile-a' ? internalCta : slug === 'mobile-b' ? invalidCta : slug === primary ? null : customWhatsapp }),
         mobileImage: slug === 'mobile-a' ? bannerMedia(mobileA) : slug === 'mobile-b' ? bannerMedia('b') : null,
         mobileImageAlt: slug === 'mobile-a' ? `Gambar mobile ${mobileA.toUpperCase()}` : slug === 'mobile-b' ? 'Gambar mobile B' : null,
       },
@@ -134,7 +140,8 @@ test('article navigation keeps the loading shell stable and cached content visib
     `--user-data-dir=${profile}`, 'about:blank',
   ], 'stderr', /DevTools listening on (ws:\/\/\S+)/, process.env, 20_000)
   t.after(() => rm(profile, { recursive: true, force: true, maxRetries: 5 }))
-  const [target] = (await (await fetch(`http://${new URL(debuggerUrl).host}/json/list`)).json()).filter(target => target.type === 'page')
+  const pageTargets = async () => (await (await fetch(`http://${new URL(debuggerUrl).host}/json/list`)).json()).filter(target => target.type === 'page')
+  const [target] = await pageTargets()
   const socket = new WebSocket(target.webSocketDebuggerUrl)
   t.after(() => socket.close())
   await once(socket, 'open')
@@ -487,6 +494,16 @@ test('article navigation keeps the loading shell stable and cached content visib
   const image = 'img[alt^="Gambar mobile "]'
   const desktop = '.article-body + section[aria-labelledby^="illustrated-cta-"]'
   const fallback = '#article-mobile-quote'
+  const desktopCta = `${desktop} a:not([href^="mailto:"])`
+  const fallbackCta = `${fallback} a:not([href^="mailto:"])`
+  const imageCta = `a:has(> ${image})`
+  async function assertCta(selector, href) {
+    await wait(`!!${q(selector)}`)
+    assert.deepEqual(await js(`(() => {
+      const a = ${q(selector)}
+      return [a.tagName, a.getAttribute('href'), a.target, [...a.relList].sort()]
+    })()`), ['A', href, '_blank', ['nofollow', 'noopener', 'noreferrer']])
+  }
   const scrollBanner = () => js(`${q('.article-body > p:last-child')}.scrollIntoView({ block: 'start', behavior: 'instant' })`)
   const imageReady = id => `${visible(image)} && ${q(image)}.src.endsWith('/fixture-mobile-${id}.svg') && ${q(image)}.naturalWidth === 480`
   async function captureBanner(name) {
@@ -514,6 +531,11 @@ test('article navigation keeps the loading shell stable and cached content visib
     await open(route(slug), heading(slug))
     await captureBanner(`banner-${slug}-${width}`)
   }
+  linkedBanners = true
+  await open(route('mobile-a'), heading('mobile-a'))
+  await assertCta(desktopCta, internalCta)
+  await captureBanner('banner-mobile-a-linked-1440')
+  linkedBanners = false
 
   showMobileFaq = true
   await resize(390)
@@ -612,7 +634,8 @@ test('article navigation keeps the loading shell stable and cached content visib
     const [before, after] = await Promise.all([readFile(join(baseline, `${baselineName}.png`)), readFile(join(artifacts, `${name}.png`))])
     assert.ok(before.equals(after), `Screenshot changed: ${name} vs ${baselineName}`)
   }
-  for (const name of [`banner-${primary}-1440`, `banner-${primary}-390`, 'banner-mobile-a-390']) await identical(name)
+  for (const name of [`banner-${primary}-1440`, `banner-${primary}-390`, 'banner-mobile-a-1440', 'banner-mobile-a-390', 'banner-mobile-broken-390']) await identical(name)
+  await identical('banner-mobile-a-linked-1440', 'banner-mobile-a-1440')
 
   const sidebarImage = 'aside:has(#article-toc-title) img'
   const sidebarLink = 'aside:has(#article-toc-title) a:has(img)'
@@ -711,5 +734,89 @@ test('article navigation keeps the loading shell stable and cached content visib
   await open(route(primary), heading(primary))
   await captureBanner('sidebar-custom-390')
   await identical('sidebar-custom-390', `banner-${primary}-390`)
+
+  async function opensOneTab(selector, keyboard = false) {
+    await wait(visible(selector))
+    const documentBefore = await js('[location.href, performance.timeOrigin]')
+    const before = new Set((await pageTargets()).map(page => page.id))
+    await cdp('Page.bringToFront')
+    await js(`${q(selector)}.scrollIntoView({ block: 'center', behavior: 'instant' })`)
+    if (keyboard) {
+      await js(`${q(selector)}.focus({ preventScroll: true })`)
+      assert.ok(await js(`document.activeElement === ${q(selector)}`))
+      await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
+      await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    } else {
+      const [x, y] = await js(`(() => {
+        const r = ${q(selector)}.getBoundingClientRect()
+        return [r.x + r.width / 2, r.y + r.height / 2]
+      })()`)
+      assert.ok(await js(`${q(selector)}.contains(document.elementFromPoint(${x}, ${y}))`))
+      await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+      await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+    }
+    const destination = origin + internalCta
+    const opened = await until(async () => (await pageTargets()).find(page => !before.has(page.id) && page.url === destination), `No new tab for ${destination}`)
+    await delay(150)
+    const after = await pageTargets()
+    assert.equal(after.length, before.size + 1)
+    assert.deepEqual(after.filter(page => !before.has(page.id)).map(page => page.id), [opened.id])
+    assert.deepEqual(await js('[location.href, performance.timeOrigin]'), documentBefore)
+    await cdp('Target.closeTarget', { targetId: opened.id })
+  }
+
+  linkedBanners = true
+  mobileA = 'a'
+  await resize(1440)
+  await open(route('mobile-a'), heading('mobile-a'))
+  await assertCta(desktopCta, internalCta)
+  assert.equal(await js(`document.querySelectorAll(${JSON.stringify(desktopCta)}).length`), 1)
+  assert.ok(await js(`!!${q(`${desktop} img[src="/favicon-eth.png"]`)} && !${q(`${desktop} img[src="/favicon-eth.png"]`)}.closest('a')`))
+  await opensOneTab(desktopCta)
+  for (const [width, height] of [[320, 400], [390, 900], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 480]]) {
+    await resize(width, height)
+    await scrollBanner()
+    await checkLayout(width, height, 'linked-banner', false)
+    assert.equal(await js(visible(desktopCta)), width >= 1024)
+    assert.equal(await js(visible(imageCta)), width < 1024)
+    if (width >= 1024) continue
+    await wait(imageReady('a'))
+    await assertCta(imageCta, internalCta)
+    assert.ok(await js(`(() => {
+      const img = ${q(image)}, anchor = img.parentElement, box = img.getBoundingClientRect(), hit = anchor.getBoundingClientRect()
+      return box.left === 0 && box.right === document.documentElement.clientWidth
+        && box.width === hit.width && box.height === hit.height && box.height >= 44
+        && Math.abs(box.height * 480 / 280 - box.width) < 2 && img.alt === 'Gambar mobile A'
+    })()`), `${width}: entire uncropped, full-width image is the hit target`)
+  }
+  await resize(390)
+  await captureBanner('banner-mobile-a-linked-390')
+  await opensOneTab(imageCta, true)
+  mobileA = 'broken'
+  await refetchMobile()
+  await wait(`${visible(fallbackCta)} && ${gone(imageCta)} && ${gone(image)}`)
+  await assertCta(fallbackCta, internalCta)
+  await opensOneTab(fallbackCta)
+  mobileA = 'updated'
+  await refetchMobile()
+  await wait(imageReady('updated'))
+  await assertCta(imageCta, internalCta)
+  assert.ok(await js(gone(fallbackCta)))
+
+  await navigate('mobile-b')
+  await wait(heading('mobile-b'))
+  await scrollBanner()
+  await wait(imageReady('b'))
+  await assertCta(desktopCta, defaultWhatsapp)
+  assert.ok(await js(`${gone(imageCta)} && !${q(image)}.closest('a,button,[role="button"],[tabindex]') && !${q(image)}.onclick && !${q(image)}.parentElement.onclick`))
+  await navigate('kedua')
+  await wait(heading('kedua'))
+  await assertCta(desktopCta, customWhatsapp)
+  await assertCta(fallbackCta, customWhatsapp)
+  await navigate(primary)
+  await wait(heading(primary))
+  await assertCta(desktopCta, defaultWhatsapp)
+  await assertCta(fallbackCta, defaultWhatsapp)
+  t.diagnostic('Linked desktop/mobile/fallback: real mouse and keyboard activation opens exactly one tab; image recovery and article navigation verified')
   assert.deepEqual(hydrationWarnings, [])
 })

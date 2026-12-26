@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { MediaKind, type Prisma } from '../generated/prisma/client.js';
 import { fieldValidationException } from '../http/validation-exception.js';
+import { isArticleCtaLink } from './article-cta-link.js';
 import { ArticleMediaService } from './article-media.service.js';
 import { lockArticleMediaReferences } from './article-media-reference-lock.js';
 import { toMediaResponse } from './article-response.mapper.js';
@@ -46,15 +47,6 @@ function versionConflict() {
     message:
       'Article sidebar CTA has changed; read the current version before saving',
   });
-}
-
-function isSidebarLink(url: string) {
-  if (/[\\\s\p{Cc}<>"`{}|^]/u.test(url) || /%(?![0-9a-f]{2})/i.test(url))
-    return false;
-  if (/^\/(?!\/)/.test(url)) return true;
-  // Reject forms WHATWG URL repairs (e.g. a third slash), and require a host.
-  if (!/^https?:\/\/[^/?#]+/i.test(url)) return false;
-  return Boolean(URL.parse(url)?.hostname);
 }
 
 @Injectable()
@@ -104,7 +96,7 @@ export class ArticleSidebarCtaService {
       throw fieldValidationException({ image: ['REQUIRED'] });
     const linkUrl =
       input.linkUrl === undefined ? current.linkUrl : input.linkUrl || null;
-    if (linkUrl && !isSidebarLink(linkUrl)) {
+    if (linkUrl && !isArticleCtaLink(linkUrl)) {
       throw fieldValidationException({ linkUrl: ['INVALID_FORMAT'] });
     }
     if (!linkUrl && input.openInNewTab === true) {

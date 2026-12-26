@@ -119,7 +119,17 @@ const bannerMultipartProperties = {
     maxLength: 300,
     description: 'Trimmed, nonblank. Not allowed without a mobile image.',
   },
+  linkUrl: {
+    type: 'string',
+    maxLength: 2048,
+    description:
+      'Trimmed absolute HTTP(S) URL or internal path starting with one slash. Blank clears the override.',
+    example: '/layanan?from=banner#konsultasi',
+  },
 };
+
+const bannerMultipartLimits =
+  'At most two files (5 MiB each), five text fields (8 KiB each), and seven parts. Duplicate and unknown fields are rejected.';
 
 @Controller()
 export class ArticleController {
@@ -494,10 +504,14 @@ export class ArticleController {
   @ApiTags('Article banners')
   @UseInterceptors(BannerUploadInterceptor)
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Create an article banner and upload its image' })
+  @ApiOperation({
+    summary: 'Create an article banner and upload its image',
+    description: `Omitting linkUrl or sending it blank stores null. ${bannerMultipartLimits}`,
+  })
   @ApiBody({
     schema: {
       type: 'object',
+      additionalProperties: false,
       required: ['title', 'description', 'image'],
       properties: bannerMultipartProperties,
     },
@@ -520,12 +534,12 @@ export class ArticleController {
   @ApiConsumes('multipart/form-data')
   @ApiOperation({
     summary: 'Update a reusable article banner',
-    description:
-      'Omitting either file retains that image. Omitted alt is retained unless removing mobile. A new mobile file requires new alt; alt alone requires an existing mobile image. Duplicate parts are rejected.',
+    description: `Omitting either file retains that image. Omitted alt is retained unless removing mobile. A new mobile file requires new alt; alt alone requires an existing mobile image. Omitting linkUrl retains the saved override; sending it blank clears it. ${bannerMultipartLimits}`,
   })
   @ApiBody({
     schema: {
       type: 'object',
+      additionalProperties: false,
       required: ['title', 'description'],
       properties: {
         ...bannerMultipartProperties,

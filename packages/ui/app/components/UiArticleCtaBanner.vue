@@ -10,6 +10,7 @@ const props = withDefaults(defineProps<{
   emailLabel?: string
   ctaLabel?: string
   ctaTo?: string
+  ctaRel?: string
   image?: string
   loadImage?: boolean
   imageAlt?: string
@@ -24,6 +25,7 @@ const props = withDefaults(defineProps<{
   email: 'ethcargo@hotmail.com',
   emailLabel: 'Atau hubungi kami via email:',
   ctaLabel: 'Konsultasi Gratis',
+  ctaRel: 'noopener noreferrer',
   imageAlt: '',
   loadImage: true,
   imageAlign: 'right',
@@ -61,7 +63,7 @@ const props = withDefaults(defineProps<{
         <a
           :href="ctaTo"
           target="_blank"
-          rel="noopener noreferrer"
+          :rel="ctaRel"
           class="inline-flex min-h-9 max-w-full items-center justify-center gap-2 rounded-lg bg-green-500 px-3 py-2 text-center text-[12px] font-medium leading-[1.4] transition-colors hover:bg-green-600 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
         >
           <span>{{ ctaLabel }}</span>

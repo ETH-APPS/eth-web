@@ -118,7 +118,8 @@ pada roadmap CMS tersendiri; halaman profil penulis dinamis tetap fase lanjutan.
   atau media yang tidak dapat dirender tidak menggagalkan artikel. BFF dan
   cache detail per slug tidak berubah.
 - Urutan tetap isi → banner → FAQ → penulis. Di bawah 1024 px, gambar mobile
-  dirender dari SSR tanpa tautan atau teks tambahan. Jika gambar tidak ada atau
+  dirender dari SSR tanpa teks tambahan, dengan tautan hanya bila override valid.
+  Jika gambar tidak ada atau
   gagal dimuat, tampilkan CTA mobile lama. Mulai 1024 px, CTA desktop tetap
   menggunakan ilustrasi desktop. Sidebar dan cover SEO tidak berubah.
 - Verifikasi lokal memakai Nitro hasil build, Chrome, dan fixture loopback.
@@ -130,6 +131,38 @@ pada roadmap CMS tersendiri; halaman profil penulis dinamis tetap fase lanjutan.
 - Sebelum merilis web, terapkan migration `20261223120000_add_article_banner_mobile_image`,
   verifikasi API mengirim kontrak baru, dan rilis CMS yang dapat menyimpan file
   beserta alt. Kelulusan fixture lokal bukan verifikasi rilis atau storage nyata.
+
+## Handoff link banner artikel
+
+Backend mengirim `banner.linkUrl: string | null` pada objek banner. CMS menyediakan
+input opsional pada halaman Buat/Edit dan dialog Tambah banner di editor. PUT
+tanpa field mempertahankan link; mengirim string kosong menghapusnya. Respons
+simpan harus mengonfirmasi link yang dikirim eksplisit. Pemeriksaan hasil simpan
+hanya membaca dan menampilkan nilai server, tanpa menimpa isian lokal. Artikel
+dan draft tetap merujuk `bannerId`; tidak ada opsi tab baru atau toggle nofollow.
+Urutan rilis: migration `20261224130000_add_article_banner_link_url` → API → CMS → web.
+
+Adapter web memakai `banner.linkUrl` dari detail, tanpa endpoint baru. Nilai
+absen, kosong, atau tidak valid diperlakukan seperti `null`. Nilai valid boleh
+berupa HTTP(S) absolut dengan hostname atau path internal berawalan tepat satu
+`/`, maksimal 2.048 karakter Unicode. Validasi tidak mengambil URL atau menulis
+ulang query dan fragmen.
+
+Satu tujuan digunakan untuk tombol desktop **Konsultasi Gratis**, gambar
+mobile/tablet yang tersedia, dan tombol fallback jika gambar tidak ada atau
+gagal dimuat. Tanpa override, gambar tetap noninteraktif dan tombol mengarah ke
+WhatsApp bawaan. Semua anchor CTA banner, termasuk WhatsApp bawaan dan path
+internal, memakai `target="_blank"` dan `rel="nofollow noopener noreferrer"`.
+Ilustrasi maupun area banner desktop bukan tautan. Layout, ukuran, email, CTA
+sidebar global, dan kebijakan link pemakai komponen lain tetap sama.
+
+`pnpm --filter web test:articles` menguji validasi adapter. Setelah build,
+`pnpm --filter web test:articles:ssr` memeriksa anchor di HTML mentah dan
+`CHROME_BIN=/path/to/chrome pnpm --filter web test:articles:browser` memeriksa
+DOM, aktivasi mouse/keyboard, jumlah tab, fallback, dan pemulihan gambar. Set
+`ARTICLE_BROWSER_ARTIFACTS` untuk menyimpan screenshot dan
+`ARTICLE_BROWSER_BASELINE` untuk membandingkan dengan build sebelumnya. Fixture
+loopback tidak memverifikasi deployment, storage, atau layanan WhatsApp nyata.
 
 ## Handoff CTA sidebar global
 

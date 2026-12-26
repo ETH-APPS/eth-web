@@ -1,7 +1,23 @@
-import { PayloadTooLargeException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  PayloadTooLargeException,
+  type CallHandler,
+  type ExecutionContext,
+} from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import type { Request } from 'express';
 import type { StorageEngine } from 'multer';
+import { fieldValidationException } from '../http/validation-exception.js';
 import { MAX_IMAGE_BYTES } from '../media/validate-image.js';
+
+const bannerTextFields = new Set([
+  'title',
+  'description',
+  'mobileImageAlt',
+  'removeMobileImage',
+  'linkUrl',
+]);
 
 // Nest's generic Multer size error drops the field name. Report it at the
 // memory-storage boundary while retaining Multer's own hard stream limit.
@@ -47,7 +63,8 @@ export const bannerMemoryStorage: StorageEngine = {
   },
 };
 
-export const BannerUploadInterceptor = FileFieldsInterceptor(
+@Injectable()
+export class BannerUploadInterceptor extends FileFieldsInterceptor(
   [
     { name: 'image', maxCount: 1 },
     { name: 'mobileImage', maxCount: 1 },
@@ -57,11 +74,46 @@ export const BannerUploadInterceptor = FileFieldsInterceptor(
     limits: {
       fileSize: MAX_IMAGE_BYTES,
       files: 2,
-      fields: 4,
-      parts: 6,
-      fieldSize: 4 * 1024,
+      fields: 5,
+      parts: 7,
+      fieldSize: 8 * 1024,
       fieldNameSize: 32,
       fieldNestingDepth: 0,
     },
   },
-);
+) {
+  async intercept(context: ExecutionContext, next: CallHandler) {
+    const request = context.switchToHttp().getRequest<Request>();
+    try {
+      return await super.intercept(context, {
+        handle: () => {
+          // Validate raw keys before class-transformer drops reserved keys.
+          const invalid = Object.entries(request.body ?? {}).flatMap(
+            ([field, value]) => {
+              if (!bannerTextFields.has(field))
+                return [[field, ['UNKNOWN_FIELD']]];
+              if (
+                request.is('multipart/form-data') &&
+                typeof value !== 'string'
+              )
+                return [[field, ['INVALID_TYPE']]];
+              return [];
+            },
+          );
+          if (invalid.length)
+            throw fieldValidationException(Object.fromEntries(invalid));
+          return next.handle();
+        },
+      });
+    } catch (error) {
+      // Nest converts Multer's LIMIT_FIELD_VALUE to a BadRequestException.
+      if (
+        error instanceof BadRequestException &&
+        error.message === 'Field value too long - linkUrl'
+      ) {
+        throw fieldValidationException({ linkUrl: ['MAX_LENGTH'] });
+      }
+      throw error;
+    }
+  }
+}

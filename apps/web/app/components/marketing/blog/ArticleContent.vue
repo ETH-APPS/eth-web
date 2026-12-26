@@ -38,6 +38,7 @@ const props = defineProps<{
 // Only a rendered article detail reads the global query, not its catalog or guide.
 const { data: sidebarCta } = useArticleSidebarCta()
 
+const articleCtaRel = 'nofollow noopener noreferrer'
 const articleBanner = computed(() => ({
   title: props.banner.title,
   description: props.banner.description,
@@ -46,7 +47,8 @@ const articleBanner = computed(() => ({
   imageHeight: props.banner.image.height,
   email: 'ethcargo@hotmail.com',
   ctaLabel: 'Konsultasi Gratis',
-  ctaTo: whatsappConsultationUrl,
+  ctaTo: props.banner.linkUrl ?? whatsappConsultationUrl,
+  ctaRel: articleCtaRel,
 }))
 // ArticleContent already remounts per slug. Within a slug, a new URL gets a fresh attempt.
 const mobileImageUrl = computed(() => props.banner.mobileImage?.url)
@@ -268,7 +270,16 @@ onBeforeUnmount(() => {
             :image-top-offset="0"
           />
 
-          <div v-if="props.banner.mobileImage && !mobileImageFailed" class="-mx-4 mt-8 lg:hidden">
+          <component
+            :is="props.banner.linkUrl ? 'a' : 'div'"
+            v-if="props.banner.mobileImage && !mobileImageFailed"
+            :href="props.banner.linkUrl ?? undefined"
+            :target="props.banner.linkUrl ? '_blank' : undefined"
+            :rel="props.banner.linkUrl ? articleCtaRel : undefined"
+            :aria-label="props.banner.linkUrl ? props.banner.mobileImageAlt || articleBanner.ctaLabel : undefined"
+            class="-mx-4 mt-8 lg:hidden"
+            :class="props.banner.linkUrl ? 'block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500' : undefined"
+          >
             <img
               :key="mobileImageUrl"
               ref="mobileBannerImage"
@@ -281,7 +292,7 @@ onBeforeUnmount(() => {
               class="block h-auto w-full"
               @error="handleMobileBannerError"
             >
-          </div>
+          </component>
           <MarketingSectionsQuoteBanner
             v-else
             class="-mx-4 mt-8 lg:hidden"
@@ -293,6 +304,7 @@ onBeforeUnmount(() => {
             :email="articleBanner.email"
             :cta-label="articleBanner.ctaLabel"
             :cta-to="articleBanner.ctaTo"
+            :cta-rel="articleBanner.ctaRel"
             :show-image="false"
           />
 
