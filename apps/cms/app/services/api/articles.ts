@@ -34,6 +34,7 @@ export interface ArticleListParams {
 interface BannerContent {
   title: string
   description: string
+  linkUrl?: string
 }
 
 type MobileUpload = { mobileImage: File, mobileImageAlt: string }
@@ -96,13 +97,14 @@ export async function listBanners(api: AxiosInstance, signal?: AbortSignal) {
 }
 
 function normalizeBanner(banner: ArticleBanner): ArticleBanner {
-  return { ...banner, mobileImage: banner.mobileImage ?? null, mobileImageAlt: banner.mobileImageAlt ?? null }
+  return { ...banner, mobileImage: banner.mobileImage ?? null, mobileImageAlt: banner.mobileImageAlt ?? null, linkUrl: banner.linkUrl ?? null }
 }
 
 function bannerFormData(input: UpdateBannerInput) {
   const form = new FormData()
   form.append('title', input.title)
   form.append('description', input.description)
+  if (input.linkUrl !== undefined) form.append('linkUrl', input.linkUrl)
   if (input.image) form.append('image', input.image)
   if (input.removeMobileImage) form.append('removeMobileImage', 'true')
   else {
@@ -114,6 +116,8 @@ function bannerFormData(input: UpdateBannerInput) {
 
 function confirmBannerSave(banner: ArticleBanner | undefined, input: UpdateBannerInput) {
   if (!banner?.id || (input.removeMobileImage && (banner.mobileImage !== null || banner.mobileImageAlt !== null))
+    // Check the raw response: a missing field does not confirm deletion.
+    || (input.linkUrl !== undefined && banner.linkUrl !== (input.linkUrl || null))
     || (input.mobileImageAlt !== undefined && (!banner.mobileImage?.id || !banner.mobileImage.url
       || banner.mobileImageAlt !== input.mobileImageAlt.trim()))
     || (input.mobileImage && banner.mobileImage?.id === input.previousMobileImageId))

@@ -272,11 +272,19 @@ describe('CMS article create API', () => {
     expect(bannerCreate.properties).not.toHaveProperty('removeMobileImage');
     expect(bannerUpdate.required).toEqual(['title', 'description']);
     expect(bannerUpdate.properties.removeMobileImage.type).toBe('boolean');
+    for (const schema of [bannerCreate, bannerUpdate]) {
+      expect(schema.additionalProperties).toBe(false);
+      expect(schema.properties.linkUrl).toMatchObject({
+        type: 'string',
+        maxLength: 2048,
+      });
+    }
     expect(
       document.components.schemas.ArticleBannerResponseDto.properties,
     ).toMatchObject({
       mobileImage: { nullable: true },
       mobileImageAlt: { nullable: true, maxLength: 300 },
+      linkUrl: { type: 'string', nullable: true, maxLength: 2048 },
     });
     expect(
       document.paths['/cms/banners'].post.requestBody.content[
@@ -610,6 +618,7 @@ describe('CMS article create API', () => {
       isDefault: false,
       mobileImage: null,
       mobileImageAlt: null,
+      linkUrl: null,
     });
     expect(banner.image.url).toMatch(
       /^https:\/\/cdn\.example\.test\/articles\/test\/banners\/[\w-]+\.webp$/,
@@ -788,6 +797,198 @@ describe('CMS article create API', () => {
         where: { id: replaced.mobileImage.id },
       }),
     ).toBeNull();
+  });
+
+  it('stores trimmed per-banner destinations and accepts the full Unicode multipart boundary', async () => {
+    const destinations = [
+      [' \t ', null],
+      [
+        ' http://example.test/?ref=banner#contact ',
+        'http://example.test/?ref=banner#contact',
+      ],
+      ['/layanan?ref=banner#kontak', '/layanan?ref=banner#kontak'],
+      [
+        'https://wa.me/621234?text=Halo%20ETH',
+        'https://wa.me/621234?text=Halo%20ETH',
+      ],
+    ] as const;
+    const banners = [];
+    for (const [input, expected] of destinations) {
+      const { body } = await bannerForm()
+        .field('linkUrl', input)
+        .attach('image', image, webp)
+        .expect(201);
+      expect(body.data.linkUrl).toBe(expected);
+      banners.push(body.data);
+    }
+    const linkUrl = `/${'🛳'.repeat(2047)}`;
+    const { body } = await withMobile(
+      bannerForm(banners[0].id)
+        .field('linkUrl', linkUrl)
+        .field('removeMobileImage', 'false')
+        .attach('image', image, webp),
+    ).expect(200);
+    expect(body.data).toMatchObject({
+      linkUrl,
+      mobileImage: expect.any(Object),
+    });
+    const listed = await request(app.getHttpServer())
+      .get('/cms/banners')
+      .set('Authorization', `Bearer ${cmsToken}`)
+      .expect(200);
+    expect(listed.body.data).toEqual(
+      expect.arrayContaining([body.data, ...banners.slice(1)]),
+    );
+  });
+
+  it('replaces and clears just the link without touching storage or media', async () => {
+    const original = (
+      await withMobile(
+        bannerForm().field('linkUrl', '/lama').attach('image', image, webp),
+      ).expect(201)
+    ).body.data;
+    const put = vi.spyOn(storage, 'put');
+    const remove = vi.spyOn(storage, 'remove');
+    try {
+      for (const [input, expected] of [
+        [undefined, '/lama'],
+        [' /baru?ref=banner#kontak ', '/baru?ref=banner#kontak'],
+        ['   ', null],
+      ] as const) {
+        const form = bannerForm(original.id);
+        if (input !== undefined) form.field('linkUrl', input);
+        const { body } = await form.expect(200);
+        expect(body.data).toEqual({ ...original, linkUrl: expected });
+      }
+      expect(put).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      put.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
+  it('preserves the link on desktop replacement, mobile replacement and removal', async () => {
+    const linkUrl = '/tetap';
+    const {
+      body: {
+        data: { id },
+      },
+    } = await withMobile(
+      bannerForm().field('linkUrl', linkUrl).attach('image', image, webp),
+    ).expect(201);
+    for (const form of [
+      () => bannerForm(id).attach('image', image, webp),
+      () => withMobile(bannerForm(id)),
+      () => bannerForm(id).field('removeMobileImage', 'true'),
+    ]) {
+      expect((await form().expect(200)).body.data.linkUrl).toBe(linkUrl);
+    }
+  });
+
+  it('rejects invalid or ambiguous destinations without storage writes or partial updates', async () => {
+    const {
+      body: {
+        data: { id },
+      },
+    } = await bannerForm()
+      .field('linkUrl', '/lama')
+      .attach('image', image, webp)
+      .expect(201);
+    const where = { id };
+    const before = await prisma.articleBanner.findUniqueOrThrow({ where });
+    const put = vi.spyOn(storage, 'put');
+    const remove = vi.spyOn(storage, 'remove');
+    const invalid = async (form: request.Test, field: string, code: string) => {
+      const { body } = await form.expect(400);
+      expect(body.error).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        fields: { [field]: expect.arrayContaining([code]) },
+      });
+    };
+    try {
+      for (const url of [
+        'null',
+        'undefined',
+        'javascript:alert(1)',
+        'ftp://example.test',
+        '//example.test',
+        '/a\\b',
+        '/a b',
+        '/a\tb',
+        '/a\u0000b',
+        '/a%ZZ',
+        '/a%',
+        'https:///example.test',
+        'https://[broken',
+        '\n/path',
+      ]) {
+        await invalid(
+          bannerForm(id).field('linkUrl', url).attach('image', image, webp),
+          'linkUrl',
+          'INVALID_FORMAT',
+        );
+      }
+      await invalid(
+        bannerForm()
+          .field('linkUrl', '//example.test')
+          .attach('image', image, webp),
+        'linkUrl',
+        'INVALID_FORMAT',
+      );
+      await invalid(
+        bannerForm(id).field('linkUrl', `/${'x'.repeat(2048)}`),
+        'linkUrl',
+        'MAX_LENGTH',
+      );
+      await invalid(
+        bannerForm(id).field('linkUrl', `/${'a\uFE0F'.repeat(1024)}`),
+        'linkUrl',
+        'MAX_LENGTH',
+      );
+      await invalid(
+        bannerForm(id).field('linkUrl', `/${'🛳'.repeat(2048)}`),
+        'linkUrl',
+        'MAX_LENGTH',
+      );
+      await invalid(
+        bannerForm(id).field('linkUrl', '/a').field('linkUrl', '/b'),
+        'linkUrl',
+        'INVALID_TYPE',
+      );
+      for (const field of [
+        'target',
+        'rel',
+        'nofollow',
+        'openInNewTab',
+        'constructor',
+      ]) {
+        await invalid(
+          bannerForm(id).field(field, 'value'),
+          field,
+          'UNKNOWN_FIELD',
+        );
+      }
+      for (const [linkUrl, code] of [
+        [null, 'REQUIRED'],
+        [['/a'], 'INVALID_TYPE'],
+      ] as const) {
+        await invalid(
+          request(app.getHttpServer())
+            .put(`/cms/banners/${id}`)
+            .set('Authorization', `Bearer ${cmsToken}`)
+            .send({ title: 'Changed', description: 'Changed', linkUrl }),
+          'linkUrl',
+          code,
+        );
+      }
+      expect(await prisma.articleBanner.findUnique({ where })).toEqual(before);
+      expect(put).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      put.mockRestore();
+      remove.mockRestore();
+    }
   });
 
   it('rejects invalid mobile multipart without making any storage write', async () => {
@@ -975,7 +1176,10 @@ describe('CMS article create API', () => {
         .expect(200)
         .then((response) => response);
       await Promise.race([firstPut, first]);
-      const second = withMobile(bannerForm(original.id), 'Dua').expect(200);
+      const second = withMobile(
+        bannerForm(original.id).field('linkUrl', '/concurrent'),
+        'Dua',
+      ).expect(200);
       const results = await Promise.all([first, second]);
       const current = await prisma.articleBanner.findUniqueOrThrow({
         where: { id: original.id },
@@ -985,6 +1189,7 @@ describe('CMS article create API', () => {
         current.mobileImageMediaId,
       );
       expect(current.imageMediaId).toBe(original.image.id);
+      expect(current.linkUrl).toBe('/concurrent');
       expect(storage.objects.has(oldKey)).toBe(false);
       expect(
         put.mock.calls
@@ -996,9 +1201,11 @@ describe('CMS article create API', () => {
     }
   });
 
-  it('resolves current mobile media in article and draft readers without rewriting articles or draft payloads', async () => {
+  it('resolves current banner media and link in all readers without rewriting articles or drafts', async () => {
     const banner = (
-      await withMobile(bannerForm().attach('image', image, webp)).expect(201)
+      await withMobile(
+        bannerForm().field('linkUrl', '/lama').attach('image', image, webp),
+      ).expect(201)
     ).body.data;
     const category = await createCategory();
     const cover = await uploadAsset('ARTICLE_COVER');
@@ -1041,6 +1248,13 @@ describe('CMS article create API', () => {
     ).body.data;
     expect(scheduled.banner).toEqual(banner);
     await http.get(`/articles/${scheduled.slug}`).expect(404);
+    const second = (
+      await http
+        .post('/cms/articles')
+        .set(auth)
+        .send({ ...input, slug: `shared-banner-${randomUUID()}` })
+        .expect(201)
+    ).body.data;
     const draft = (
       await http
         .post('/cms/article-drafts')
@@ -1048,25 +1262,33 @@ describe('CMS article create API', () => {
         .send({ ...input, slug: `draft-${randomUUID()}` })
         .expect(201)
     ).body.data;
-    const stored = await prisma.article.findUniqueOrThrow({
-      where: { id: created.id },
+    const where = { bannerId: banner.id };
+    const orderBy = { id: 'asc' } as const;
+    const stored = await prisma.article.findMany({ where, orderBy });
+    const storedDraft = await prisma.articleDraft.findUniqueOrThrow({
+      where: { id: draft.id },
     });
     const current = (
-      await withMobile(bannerForm(banner.id), 'Ilustrasi terkini').expect(200)
+      await withMobile(
+        bannerForm(banner.id).field('linkUrl', '/terkini'),
+        'Ilustrasi terkini',
+      ).expect(200)
     ).body.data;
-    expect(
-      await prisma.article.findUnique({ where: { id: created.id } }),
-    ).toEqual(stored);
+    expect(current.linkUrl).toBe('/terkini');
+    expect(await prisma.article.findMany({ where, orderBy })).toEqual(stored);
     const persistedDraft = await prisma.articleDraft.findUniqueOrThrow({
       where: { id: draft.id },
     });
+    expect(persistedDraft).toEqual(storedDraft);
     expect(persistedDraft.payload).toMatchObject({ bannerId: banner.id });
     expect(persistedDraft.payload).not.toHaveProperty('banner');
     expect(persistedDraft.payload).not.toHaveProperty('mobileImage');
-    expect(
-      (await http.get(`/articles/${created.slug}`).expect(200)).body.data
-        .banner,
-    ).toEqual(current);
+    expect(persistedDraft.payload).not.toHaveProperty('linkUrl');
+    for (const slug of [created.slug, second.slug]) {
+      expect(
+        (await http.get(`/articles/${slug}`).expect(200)).body.data.banner,
+      ).toEqual(current);
+    }
     expect(
       (await http.get(`/cms/articles/${scheduled.id}`).set(auth).expect(200))
         .body.data,

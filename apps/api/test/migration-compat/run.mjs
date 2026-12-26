@@ -41,9 +41,11 @@ const checkApi = flags.includes('--check-api');
 const offline = flags.includes('--offline-verified-lockfile');
 const scenarioFile = flags.includes('--sidebar-cta')
   ? 'sidebar-cta.compat-spec.ts'
-  : flags.includes('--banner')
-    ? 'banner.compat-spec.ts'
-    : 'glossary.compat-spec.ts';
+  : flags.includes('--banner-link')
+    ? 'banner-link.compat-spec.ts'
+    : flags.includes('--banner')
+      ? 'banner.compat-spec.ts'
+      : 'glossary.compat-spec.ts';
 const sha = /^[0-9a-f]{40}$/;
 assert.ok(
   sha.test(baseline) &&
@@ -53,12 +55,15 @@ assert.ok(
         '--check-api',
         '--offline-verified-lockfile',
         '--banner',
+        '--banner-link',
         '--sidebar-cta',
       ].includes(flag),
     ) &&
-    !(flags.includes('--banner') && flags.includes('--sidebar-cta')) &&
+    flags.filter((flag) =>
+      ['--banner', '--banner-link', '--sidebar-cta'].includes(flag),
+    ).length <= 1 &&
     new Set(flags).size === flags.length,
-  'Usage: node apps/api/test/migration-compat/run.mjs BASELINE_SHA CANDIDATE_SHA [--banner | --sidebar-cta] [--check-api] [--offline-verified-lockfile]',
+  'Usage: node apps/api/test/migration-compat/run.mjs BASELINE_SHA CANDIDATE_SHA [--banner | --banner-link | --sidebar-cta] [--check-api] [--offline-verified-lockfile]',
 );
 
 const scratch = await realpath(

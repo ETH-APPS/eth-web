@@ -19,6 +19,7 @@ const { formError, uncertain, checking, reviewed, reviewError, reviewSaved, allo
           <li v-for="banner in reviewed" :key="banner.id" class="space-y-1 wrap-anywhere">
             <p class="font-semibold">{{ banner.title }}</p>
             <p>{{ banner.description }}</p>
+            <p>Link tujuan tersimpan: {{ banner.linkUrl ?? 'Tidak ada override.' }}</p>
             <img :src="banner.image.url" alt="Gambar desktop tersimpan" class="max-h-20 max-w-full object-contain">
             <img v-if="banner.mobileImage" :src="banner.mobileImage.url" :alt="banner.mobileImageAlt ?? ''" class="max-h-20 max-w-full object-contain">
             <p>{{ banner.mobileImage ? banner.mobileImageAlt : 'Tidak ada gambar mobile.' }}</p>

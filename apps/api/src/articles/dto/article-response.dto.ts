@@ -57,6 +57,14 @@ export class ArticleBannerResponseDto {
 
   @ApiProperty({ type: String, maxLength: 300, nullable: true })
   mobileImageAlt!: string | null;
+
+  @ApiProperty({
+    type: String,
+    maxLength: 2048,
+    nullable: true,
+    description: 'CTA destination override; null uses the frontend default.',
+  })
+  linkUrl!: string | null;
 }
 
 export class ArticleAuthorResponseDto {

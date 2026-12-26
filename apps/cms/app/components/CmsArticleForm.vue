@@ -821,7 +821,7 @@ function notifyPublication() {
     >
       <form novalidate class="p-5 sm:p-6" @submit.prevent="addBanner">
         <h2 id="banner-dialog-title" class="text-lg font-semibold text-primary-500">Tambah banner CTA</h2>
-        <p class="mt-1 text-[11px] text-text-disable">WhatsApp dan email tetap menggunakan konfigurasi frontend.</p>
+        <p class="mt-1 text-[11px] text-text-disable">Alamat email banner tetap menggunakan konfigurasi frontend.</p>
 
         <fieldset :disabled="isCreatingBanner" class="min-w-0">
         <label for="banner-title" :class="[labelClass, 'mt-5']">Judul banner <span class="text-primary-500">*</span></label>
@@ -831,6 +831,8 @@ function notifyPublication() {
         <label for="banner-description" :class="[labelClass, 'mt-4']">Deskripsi <span class="text-primary-500">*</span></label>
         <textarea id="banner-description" v-model="bannerDescription" required rows="3" maxlength="1000" placeholder="Deskripsi singkat banner" :class="[inputClass, 'resize-y']" :aria-invalid="!!bannerErrors.description" :aria-describedby="bannerErrors.description ? 'dialog-banner-description-error' : undefined" />
         <p v-if="bannerErrors.description" id="dialog-banner-description-error" role="alert" class="mt-1 text-[11px] text-error-600">{{ bannerErrors.description }}</p>
+
+        <CmsBannerLinkField class="mt-4" :form="bannerForm" />
 
         <p :class="[labelClass, 'mt-4']">Gambar banner <span class="text-primary-500">*</span></p>
         <input ref="bannerInput" type="file" :accept="bannerImageAccept" aria-label="Gambar banner" tabindex="-1" class="sr-only" @change="handleBannerImage">

@@ -7,6 +7,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { trimArticleCtaLink } from '../article-cta-link.js';
 
 export type BannerFiles = Partial<
   Record<'image' | 'mobileImage', Express.Multer.File[]>
@@ -37,6 +38,12 @@ export class CreateBannerDto {
   @MinLength(1)
   @MaxLength(300)
   mobileImageAlt?: string;
+
+  @Transform(({ value }: { value: unknown }) => trimArticleCtaLink(value))
+  @ValidateIf((_input, value: unknown) => value !== undefined)
+  @IsString()
+  @MaxLength(2048)
+  linkUrl?: string;
 }
 
 export class UpdateBannerDto extends CreateBannerDto {

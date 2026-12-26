@@ -425,7 +425,7 @@ gambar situs publik. Lihat [kontrak API](../api/README.md#cta-sidebar-artikel-gl
 
 ## Status UI create artikel
 
-### Gambar mobile untuk banner artikel
+### Gambar mobile dan link tujuan untuk banner artikel
 
 Gambar mobile opsional tersedia di **Buat banner**, **Edit banner**, dan
 **+ Tambah banner** dari editor artikel. Pilih JPEG, PNG, atau WebP yang tidak
@@ -442,20 +442,30 @@ tersimpan dan alt sebelum penggantian. Daftar menandai banner dengan gambar
 mobile; editor memilih banner baru dari respons server. Artikel dan draft tetap
 menyimpan `bannerId`, bukan file atau URL preview.
 
+Input **Link tujuan (opsional)** tersedia pada ketiga alur yang sama. Gunakan
+URL HTTP(S) dengan hostname atau path internal berawalan satu `/`, termasuk
+query dan fragment, maksimal 2.048 karakter Unicode setelah trim. CMS tidak
+membuka atau mengambil URL untuk memvalidasinya. Pratinjau tidak interaktif.
+
 - `POST /api/cms/banners`: multipart `title`, `description`, `image`, dan
-  opsional pasangan `mobileImage` + `mobileImageAlt`.
+  opsional pasangan `mobileImage` + `mobileImageAlt` serta `linkUrl` jika terisi.
 - `PUT /api/cms/banners/:id`: multipart `title`, `description`, serta hanya
-  field gambar/alt yang berubah. Alt saja berlaku bila sudah ada gambar mobile.
+  perubahan gambar/alt/link. Link yang tidak berubah tidak dikirim, termasuk
+  saat `linkUrl` tidak tersedia pada respons lama. Untuk menghapus override
+  yang tersimpan, kirim `linkUrl` sebagai string kosong. Perubahan link saja
+  tidak mengirim file. Alt saja berlaku bila sudah ada gambar mobile.
   Penghapusan mengirim `removeMobileImage=true` tanpa file atau alt mobile.
 - Hanya dua route banner itu menerima multipart total 11 MiB, termasuk chunked.
   Profil dan upload aset artikel tetap 6 MiB, JSON artikel tetap 4 MiB. `413`
   per file dari API muncul di field terkait; `413` BFF memakai pesan total upload.
 
 Jika gagal, isian dan file dipertahankan. Jika hasil belum pasti, **Periksa
-banner tersimpan** membaca versi server tanpa menimpa isian. Untuk create,
+banner tersimpan** membaca versi server dan menampilkan link tersimpan sebagai
+teks biasa untuk dibandingkan, tanpa menimpa isian atau file lokal. Untuk create,
 cocokkan hasil dengan teliti: judul/deskripsi bukan identitas unik. Penyimpanan
 ulang perlu tindakan eksplisit; tidak ada retry otomatis. Respons lama yang
-tidak mengonfirmasi perubahan mobile tidak dianggap sukses.
+tidak mengonfirmasi perubahan mobile atau nilai link yang dikirim eksplisit
+tidak dianggap sukses. Setelah penghapusan link, respons harus memuat `linkUrl: null`.
 
 ```sh
 pnpm --filter cms typecheck
@@ -470,6 +480,15 @@ migration `20261223120000_add_article_banner_mobile_image` → API dengan kontra
 mobile → CMS → web. Di web, target penggunaan gambar adalah di bawah 1024 px,
 tanpa CTA tambahan; bila tidak ada gambar mobile, tampilan lama dipertahankan.
 Rendering dan verifikasi web publik tidak termasuk dalam perubahan CMS ini.
+
+Urutan rilis link: migration `20261224130000_add_article_banner_link_url` → API
+→ CMS → web. Tidak ada toggle tab baru atau nofollow pada formulir banner.
+Pada tahap web, gunakan link untuk tombol desktop **Konsultasi Gratis**, gambar
+mobile bila tersedia, dan tombol fallback. Tanpa override, tombol tetap menuju
+WhatsApp bawaan dan gambar mobile tidak dapat diklik. Semua tautan CTA banner
+harus memakai `target="_blank"` dan `rel="nofollow noopener noreferrer"`,
+termasuk WhatsApp bawaan. Buktikan atribut pada HTML SSR mentah dan perilaku
+klik di browser pada tahap web; fitur publik belum aktif dari integrasi CMS ini.
 
 ### FAQ per artikel
 

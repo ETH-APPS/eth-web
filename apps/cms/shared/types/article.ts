@@ -41,6 +41,7 @@ export interface ArticleBanner {
   image: ArticleMedia
   mobileImage: ArticleMedia | null
   mobileImageAlt: string | null
+  linkUrl: string | null
 }
 
 export interface ArticleAuthor {

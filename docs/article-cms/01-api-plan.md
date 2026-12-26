@@ -157,17 +157,14 @@ backend juga lulus. Tes memakai database khusus `_test` dan object storage fake.
   diawali `/` diterima; URL berbahaya ditolak. Gambar isi tetap harus merujuk
   media body milik penulis. Dukungan import artikel lama untuk H4 ditentukan
   terpisah saat fase migrasi.
-- Banner CTA yang dapat dipakai ulang menyimpan title, description, dan media
-  ilustrasi. Satu banner bisa dipakai banyak artikel; perubahan banner pada
-  fase berikutnya akan memengaruhi semua pemakainya. WhatsApp dan email bukan
-  field banner. Hanya WhatsApp yang menjadi tautan di frontend.
-- `ArticleBanner` juga mendukung `mobileImage` dan `mobileImageAlt` nullable;
-  kontrak multipart dan respons ada di [README API](../../apps/api/README.md#banner-artikel-multipart-dan-respons).
-  Handoff web: di bawah 1024 px, saat ilustrasi kanan disembunyikan, tampilkan
-  hanya gambar mobile dengan alt jika tersedia, tanpa link, tombol, judul,
-  deskripsi, atau email. Jika tidak ada gambar mobile, pertahankan banner
-  existing. Desktop tetap memakai banner existing. Rilis migration/API dulu,
-  lalu CMS, kemudian web; perubahan backend tidak mengubah UI.
+- Banner CTA reusable menyimpan judul, deskripsi, ilustrasi, media mobile/alt
+  opsional, dan override tujuan `linkUrl` opsional. Semua artikel pemakai
+  membaca banner terkini lewat `bannerId`; tidak ada snapshot URL pada artikel
+  atau draft. Link banner terpisah dari CTA sidebar global. WhatsApp bawaan dan
+  perilaku email tetap milik frontend.
+- Kontrak multipart dan respons ada di [README API](../../apps/api/README.md#banner-artikel-multipart-dan-respons).
+  Urutan kesiapan: migration/API, lalu CMS, kemudian web. Kebijakan render dan
+  verifikasi ada di [handoff frontend](02-frontend-plan.md#handoff-link-banner-artikel).
 - Nama, jabatan, bio, dan LinkedIn penulis berasal dari profil akun. Akun,
   profil, dan izin CMS untuk sekarang diprovisi langsung di database; tidak ada
   endpoint publik untuk memberi izin CMS. Validasi field profil, termasuk URL

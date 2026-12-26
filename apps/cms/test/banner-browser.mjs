@@ -79,11 +79,18 @@ try {
   }
   const list = '/articles/banners'
   const title = '[aria-labelledby="banner-form-title"] input[type=text]'
-  const description = '[aria-labelledby="banner-form-title"] textarea'
+  const description = '[aria-labelledby="banner-form-title"] textarea[required]'
   const desktop = '#banner-image'
   const mobile = 'input[type=file][id$="-file"]'
   const alt = 'input[id$="-alt"][aria-required=true]'
+  const link = 'textarea[id$="-banner-link"]'
+  const absoluteLink = 'https://wa.me/6281234567890?text=Halo%20CMS#cta'
+  const internalLink = '/layanan?ref=cms#kontak'
   const preview = '[data-banner-preview="mobile"]'
+  const linkShot = async name => {
+    await js(`${q(link)}.scrollIntoView({block:'center', inline:'nearest'})`)
+    await shot(name)
+  }
   const dialog = 'dialog[aria-labelledby="banner-dialog-title"]'
   const categoryAction = '#article-category + button'
   const bannerAction = '#article-banner + button'
@@ -94,7 +101,7 @@ try {
     await js(`${q(selector)}.click()`)
   }
   const viewports = [[320, 800], [390, 844], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 540]]
-  const pageControls = '[aria-labelledby="banner-form-title"] input:not([type=file]), [aria-labelledby="banner-form-title"] button, [aria-label="Jenis pratinjau"] button'
+  const pageControls = `[aria-labelledby="banner-form-title"] input:not([type=file]), ${link}, [aria-labelledby="banner-form-title"] button, [aria-label="Jenis pratinjau"] button`
   const png = bannerPng.toString('base64')
   const file = (selector, name, mime = 'image/png', data = `Uint8Array.from(atob('${png}'), c=>c.charCodeAt(0))`) => js(`(async()=>{
     const el = ${q(selector)}; const dt = new DataTransfer();
@@ -180,6 +187,7 @@ try {
     await click('Simpan banner')
     await wait(`${q(title)}.getAttribute('aria-invalid') === 'true' && ${q(desktop)}.getAttribute('aria-invalid') === 'true'`)
     await setContent('Banner desktop saja')
+    await fill(link, '   ')
     await file(mobile, 'batal.png')
     await fill(alt, 'Tidak dikirim')
     await click('Batal pilih gambar mobile')
@@ -189,6 +197,13 @@ try {
 
     await resetCreate()
     await setContent('Banner dengan mobile')
+    for (const invalid of ['javascript:alert(1)', '//example.test', 'https:///example.test', 'https://?q=x', '/a\\b', '/a b', '\t/layanan', '/a\nb', '/a%2', `/${'🛳'.repeat(2048)}`, `/${'a\uFE0F'.repeat(1024)}`]) {
+      await fill(link, invalid)
+      await click('Simpan banner')
+      await wait(`${q(link)}.getAttribute('aria-invalid') === 'true'`)
+      assert.equal(writes.length, 1)
+    }
+    await fill(link, `  ${absoluteLink}  `)
     await file(mobile, `${'nama-panjang-'.repeat(22)}.png`, 'image/png', sampleMobile)
     await click('Mobile')
     const local = await mobileSrc()
@@ -205,6 +220,7 @@ try {
     assert.ok(await js(`(() => {
       const img = ${q(`${preview} img`)};
       return ${q(preview)}.children.length === 1 && img.alt === 'Gambar sintetis'
+        && !img.closest('a')
         && Math.abs(img.width / img.height - 480/270) < 0.02;
     })()`))
     await js(`${button('Desktop')}.focus()`)
@@ -217,7 +233,7 @@ try {
       await layout('main', pageControls, `create ${w}×${h}`)
       await js(`${q(mobile)}.focus()`)
       assert.ok(await js(`${q(mobile)} === document.activeElement && ${q(mobile)}.labels[0].textContent.includes('opsional')`))
-      if (w === 390 || w === 1440) await shot(`create-${w}`)
+      if (w === 390 || w === 1440) await linkShot(`create-${w}`)
     }
     await js(`${q(`a[href="${list}"]`)}.click(); true`)
     await wait(`location.pathname === '${list}/create'`)
@@ -226,21 +242,32 @@ try {
     await click('Simpan banner')
     await wait(`${q(mobile)}.getAttribute('aria-invalid') === 'true' && ${text('Ukuran gambar maksimal 5 MiB.')}`)
     assert.equal(await mobileSrc(), local)
+    scenario.failure = { status: 400, code: 'VALIDATION_ERROR', fields: { linkUrl: ['INVALID_FORMAT'] } }
+    await click('Simpan banner')
+    await wait(`${q(link)}.getAttribute('aria-invalid') === 'true' && ${text('Link tujuan tidak valid')}`)
+    assert.equal(await mobileSrc(), local)
     scenario.failure = null
     await click('Simpan banner')
     await waitList()
     assert.equal(writes.at(-1).alt, 'Gambar sintetis')
+    assert.equal(writes.at(-1).link, absoluteLink)
     assert.equal(await blobAlive(local), false)
     assert.ok(await js(text('Ada gambar mobile')))
     const saved = banners.at(-1)
     await edit(saved)
+    assert.equal(await js(`${q(link)}.value`), absoluteLink)
+    await fill(link, internalLink)
+    await clickAction(`a[href="${list}"]`)
+    assert.match(confirms.at(-1), /belum disimpan/)
+    await wait(`location.pathname.endsWith('/edit')`)
+    await fill(link, ` ${absoluteLink} `)
     await wait(`${q(alt)}?.value === 'Gambar sintetis'`)
     for (const [w, h] of viewports) {
       await viewport(w, h)
       await layout('main', pageControls, `edit ${w}×${h}`)
       await assertActiveMenu(list, 'location')
       await pickerStyle('[aria-labelledby="banner-form-title"]')
-      if (w === 390 || w === 1440) await shot(`edit-${w}`)
+      if (w === 390 || w === 1440) await linkShot(`edit-${w}`)
     }
     await file(desktop, 'desktop-baru.png')
     await click('Simpan perubahan')
@@ -277,12 +304,51 @@ try {
     assert.deepEqual(writes.at(-1).fields, ['title', 'description', 'removeMobileImage'])
     assert.equal(writes.at(-1).remove, 'true')
     assert.equal(saved.mobileImage, null)
+    assert.equal(saved.linkUrl, absoluteLink)
     await edit(saved)
     await file(mobile, 'ditambah-kembali.png')
     await fill(alt, 'Ditambah kembali')
     await click('Simpan perubahan')
     await waitList()
     assert.equal(saved.mobileImageAlt, 'Ditambah kembali')
+
+    for (const [input, expected] of [[internalLink, internalLink], ['', null], [`/${'🛳'.repeat(2047)}`, `/${'🛳'.repeat(2047)}`]]) {
+      await edit(saved)
+      await fill(link, input)
+      await click('Simpan perubahan')
+      await waitList()
+      assert.deepEqual(writes.at(-1).fields, ['title', 'description', 'linkUrl'])
+      assert.equal(writes.at(-1).link, input)
+      assert.equal(saved.linkUrl, expected)
+    }
+    scenario.legacyRead = true
+    await navigate(`${list}/${saved.id}/edit`)
+    await wait(`${q(title)}?.value === ${JSON.stringify(saved.title)}`)
+    assert.equal(await js(`${q(link)}.value`), '')
+    await fill(title, 'Judul dari respons pembacaan lama')
+    await click('Simpan perubahan')
+    await waitList()
+    assert.deepEqual(writes.at(-1).fields, ['title', 'description'])
+    assert.equal(saved.linkUrl, `/${'🛳'.repeat(2047)}`)
+    scenario.legacyRead = false
+    await navigate(`${list}/${saved.id}/edit`)
+    await wait(`${q(link)}?.value.length > 0`)
+    await fill(link, '')
+    scenario.failure = 'legacy-link'
+    const beforeClear = writes.length
+    await click('Simpan perubahan')
+    await wait(text('Hasil simpan belum dapat dipastikan'))
+    assert.equal(saved.linkUrl, null)
+    assert.equal(writes.at(-1).link, '')
+    await click('Periksa banner tersimpan')
+    await wait(text('Link tujuan tersimpan: Tidak ada override.'))
+    assert.equal(writes.length, beforeClear + 1)
+    assert.ok(await js(`${button('Simpan perubahan')}.disabled && ${q(link)}.value === ''`))
+    scenario.failure = null
+    accept = true
+    await clickAction(`a[href="${list}"]`)
+    await waitList()
+    accept = false
     console.log('Create, edit, local URLs, desktop/mobile independence, validation and viewport matrix passed')
 
     await navigate('/articles/create')
@@ -316,10 +382,12 @@ try {
       await fill('#banner-title', title)
       await fill('#banner-description', 'Uji pengelompokan artikel')
       await file(`${dialog} input[aria-label="Gambar banner"]`, 'dialog-desktop.png')
+      await fill(link, internalLink)
       await clickAction(`${dialog} button[type=submit]`)
       await wait(`!${q(dialog)}.open && ${q('#article-banner')}.selectedOptions[0]?.textContent === ${JSON.stringify(title)}`)
       assert.equal(await js(`${q('#article-banner')}.value`), banners.at(-1).id)
       assert.equal(await js(`${q('#article-category')}.value`), categoryId)
+      assert.equal(writes.at(-1).link, internalLink)
       console.log(`Grouping ${w}×${h}: category and banner open independently, save, and select the returned ID`)
     }
     await clickAction(bannerAction)
@@ -328,12 +396,13 @@ try {
     await file(`${dialog} input[aria-label="Gambar banner"]`, 'dialog-desktop.png')
     await file(mobile, `${'dialog-panjang-'.repeat(20)}.png`)
     await fill(alt, 'Alt dialog')
+    await fill(link, absoluteLink)
     const dialogBlob = await js(`${q(`${dialog} input[id$="-file"] + label + img`)}.src`)
     for (const [w, h] of viewports) {
       await viewport(w, h)
-      await layout(dialog, 'button, input:not([type=file])', `dialog ${w}×${h}`)
+      await layout(dialog, `button, input:not([type=file]), ${link}`, `dialog ${w}×${h}`)
       await pickerStyle(dialog)
-      if (w === 390 || w === 1440) await shot(`dialog-${w}`)
+      if (w === 390 || w === 1440) await linkShot(`dialog-${w}`)
     }
     scenario.failure = 'disconnect'
     scenario.delay = 300
@@ -343,10 +412,12 @@ try {
     assert.equal(writes.length, beforeFailure + 1)
     assert.ok(await js(`${q(dialog)}.open && ${button('Simpan banner')}.disabled && ${q(alt)}.value === 'Alt dialog'`))
     assert.ok(await blobAlive(dialogBlob))
+    await fill(link, internalLink)
     await click('Periksa banner tersimpan')
-    await wait(text('Hasil pembacaan banner tersimpan'))
+    await wait(text(`Link tujuan tersimpan: ${absoluteLink}`))
     assert.equal(writes.length, beforeFailure + 1)
     assert.equal(await js(`${q(alt)}.value`), 'Alt dialog')
+    assert.equal(await js(`${q(link)}.value`), internalLink)
     await click('Batal')
     assert.ok(await js(`${q(dialog)}.open`))
     accept = true
@@ -357,15 +428,18 @@ try {
     scenario.delay = 0
     await clickAction(bannerAction)
     assert.equal(await js(`${q('#banner-title')}.value`), '')
+    assert.equal(await js(`${q(link)}.value`), '')
     await fill('#banner-title', 'Banner dipilih langsung')
     await fill('#banner-description', 'Banner baru dari editor')
     await file(`${dialog} input[aria-label="Gambar banner"]`, 'dialog-desktop.png')
     await file(mobile, 'dialog-mobile.png')
     await fill(alt, 'Mobile dari dialog')
+    await fill(link, absoluteLink)
     await click('Simpan banner')
     await wait(`!${q(dialog)}.open && ${q('#article-banner')}.selectedOptions[0].textContent.includes('Banner dipilih langsung')`)
     assert.equal(await js(`${q('#article-banner')}.value`), banners.at(-1).id)
     assert.equal(writes.at(-1).alt, 'Mobile dari dialog')
+    assert.equal(writes.at(-1).link, absoluteLink)
     console.log('Article dialog preserves local work on disconnect, does not retry, and selects the returned banner on success')
 
     await resetCreate()
@@ -384,6 +458,18 @@ try {
     await click('Simpan banner')
     await wait(text('Hasil simpan belum dapat dipastikan'))
     assert.ok(await js(`${button('Simpan banner')}.disabled && ${q(alt)}.value === 'Alt tidak terkonfirmasi'`))
+
+    await resetCreate()
+    await setContent('Respons link berbeda')
+    await fill(link, internalLink)
+    scenario.failure = 'wrong-link'
+    await click('Simpan banner')
+    await wait(text('Hasil simpan belum dapat dipastikan'))
+    assert.ok(await js(`${button('Simpan banner')}.disabled && ${q(link)}.value === ${JSON.stringify(internalLink)}`))
+    for (const { fields } of writes) {
+      assert.equal(fields.length, new Set(fields).size)
+      for (const key of ['target', 'rel', 'nofollow', 'openInNewTab']) assert.ok(!fields.includes(key))
+    }
     console.log(`Screenshots: ${artifacts}`)
   }
 } finally {

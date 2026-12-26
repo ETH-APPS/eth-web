@@ -58,8 +58,29 @@ test('article detail preserves valid mobile media and ignores unusable or legacy
       return { data: { data: { banner: { ...banner, ...fields } } }, status: 200, statusText: 'OK', headers: {}, config }
     } })
     const article = await getArticle(api, 'artikel')
-    assert.deepEqual(article.banner, { ...banner, mobileImage: expectedImage, mobileImageAlt: expectedAlt })
+    assert.deepEqual(article.banner, { ...banner, mobileImage: expectedImage, mobileImageAlt: expectedAlt, linkUrl: null })
     assert.deepEqual(requests, ['/articles/artikel'])
+  }
+})
+
+test('article detail normalizes banner link without rewriting valid destinations', async () => {
+  const maxLength = `/${'🛳'.repeat(2047)}`
+  const legacy = Symbol('missing field')
+  const cases = [
+    [' HTTPS://Example.test?ref=CMS&to=%2f#kontak ', 'HTTPS://Example.test?ref=CMS&to=%2f#kontak'],
+    ['http://example.test/link', 'http://example.test/link'],
+    ['https://wa.me/62123?text=Halo%20ETH', 'https://wa.me/62123?text=Halo%20ETH'],
+    ['/layanan?ref=banner&to=%2F#kontak', '/layanan?ref=banner&to=%2F#kontak'],
+    [maxLength, maxLength],
+    ...[legacy, null, '', ' ', 5, ['https://example.test'], 'javascript:alert(1)', 'data:text/html,x',
+      '//elsewhere.test', '/\\elsewhere.test', '/te st', '/x\n', '/%XZ', 'https:///host', 'https://?foo',
+      'https://[bad', `${maxLength}x`, `/${'a\uFE0F'.repeat(1024)}`].map(value => [value, null]),
+  ]
+  for (const [linkUrl, expected] of cases) {
+    const api = axios.create({ adapter: async config => ({
+      data: { data: { banner: linkUrl === legacy ? {} : { linkUrl } } }, status: 200, statusText: 'OK', headers: {}, config,
+    }) })
+    assert.equal((await getArticle(api, 'artikel')).banner.linkUrl, expected, String(linkUrl))
   }
 })
 

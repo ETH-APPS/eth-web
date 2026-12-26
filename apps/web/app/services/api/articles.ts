@@ -4,9 +4,10 @@ import type { ArticleFaq, ArticleHomepage, ArticleList, ArticleMedia, PublishedA
 
 type ArticleDetailPayload = Omit<PublishedArticle, 'faq' | 'banner'> & {
   faq?: unknown
-  banner: Omit<PublishedArticle['banner'], 'mobileImage' | 'mobileImageAlt'> & {
+  banner: Omit<PublishedArticle['banner'], 'mobileImage' | 'mobileImageAlt' | 'linkUrl'> & {
     mobileImage?: unknown
     mobileImageAlt?: unknown
+    linkUrl?: unknown
   }
 }
 
@@ -27,6 +28,7 @@ export async function getArticle(api: AxiosInstance, slug: string, signal?: Abor
       ...article.banner,
       mobileImage: image,
       mobileImageAlt: image && isText(mobileImageAlt) ? mobileImageAlt : null,
+      linkUrl: normalizeBannerLink(article.banner.linkUrl),
     },
   }
 }
@@ -36,6 +38,16 @@ const isRecord = (entry: unknown): entry is Record<string, unknown> =>
 const isText = (entry: unknown): entry is string => typeof entry === 'string' && entry.trim() !== ''
 const isPositiveInteger = (entry: unknown): entry is number =>
   typeof entry === 'number' && Number.isSafeInteger(entry) && entry > 0
+
+function normalizeBannerLink(value: unknown): string | null {
+  // Do not allow trimming to turn a URL with control characters into a valid link.
+  if (typeof value !== 'string' || /\p{Cc}/u.test(value)) return null
+  const url = value.trim()
+  if (!url || Array.from(url).length > 2048 || /[\\\s<>"`{}|^]/u.test(url) || /%(?![0-9a-f]{2})/i.test(url)) return null
+  if (/^\/(?!\/)/.test(url)) return url
+  // Reject repaired forms such as https:///host; keep the original href spelling.
+  return /^https?:\/\/[^/?#]+/i.test(url) && URL.parse(url)?.hostname ? url : null
+}
 
 function isMobileImage(value: unknown): value is ArticleMedia {
   if (!isRecord(value) || !isText(value.url) || !isText(value.id) || !isText(value.kind)
