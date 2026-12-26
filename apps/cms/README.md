@@ -539,7 +539,8 @@ Untuk artikel baru (termasuk draft baru), pilih **Jadwalkan** pada **Waktu terbi
 isi tanggal dan jam dalam **WIB**, lalu klik **Jadwalkan artikel**. Upload dan
 validasi dilakukan saat itu juga. Form tidak memilih waktu terbit secara otomatis;
 pilih **Terbitkan sekarang** atau **Jadwalkan**, lalu periksa ringkasan terakhir
-sebelum mengonfirmasi. Daftar CMS menampilkan label **Terjadwal**
+sebelum mengonfirmasi. Setelah artikel baru berhasil dijadwalkan, CMS langsung
+membuka halaman edit artikel tersebut. Daftar CMS menampilkan label **Terjadwal**
 dan jam tayang. Sebelum tayang, jadwal dapat dibatalkan dengan menghapus artikel
 terjadwal. Editor tidak bisa menjadwalkan ulang artikel yang sudah tayang atau
 menjadwalkan draft revisi.
