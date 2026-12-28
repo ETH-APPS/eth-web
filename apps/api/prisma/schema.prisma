@@ -362,9 +362,19 @@ model RefreshSession {
   userId    String    @db.Uuid
   user      User      @relation(fields: [userId], references: [id])
   tokenHash String    @unique
+  familyId  String?   @db.Uuid
   expiresAt DateTime  @db.Timestamptz(6)
   revokedAt DateTime? @db.Timestamptz(6)
   createdAt DateTime  @default(now()) @db.Timestamptz(6)
 
   @@index([userId, expiresAt])
+  @@index([familyId])
+}
+
+model AuthRateLimit {
+  key      String   @id
+  attempts Int
+  resetAt  DateTime @db.Timestamptz(6)
+
+  @@index([resetAt])
 }

@@ -53,6 +53,12 @@ export default defineNuxtConfig({
       htmlAttrs: {
         lang: 'id',
       },
+      meta: [
+        {
+          name: 'google-site-verification',
+          content: 'OV9ityWKLYjK98FuuyIQEb8v0dK3qW2H090Dzteg48Y',
+        },
+      ],
       link: [
         {
           rel: 'icon',

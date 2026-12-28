@@ -504,7 +504,7 @@ staf di repository. Pelanggan mendaftar sendiri melalui API.
 | POST | `/auth/register` | Publik | Daftar pelanggan dengan email, nama depan, password, dan `acceptedTerms: true` |
 | POST | `/auth/login` | Publik | Login email/password |
 | POST | `/auth/refresh` | Publik | Tukar `refreshToken` dan rotasi token |
-| POST | `/auth/logout` | Publik | Cabut `refreshToken` (204) |
+| POST | `/auth/logout` | Publik | Cabut keluarga sesi `refreshToken` (204) |
 | POST | `/auth/google` | Publik | Daftar atau masuk pelanggan dengan Google ID token |
 | POST | `/auth/google/link` | Pelanggan | Tautkan Google ke akun email/password yang sedang login (204) |
 | GET | `/auth/me` | Bearer | Profil ringkas akun |
@@ -519,6 +519,106 @@ Body pengajuan berisi `shippingMethod` (`FCL`, `LCL`, atau `AIR`), `cargoType`,
 Alasan `reason` wajib untuk keputusan revisi atau penolakan. Access token berlaku
 15 menit; refresh token berlaku 30 hari dan disimpan sebagai hash. PIN mobile
 belum menjadi bagian dari auth server.
+
+### Refresh token reuse dan rate limit auth
+
+Setiap login membuat keluarga refresh token yang terpisah. Rotasi mempertahankan
+`familyId`, mencabut token lama, dan membuat satu token pengganti dalam transaksi.
+Memakai ulang token yang sudah dicabut menghasilkan 401 `UNAUTHORIZED` dan
+mencabut seluruh refresh token aktif dalam keluarga tersebut. Pencabutan di-commit
+sebelum mengirim 401. Sesi login lain, termasuk milik pengguna yang sama, tetap
+aktif. Token lama yang sudah expired tetapi pernah dirotasi tetap memicu deteksi
+reuse selama record-nya dipertahankan.
+
+Rotasi, reuse, dan logout menggunakan PostgreSQL advisory transaction lock per
+keluarga, termasuk antar-instance API. Dua refresh bersamaan dengan token yang
+sama menghasilkan satu 200 dan satu 401; token hasil 200 ikut dicabut oleh deteksi
+reuse. Tidak ada grace period. Caller harus mengoordinasikan refresh agar satu
+token hanya dikirim sekali. Logout idempotent dan mencabut keluarga sesi meskipun
+caller membawa token generasi lama. Access token yang sudah diterbitkan tetap
+berlaku sampai expiry 15 menit; perubahan ini mencabut refresh token.
+
+Semua endpoint POST auth berikut memakai fixed window yang dimulai saat request
+pertama. Request berhasil, gagal, dan payload tidak valid menghabiskan budget.
+Retry yang ditolak tidak memperpanjang window. `GET /auth/me` tetap memakai
+autentikasi existing dan tidak mengambil budget ini.
+
+| Endpoint | Batas per IP | Batas per email | Window |
+| --- | --- | --- | --- |
+| `/auth/register` | 20 | — | 1 jam |
+| `/auth/login` | 60 | 10 | 15 menit |
+| `/auth/google` | 30 | — | 1 menit |
+| `/auth/google/link` | 10 | — | 1 menit |
+| `/auth/refresh` | 120 | — | 1 menit |
+| `/auth/logout` | 120 | — | 1 menit |
+
+Budget per endpoint terpisah. Email login di-trim dan diubah ke lowercase untuk
+key limit, berlaku juga untuk email yang belum terdaftar. Counter di PostgreSQL
+di-update atomik dan dibagikan semua instance API; restart proses tidak
+menghapusnya. Kegagalan storage tidak melewati guard. Key counter berupa HMAC
+dengan konteks khusus dan `JWT_ACCESS_SECRET`, tanpa email/IP mentah. Mengganti
+secret mengganti namespace counter, selain dampak existing pada JWT.
+
+IP berasal dari Express `request.ip`, yang secara default adalah socket peer.
+API tidak mempercayai `X-Forwarded-For`, `X-Real-IP`, atau `CF-Connecting-IP` dari
+caller. Request melalui CMS/BFF berbagi budget IP peer tersebut; batas per email
+login tetap independen. Jangan mengaktifkan `trust proxy: true` untuk mengatasi
+ini. Jika deployment membutuhkan IP pengguna asli, konfigurasi proxy tepercaya
+dan sanitasi header harus ditinjau sesuai topologi jaringan lebih dahulu.
+
+Request yang melewati batas menerima HTTP 429 dengan `error.code:
+AUTH_RATE_LIMITED`, header `Retry-After` dalam detik, dan `Cache-Control: no-store`.
+Format envelope dan `request_id` tetap sama. Counter expired dibersihkan secara
+bertahap saat request auth, paling banyak 1.000 record per menit per proses;
+expiry tetap diperiksa oleh operasi upsert walaupun cleanup belum berjalan.
+
+Migration `20261226070000_auth_session_protection` menambah kolom nullable
+`RefreshSession.familyId`, index-nya, dan tabel `AuthRateLimit`. Terapkan migration
+sebelum API baru. Sesi lama yang masih aktif diadopsi ke keluarga saat rotasi
+pertama; hubungan antartoken yang sudah dirotasi versi lama tidak dapat dipulihkan.
+Jangan menghapus riwayat keluarga yang masih memiliki token aktif, karena record
+tersebut diperlukan untuk mendeteksi replay.
+
+Schema tetap menerima write versi sebelumnya dengan `familyId: NULL`, tetapi
+aplikasi lama tidak meneruskan keluarga token maupun menegakkan rate limit.
+Karena itu mixed-version runtime atau rollback ke versi lama kehilangan jaminan
+proteksi baru. Selesaikan penggantian semua instance sebelum menerima proteksi
+baru sebagai aktif. Jangan mengandalkan rollback image sebagai pemulihan
+keamanan ini. Konfirmasi artifact production dan uji kompatibilitas sebelum
+promosi mengikuti [pedoman backend](../../docs/backend-guidelines.md#database-migrations-and-rollback-compatibility).
+
+Test `auth-security.e2e-spec.ts` memakai dua instance API dan PostgreSQL nyata
+untuk reuse lintas generasi, race refresh/logout, isolasi sesi, sesi legacy,
+counter atomik, batas per akun/IP/endpoint, spoofing header, expiry window dan
+kontrak 429. Setup e2e mereset counter antar-test pada database `*_test` agar
+fixture localhost tidak berbagi budget antar-use-case; guard dan batas production
+tetap aktif di dalam setiap test. Skenario migration `--auth` menjalankan
+baseline → migration → kandidat → baseline dengan client masing-masing, tanpa
+restore. Gunakan runner existing setelah kedua SHA tersedia:
+
+```sh
+node apps/api/test/migration-compat/run.mjs BASELINE_ARTIFACT_SHA CANDIDATE_SHA --auth
+```
+
+Pilih baseline dari artifact API yang benar-benar berjalan, bukan nama branch.
+Skenario auth juga membuktikan batas rollback: client lama dapat membaca dan
+merotasi sesi kandidat, tetapi token penggantinya tidak memiliki lineage baru.
+
+**Verifikasi lokal 26 Desember 2026:** lint, build, type-check, 14 test spec,
+322 test integrasi/API (termasuk 17 test keamanan auth baru), dan 4 test lifecycle
+runner lulus. Rehearsal `--auth` juga lulus pada PostgreSQL 17 tmpfs: 16 migration
+baseline → 24 migration kandidat, lalu pembacaan/penulisan oleh aplikasi baseline
+dengan generated client-nya sendiri, tanpa restore. Baseline
+`e92da23343b6f9e6a630e939418738fd72e30a9e` berasal dari
+[snapshot artifact production 19 Desember](../../docs/audit/closure-2026-12-19.md#penerimaan-production).
+Kandidat rehearsal adalah object snapshot
+`ab8279c64ef168690abd404d77a7c80abe1caa3f`, dari working tree berbasis
+`2cd84e39c5bd11a25c62bb34c212972c21bd49d1`; snapshot ini tidak memindahkan branch
+atau index pengguna. Source runtime/migration kandidat cocok dengan working tree
+yang diuji; paragraf bukti ini ditambahkan setelah rehearsal. Identitas artifact
+production **saat rilis berikutnya belum dikonfirmasi**. Cocokkan ulang baseline
+dan final candidate SHA sebelum promosi; hasil ini bukan approval deployment
+atau bukti proteksi baru tetap berlaku bila kembali ke kode lama.
 
 ## Profil CMS dan avatar
 
@@ -1172,6 +1272,22 @@ Pelanggan masuk lewat password dahulu, lalu kirim Google ID token ke
 `POST /auth/google/link` dengan Bearer access token ETH Cargo. Staf tidak dapat
 masuk atau menautkan akun lewat Google pada tahap ini. Konfigurasi OAuth mobile
 dan development build dijelaskan dalam README `eth-mobile`.
+
+Test `google-token-verification.e2e-spec.ts` menguji endpoint dengan verifier
+production dan `google-auth-library` tetap terhubung. Hanya pengambilan public
+key Google yang diganti dengan key RSA sintetis lokal. Cakupannya meliputi
+identity valid, audience/issuer salah, expiry/issue time, claim wajib, email
+verified, signature/key ID salah, token malformed, kegagalan mengambil key,
+konfigurasi kosong, serta login → me → refresh → logout. Tidak memakai akun
+Google pengguna, credential provider, atau database development. Test bisnis
+linking akun tetap ada di `google-auth.e2e-spec.ts`.
+
+Verifikasi lanjutan 26 Desember 2026: **339 test integrasi/API lulus**, termasuk
+17 test verifier baru; lint, type-check, dan build lulus. Ini memverifikasi
+implementasi backend menggunakan token/key sintetis, bukan login langsung ke
+Google atau kebenaran konfigurasi consent/origin di Google Cloud. Login Google
+nyata tetap memerlukan autentikasi dan persetujuan pemilik akun. Halaman tester
+browser sementara sudah dihentikan dan dihapus; tidak menjadi bagian aplikasi.
 
 Untuk tes API, salin `.env.test.example` ke `.env.test`, gunakan database lokal
 terpisah dengan nama berakhiran `_test`, lalu terapkan migration dengan

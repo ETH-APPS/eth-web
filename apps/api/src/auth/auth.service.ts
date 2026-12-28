@@ -3,11 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import argon2 from 'argon2';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Prisma, UserRole } from '../generated/prisma/client.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { LoginDto } from './dto/login.dto.js';
@@ -31,9 +32,28 @@ function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+async function lockRefreshSession(
+  transaction: Prisma.TransactionClient,
+  hash: string,
+) {
+  const session = await transaction.refreshSession.findUnique({
+    where: { tokenHash: hash },
+    select: { id: true, familyId: true },
+  });
+  if (!session) return null;
+  const familyId = session.familyId ?? session.id;
+  // Serialize rotation, reuse detection and logout across API processes.
+  await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${familyId}, 0))::text`;
+  return transaction.refreshSession.findUnique({
+    where: { tokenHash: hash },
+    include: { user: { include: authUserInclude } },
+  });
+}
+
 @Injectable()
 export class AuthService {
   private readonly jwtSecret: string;
+  private readonly logger = new Logger(AuthService.name);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -181,41 +201,69 @@ export class AuthService {
   }
 
   async refresh(refreshToken: string) {
-    const now = new Date();
     const nextRefreshToken = randomBytes(48).toString('base64url');
-    const user = await this.prisma.$transaction(async (transaction) => {
-      const session = await transaction.refreshSession.findUnique({
-        where: { tokenHash: tokenHash(refreshToken) },
-        include: { user: { include: authUserInclude } },
-      });
-      if (!session || session.revokedAt || session.expiresAt <= now) {
-        throw new UnauthorizedException('Invalid refresh token');
+    const result = await this.prisma.$transaction(async (transaction) => {
+      const session = await lockRefreshSession(
+        transaction,
+        tokenHash(refreshToken),
+      );
+      if (!session) return null;
+      const now = new Date();
+      const familyId = session.familyId ?? session.id;
+      if (session.revokedAt) {
+        await transaction.refreshSession.updateMany({
+          where: { familyId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        // Return instead of throwing so revocation commits before the 401.
+        return { reusedFamilyId: familyId };
       }
-      const revoked = await transaction.refreshSession.updateMany({
-        where: { id: session.id, revokedAt: null, expiresAt: { gt: now } },
-        data: { revokedAt: now },
+      if (session.expiresAt <= now) return null;
+      await transaction.refreshSession.update({
+        where: { id: session.id },
+        data: { revokedAt: now, familyId },
       });
-      if (revoked.count !== 1) {
-        throw new UnauthorizedException('Invalid refresh token');
-      }
       await transaction.refreshSession.create({
         data: {
           userId: session.userId,
+          familyId,
           tokenHash: tokenHash(nextRefreshToken),
           expiresAt: new Date(
             now.getTime() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000,
           ),
         },
       });
-      return session.user;
+      return { user: session.user };
     });
-    return this.tokenResponse(user, nextRefreshToken);
+    if (!result || 'reusedFamilyId' in result) {
+      if (result) {
+        this.logger.warn({
+          event: 'auth.refresh_reuse_detected',
+          familyId: result.reusedFamilyId,
+        });
+      }
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+    return this.tokenResponse(result.user, nextRefreshToken);
   }
 
   async logout(refreshToken: string): Promise<void> {
-    await this.prisma.refreshSession.updateMany({
-      where: { tokenHash: tokenHash(refreshToken), revokedAt: null },
-      data: { revokedAt: new Date() },
+    await this.prisma.$transaction(async (transaction) => {
+      const session = await lockRefreshSession(
+        transaction,
+        tokenHash(refreshToken),
+      );
+      if (!session) return;
+      await transaction.refreshSession.updateMany({
+        where: {
+          OR: [
+            { id: session.id },
+            { familyId: session.familyId ?? session.id },
+          ],
+          revokedAt: null,
+        },
+        data: { revokedAt: new Date() },
+      });
     });
   }
 
@@ -248,6 +296,7 @@ export class AuthService {
     await this.prisma.refreshSession.create({
       data: {
         userId: user.id,
+        familyId: randomUUID(),
         tokenHash: tokenHash(refreshToken),
         expiresAt: new Date(
           Date.now() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000,
