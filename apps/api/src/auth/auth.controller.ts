@@ -33,13 +33,17 @@ import { LinkGoogleDto } from './dto/link-google.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { AuthService } from './auth.service.js';
+import { AuthRateLimit } from './auth-rate-limit.decorator.js';
+import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
 
 @Controller('auth')
 @ApiTags('Auth')
+@UseGuards(AuthRateLimitGuard)
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('register')
+  @AuthRateLimit('register')
   @ApiOperation({ summary: 'Register a customer account' })
   @ApiDataResponse(201, AuthTokenResponseDto)
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })
@@ -52,6 +56,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @AuthRateLimit('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Log in with email and password' })
   @ApiDataResponse(200, AuthTokenResponseDto)
@@ -65,6 +70,7 @@ export class AuthController {
   }
 
   @Post('google')
+  @AuthRateLimit('google')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Register or log in a customer with Google' })
   @ApiDataResponse(200, AuthTokenResponseDto)
@@ -80,6 +86,7 @@ export class AuthController {
   }
 
   @Post('google/link')
+  @AuthRateLimit('linkGoogle')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(AccessGuard)
   @Roles(UserRole.CUSTOMER)
@@ -95,6 +102,7 @@ export class AuthController {
   }
 
   @Post('refresh')
+  @AuthRateLimit('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate a refresh token' })
   @ApiDataResponse(200, AuthTokenResponseDto)
@@ -108,6 +116,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @AuthRateLimit('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Revoke a refresh token' })
   @ApiNoContentResponse()

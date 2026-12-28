@@ -11,6 +11,7 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     globals: true,
+    setupFiles: ['./test/setup-auth-rate-limits.ts'],
     // RMB HTTP and scheduler suites exercise the same migrated singleton.
     fileParallelism: false,
     root: './',
