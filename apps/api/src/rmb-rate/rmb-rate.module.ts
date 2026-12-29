@@ -26,6 +26,7 @@ import { RmbRateService } from './rmb-rate.service.js';
     RmbRateProvider,
     RmbRateScheduler,
   ],
+  exports: [RmbRateService],
 })
 export class RmbRateModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

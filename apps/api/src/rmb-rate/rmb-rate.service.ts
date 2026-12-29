@@ -55,8 +55,14 @@ export class RmbRateService {
     private readonly clock: RmbRateClock,
   ) {}
 
-  async getPublic() {
-    const settings = await this.readSettings();
+  async getPublic(db?: Prisma.TransactionClient) {
+    // Submit holds the quote version stable until the Request commits.
+    if (db) {
+      await db.$queryRaw`SELECT id FROM "RmbRateSettings" WHERE id = ${RMB_RATE_SETTINGS_ID} FOR SHARE`;
+    }
+    const settings = db
+      ? await db.rmbRateSettings.findUniqueOrThrow(settingsQuery)
+      : await this.readSettings();
     const rate = currentRate(settings, this.clock.now());
     if (rate.status !== 'AVAILABLE') {
       throw new ServiceUnavailableException({

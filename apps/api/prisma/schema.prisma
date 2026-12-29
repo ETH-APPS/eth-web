@@ -64,6 +64,18 @@ model User {
   articleDrafts    ArticleDraft[]        @relation("DraftAuthor")
   articleSidebarCtaEdits ArticleSidebarCtaSettings[]
   rmbRateSettings  RmbRateSettings[]
+  remittanceServices RemittanceService[]
+  remittanceRequests RemittanceRequest[]
+  cancelledRemittanceRequests RemittanceRequest[] @relation("RemittanceCancellation")
+  issuedRemittanceBills RemittanceBill[]
+  remittanceActivities RemittanceActivityLog[]
+  remittanceIdempotency RemittanceIdempotency[]
+  reviewedRemittancePayments RemittancePayment[]
+  uploadedRemittancePaymentProofs RemittancePaymentProof[]
+  processedRemittancePayouts RemittancePayoutAttempt[]
+  uploadedRemittancePayoutProofs RemittancePayoutProof[]
+  processedRemittanceRefunds RemittanceRefund[]
+  uploadedRemittanceRefundProofs RemittanceRefundProof[]
   createdAt       DateTime             @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime             @updatedAt @db.Timestamptz(6)
 }
@@ -377,4 +389,287 @@ model AuthRateLimit {
   resetAt  DateTime @db.Timestamptz(6)
 
   @@index([resetAt])
+}
+
+enum RemittanceProviderCategory {
+  BANK
+  E_WALLET
+  PLATFORM
+}
+
+model RemittanceProvider {
+  id        String                     @id @default(uuid()) @db.Uuid
+  code      String                     @unique @db.VarChar(64)
+  name      String                     @db.VarChar(180)
+  category  RemittanceProviderCategory
+  isActive  Boolean                    @default(true)
+  sortOrder Int                        @default(0)
+  createdAt DateTime                   @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime                   @updatedAt @db.Timestamptz(6)
+  services  RemittanceService[]
+  requests  RemittanceRequest[]
+}
+
+model RemittanceService {
+  id                String             @id @default(uuid()) @db.Uuid
+  customerId        String             @db.Uuid
+  customer          User               @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  providerId        String             @db.Uuid
+  provider          RemittanceProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  accountIdentifier String             @db.VarChar(128)
+  fullName          String?            @db.VarChar(180)
+  phone             String             @db.VarChar(40)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(6)
+  requests          RemittanceRequest[]
+
+  @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([providerId])
+}
+
+enum RemittanceRequestStatus {
+  PENDING_REVIEW
+  APPROVED
+  CANCELLED
+}
+
+model RemittanceRequest {
+  id                        String                    @id @default(uuid()) @db.Uuid
+  reference                 String                    @unique @db.VarChar(40)
+  customerId                String                    @db.Uuid
+  customer                  User                      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  serviceId                 String?                   @db.Uuid
+  service                   RemittanceService?        @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  providerId                String                    @db.Uuid
+  provider                  RemittanceProvider        @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  recipientData             Json
+  status                    RemittanceRequestStatus   @default(PENDING_REVIEW)
+  receiveAmountCny          Decimal                   @db.Decimal(20, 2)
+  estimatedRate             Decimal                   @db.Decimal(14, 2)
+  estimatedRateSourceAt     DateTime                  @db.Timestamptz(6)
+  estimatedRateVersion      String                    @db.VarChar(64)
+  adminFeeCny               Decimal                   @db.Decimal(20, 2)
+  estimatedTotalPayableIdr  Decimal                   @db.Decimal(24, 0)
+  confirmedRate             Decimal?                  @db.Decimal(14, 2)
+  cancelledById             String?                   @db.Uuid
+  cancelledBy               User?                     @relation("RemittanceCancellation", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelledAt               DateTime?                 @db.Timestamptz(6)
+  cancellationReason        String?                   @db.VarChar(500)
+  version                   Int                       @default(1)
+  createdAt                 DateTime                  @default(now()) @db.Timestamptz(6)
+  updatedAt                 DateTime                  @updatedAt @db.Timestamptz(6)
+  activities                RemittanceActivityLog[]
+  bills                     RemittanceBill[]
+
+  @@index([customerId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([status, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([providerId])
+  @@index([serviceId])
+  @@index([cancelledById])
+}
+
+enum RemittanceBillStatus {
+  AWAITING_PAYMENT
+  PAID
+  EXPIRED
+  CANCELLED
+}
+
+model RemittanceBill {
+  id                String               @id @default(uuid()) @db.Uuid
+  requestId         String               @db.Uuid
+  request           RemittanceRequest    @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  billNumber        String               @unique @db.VarChar(40)
+  status            RemittanceBillStatus @default(AWAITING_PAYMENT)
+  recipientSnapshot Json
+  receiveAmountCny  Decimal              @db.Decimal(20, 2)
+  confirmedRate     Decimal              @db.Decimal(14, 2)
+  adminFeeCny       Decimal              @db.Decimal(20, 2)
+  totalPayableIdr   Decimal              @db.Decimal(24, 0)
+  issuedById        String               @db.Uuid
+  issuedBy          User                 @relation(fields: [issuedById], references: [id], onDelete: Restrict)
+  issuedAt          DateTime             @db.Timestamptz(6)
+  expiresAt         DateTime             @db.Timestamptz(6)
+  resubmissionDueAt DateTime?            @db.Timestamptz(6)
+  topUpDueAt        DateTime?            @db.Timestamptz(6)
+  topUpOpenedAt     DateTime?            @db.Timestamptz(6)
+  version           Int                  @default(1)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(6)
+  payments          RemittancePayment[]
+  payoutAttempts    RemittancePayoutAttempt[]
+  refunds           RemittanceRefund[]
+
+  @@index([issuedById])
+  @@index([expiresAt])
+  @@index([requestId, status])
+  @@unique([id, requestId])
+}
+
+model PaymentBankAccount {
+  id                String   @id @default(uuid()) @db.Uuid
+  bankName          String   @db.VarChar(120)
+  accountNumber     String   @db.VarChar(64)
+  accountHolderName String   @db.VarChar(180)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+  payments          RemittancePayment[]
+}
+
+enum RemittancePaymentStatus {
+  PENDING_REVIEW
+  REJECTED
+  VERIFIED
+}
+
+model RemittancePayment {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  billId               String                  @db.Uuid
+  bill                 RemittanceBill          @relation(fields: [billId], references: [id], onDelete: Restrict)
+  paymentBankAccountId String                  @db.Uuid
+  paymentBankAccount   PaymentBankAccount      @relation(fields: [paymentBankAccountId], references: [id], onDelete: Restrict)
+  bankAccountSnapshot  Json
+  status               RemittancePaymentStatus @default(PENDING_REVIEW)
+  verifiedAmountIdr    Decimal?                @db.Decimal(24, 0)
+  reviewedById         String?                 @db.Uuid
+  reviewedBy           User?                   @relation(fields: [reviewedById], references: [id], onDelete: Restrict)
+  reviewedAt           DateTime?               @db.Timestamptz(6)
+  rejectionReason      String?                 @db.VarChar(500)
+  replacementOpenedAt  DateTime?               @db.Timestamptz(6)
+  replacementDueAt     DateTime?               @db.Timestamptz(6)
+  version              Int                     @default(1)
+  createdAt            DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime                @updatedAt @db.Timestamptz(6)
+  proofs               RemittancePaymentProof[]
+
+  @@index([billId, status])
+  @@index([paymentBankAccountId])
+  @@index([reviewedById])
+}
+
+model RemittancePaymentProof {
+  id               String            @id @default(uuid()) @db.Uuid
+  paymentId        String            @db.Uuid
+  payment          RemittancePayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  submissionNo     Int
+  storageKey       String            @unique @db.VarChar(255)
+  originalFilename String?           @db.VarChar(255)
+  mimeType         String            @db.VarChar(32)
+  sizeBytes        Int
+  uploadedById     String            @db.Uuid
+  uploadedBy       User              @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedAt       DateTime          @db.Timestamptz(6)
+
+  @@index([paymentId, submissionNo])
+  @@index([uploadedById])
+}
+
+enum RemittancePayoutStatus {
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  UNKNOWN
+}
+
+model RemittancePayoutAttempt {
+  id                String                 @id @default(uuid()) @db.Uuid
+  billId            String                 @db.Uuid
+  requestId         String                 @db.Uuid
+  bill              RemittanceBill         @relation(fields: [billId, requestId], references: [id, requestId], onDelete: Restrict)
+  attemptNo         Int
+  status            RemittancePayoutStatus @default(PROCESSING)
+  processedById     String                 @db.Uuid
+  processedBy       User                   @relation(fields: [processedById], references: [id], onDelete: Restrict)
+  transferReference String?                @db.VarChar(180)
+  failureReason     String?                @db.VarChar(500)
+  completedAt       DateTime?              @db.Timestamptz(6)
+  version           Int                    @default(1)
+  createdAt         DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime               @updatedAt @db.Timestamptz(6)
+  proofs            RemittancePayoutProof[]
+
+  @@unique([billId, attemptNo])
+  @@index([billId, status])
+  @@index([requestId, status])
+  @@index([processedById])
+}
+
+model RemittancePayoutProof {
+  id              String                  @id @default(uuid()) @db.Uuid
+  payoutAttemptId String                  @db.Uuid
+  payoutAttempt   RemittancePayoutAttempt @relation(fields: [payoutAttemptId], references: [id], onDelete: Restrict)
+  storageKey      String                  @unique @db.VarChar(255)
+  mimeType        String                  @db.VarChar(32)
+  sizeBytes       Int
+  uploadedById    String                  @db.Uuid
+  uploadedBy      User                    @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedAt      DateTime                @db.Timestamptz(6)
+
+  @@index([payoutAttemptId, uploadedAt])
+  @@index([uploadedById])
+}
+
+model RemittanceRefund {
+  id                         String @id @default(uuid()) @db.Uuid
+  billId                     String @db.Uuid
+  bill                       RemittanceBill @relation(fields: [billId], references: [id], onDelete: Restrict)
+  amountIdr                  Decimal @db.Decimal(24, 0)
+  reason                     String @db.VarChar(500)
+  destinationAccountSnapshot Json
+  refundReference            String @db.VarChar(180)
+  processedById              String @db.Uuid
+  processedBy                User @relation(fields: [processedById], references: [id], onDelete: Restrict)
+  refundedAt                 DateTime @db.Timestamptz(6)
+  createdAt                  DateTime @default(now()) @db.Timestamptz(6)
+  proofs                     RemittanceRefundProof[]
+
+  @@unique([billId, refundReference])
+  @@index([billId, refundedAt])
+  @@index([processedById])
+}
+
+model RemittanceRefundProof {
+  id           String @id @default(uuid()) @db.Uuid
+  refundId     String @db.Uuid
+  refund       RemittanceRefund @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  storageKey   String @unique @db.VarChar(255)
+  mimeType     String @db.VarChar(32)
+  sizeBytes    Int
+  uploadedById String @db.Uuid
+  uploadedBy   User @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedAt   DateTime @db.Timestamptz(6)
+
+  @@index([refundId, uploadedAt])
+  @@index([uploadedById])
+}
+
+model RemittanceActivityLog {
+  id        String            @id @default(uuid()) @db.Uuid
+  requestId String            @db.Uuid
+  request   RemittanceRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actorId   String?           @db.Uuid
+  actor     User?             @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String            @db.VarChar(64)
+  metadata  Json
+  createdAt DateTime          @default(now()) @db.Timestamptz(6)
+
+  @@index([requestId, createdAt, id])
+  @@index([actorId])
+}
+
+model RemittanceIdempotency {
+  id                 String   @id @default(uuid()) @db.Uuid
+  actorId            String   @db.Uuid
+  actor              User     @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  scope              String   @db.VarChar(64)
+  key                String   @db.VarChar(128)
+  requestFingerprint String   @db.VarChar(64)
+  resourceType       String   @db.VarChar(64)
+  resourceId         String   @db.Uuid
+  response           Json
+  createdAt          DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([actorId, scope, key])
 }

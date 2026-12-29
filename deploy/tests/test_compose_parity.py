@@ -115,4 +115,13 @@ class ComposeParity(unittest.TestCase):
             project = 'eth-web-named-tunnel'
             actual = resolved(project, {}, [ROOT / 'deploy/compose/tunnel.compose.yaml'])
             self.assertEqual(actual['services']['cloudflared'].pop('container_name'), 'eth-shared-cloudflared-1')
-            self.assertEqual(resolved(project, {}, old), actual)
+            expected = resolved(project, {}, old)
+            command = expected['services']['cloudflared']['command']
+            self.assertEqual(command.count('--protocol'), 1)
+            protocol = command.index('--protocol') + 1
+            self.assertEqual(command[protocol], 'http2')
+            self.assertEqual(actual['services']['cloudflared']['command'][protocol], 'quic')
+            # Only transport differs from the historical HTTP/2 configuration;
+            # the existing container-name assertion above remains separate.
+            command[protocol] = 'quic'
+            self.assertEqual(expected, actual)

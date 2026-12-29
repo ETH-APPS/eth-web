@@ -6,6 +6,15 @@ lulus lewat HTTPS setelah penghentian. Riwayat bootstrap Caddy di bawah tetap
 disimpan sebagai bukti lama; kondisi aktif ada pada
 [catatan cutover](direct-tunnel-cutover-plan.md).
 
+**Transport terbaru, 29 Desember 2026:** operator telah menerima mitigasi QUIC
+setelah reset HTTP/2 berulang. Empat koneksi utama dan enam health HTTPS lulus;
+reconnect terpisah masih terlihat semalam. Baca [runbook transport](tunnel-transport.md)
+untuk kondisi VM, perbedaan source, dan batas penggunaan skrip rollback lama.
+Catatan HTTP/2 di bawah merupakan checkpoint historis, bukan protokol aktif
+terbaru. File VM bernama `named-tunnel.http2.compose.yaml` kini berisi override QUIC.
+Transport source juga sudah QUIC; nama container dan image template tetap
+berbeda dari runtime VM, sesuai batas keselarasan dalam runbook tersebut.
+
 ## Status akses — 4 Desember 2026
 
 Source CI/CD sudah tersedia di repository. **CRM staging dan production sudah
@@ -78,9 +87,9 @@ dengan verifikasi TLS sukses. Log lanjutan sesudah startup masih diperlukan untu
 menilai apakah timeout kembali terjadi; pengukuran awal bukan jaminan kestabilan
 jangka panjang.
 
-Compose tunnel aktif memakai `/etc/eth-web/named-tunnel.compose.yaml` dan
-`/etc/eth-web/named-tunnel.http2.compose.yaml`. Operasi Compose tunnel berikutnya
-harus menyertakan kedua file. Recreate memakai image
+Pada checkpoint 3 Desember, Compose tunnel memakai `/etc/eth-web/named-tunnel.compose.yaml` dan
+`/etc/eth-web/named-tunnel.http2.compose.yaml`. Operasi Compose saat itu
+menyertakan kedua file. Recreate memakai image
 existing `sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39`,
 tanpa pull image baru. Referensi transport: [parameter Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/reference/run-parameters/).
 
