@@ -7,6 +7,8 @@ import {
 import { Transform, Type, type TransformFnParams } from 'class-transformer';
 import {
   IsInt,
+  IsEnum,
+  ValidateIf,
   IsOptional,
   IsString,
   IsUUID,
@@ -17,6 +19,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { RemittanceProviderResponseDto } from '../remittance-providers/remittance-provider.dto.js';
+import { RemittanceRecipientMethod } from '../generated/prisma/enums.js';
 
 const accountMax = 128;
 const phoneMax = 40;
@@ -36,19 +39,20 @@ export class CreateRemittanceServiceDto {
   @IsUUID()
   providerId!: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     minLength: 1,
     maxLength: accountMax,
     example: 'recipient-001',
     description:
-      'Account ID or bank account number. Trimmed; leading zeros and interior characters are preserved.',
+      'Legacy account identifier; not allowed with a recipient method.',
   })
   @Transform(trimText)
+  @ValidateIf((_, value: unknown) => value !== undefined)
   @IsString()
   @MinLength(1)
   @MaxLength(accountMax)
   @Matches(plainText)
-  accountIdentifier!: string;
+  accountIdentifier?: string;
 
   @ApiPropertyOptional({
     type: String,
@@ -66,18 +70,48 @@ export class CreateRemittanceServiceDto {
   @Matches(plainText)
   fullName?: string | null;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     minLength: 1,
     maxLength: phoneMax,
     example: '+86 000 0000 0000',
     description: 'Trimmed, without imposing a provider-specific format.',
   })
   @Transform(trimText)
+  @ValidateIf((_, value: unknown) => value !== undefined)
   @IsString()
   @MinLength(1)
   @MaxLength(phoneMax)
   @Matches(plainText)
-  phone!: string;
+  phone?: string;
+
+  @ApiPropertyOptional({
+    enum: RemittanceRecipientMethod,
+    description: 'Required for scoped providers with recipient v2 enabled.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsEnum(RemittanceRecipientMethod)
+  recipientMethod?: RemittanceRecipientMethod;
+
+  @ApiPropertyOptional({ maxLength: 120 })
+  @Transform(trimText)
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsString()
+  @MaxLength(120)
+  @Matches(plainText)
+  bankName?: string;
+
+  @ApiPropertyOptional({ maxLength: 64, example: '000123456' })
+  @Transform(trimText)
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsString()
+  @MaxLength(64)
+  @Matches(plainText)
+  accountNumber?: string;
+
+  @ApiPropertyOptional({ type: String, format: 'uuid' })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsUUID()
+  qrAssetId?: string;
 }
 
 export class UpdateRemittanceServiceDto extends PartialType(
@@ -113,7 +147,15 @@ export class RemittanceServiceQueryDto {
 
 class SavedRemittanceProviderDto extends PickType(
   RemittanceProviderResponseDto,
-  ['id', 'code', 'name', 'category', 'isActive'] as const,
+  [
+    'id',
+    'code',
+    'name',
+    'category',
+    'isActive',
+    'supportedRecipientMethods',
+    'logoUrl',
+  ] as const,
 ) {}
 
 export class RemittanceServiceResponseDto {
@@ -126,14 +168,26 @@ export class RemittanceServiceResponseDto {
   @ApiProperty({ type: () => SavedRemittanceProviderDto })
   provider!: SavedRemittanceProviderDto;
 
-  @ApiProperty({ maxLength: accountMax })
-  accountIdentifier!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    maxLength: accountMax,
+    description: 'Legacy only.',
+  })
+  accountIdentifier!: string | null;
 
   @ApiProperty({ type: String, nullable: true, maxLength: nameMax })
   fullName!: string | null;
 
-  @ApiProperty({ maxLength: phoneMax })
-  phone!: string;
+  @ApiProperty({ type: String, nullable: true, maxLength: phoneMax })
+  phone!: string | null;
+
+  @ApiProperty({ enum: RemittanceRecipientMethod, nullable: true })
+  recipientMethod!: RemittanceRecipientMethod | null;
+  @ApiProperty({ type: String, nullable: true }) bankName!: string | null;
+  @ApiProperty({ type: String, nullable: true }) accountNumber!: string | null;
+  @ApiProperty({ type: String, format: 'uuid', nullable: true }) qrAssetId!:
+    string | null;
 
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt!: string;

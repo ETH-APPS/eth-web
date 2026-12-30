@@ -2,27 +2,32 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { fieldValidationException } from '../http/validation-exception.js';
+import { SpacesStorage } from '../media/spaces-storage.js';
+import {
+  lockProviderForSelection,
+  providerResponse,
+  savedProviderSelect,
+} from '../remittance-providers/remittance-provider-record.js';
 import type {
   CreateRemittanceServiceDto,
   RemittanceServiceQueryDto,
   UpdateRemittanceServiceDto,
 } from './remittance-service.dto.js';
+import {
+  mergeRecipient,
+  recipientFields,
+  recipientV2Enabled,
+  requireRecipientV2,
+  validateRecipient,
+} from './remittance-recipient.js';
 
 const serviceSelect = {
   id: true,
   providerId: true,
   provider: {
-    select: {
-      id: true,
-      code: true,
-      name: true,
-      category: true,
-      isActive: true,
-    },
+    select: savedProviderSelect,
   },
-  accountIdentifier: true,
-  fullName: true,
-  phone: true,
+  ...recipientFields,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.RemittanceServiceSelect;
@@ -30,19 +35,29 @@ const serviceSelect = {
 async function requireActiveProvider(
   db: Prisma.TransactionClient,
   providerId: string,
+  activeRequired = true,
 ) {
   // Lock the status through the write so a concurrent CRM deactivation cannot race the check.
-  const [provider] = await db.$queryRaw<{ isActive: boolean }[]>`
-    SELECT "isActive" FROM "RemittanceProvider" WHERE id = ${providerId}::uuid FOR SHARE`;
+  const provider = await lockProviderForSelection(db, providerId);
   if (!provider)
     throw fieldValidationException({ providerId: ['INVALID_REFERENCE'] });
-  if (!provider.isActive)
+  if (activeRequired && !provider.isActive)
     throw fieldValidationException({ providerId: ['PROVIDER_INACTIVE'] });
+  return provider;
 }
 
 @Injectable()
 export class RemittanceServiceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: SpacesStorage,
+  ) {}
+
+  private response(
+    row: Prisma.RemittanceServiceGetPayload<{ select: typeof serviceSelect }>,
+  ) {
+    return { ...row, provider: providerResponse(this.storage, row.provider) };
+  }
 
   async list(customerId: string, { page, limit }: RemittanceServiceQueryDto) {
     const where = { customerId };
@@ -60,29 +75,38 @@ export class RemittanceServiceService {
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
     return {
-      items,
+      items: items.map((row) => this.response(row)),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
 
-  create(customerId: string, input: CreateRemittanceServiceDto) {
-    return this.prisma.$transaction(async (db) => {
-      await requireActiveProvider(db, input.providerId);
+  async create(customerId: string, input: CreateRemittanceServiceDto) {
+    const saved = await this.prisma.$transaction(async (db) => {
+      const provider = await requireActiveProvider(db, input.providerId);
+      const recipient = mergeRecipient(input, {}, false);
+      if (recipient.recipientMethod) requireRecipientV2();
+      await validateRecipient(db, customerId, recipient, {
+        supportedMethods: provider.supportedRecipientMethods,
+        requireMethod: recipientV2Enabled(),
+      });
       return db.remittanceService.create({
         data: {
           customerId,
           providerId: input.providerId,
-          accountIdentifier: input.accountIdentifier,
-          fullName: input.fullName,
-          phone: input.phone,
+          ...recipient,
         },
         select: serviceSelect,
       });
     });
+    return this.response(saved);
   }
 
-  update(customerId: string, id: string, input: UpdateRemittanceServiceDto) {
-    return this.prisma.$transaction(async (db) => {
+  async update(
+    customerId: string,
+    id: string,
+    input: UpdateRemittanceServiceDto,
+  ) {
+    const saved = await this.prisma.$transaction(async (db) => {
       // Serialize provider changes for this service and avoid inspecting unowned rows.
       const [owned] = await db.$queryRaw<{ providerId: string }[]>`
         SELECT "providerId" FROM "RemittanceService"
@@ -92,18 +116,32 @@ export class RemittanceServiceService {
       const providerId = input.providerId?.toLowerCase();
       const newProviderId =
         providerId === owned.providerId ? undefined : providerId;
-      if (newProviderId) await requireActiveProvider(db, newProviderId);
+      const previous = await db.remittanceService.findUniqueOrThrow({
+        where: { id, customerId },
+        select: serviceSelect,
+      });
+      const provider = await requireActiveProvider(
+        db,
+        newProviderId ?? owned.providerId,
+        Boolean(newProviderId),
+      );
+      const recipient = mergeRecipient(input, previous, Boolean(newProviderId));
+      if (recipient.recipientMethod || previous.recipientMethod)
+        requireRecipientV2();
+      await validateRecipient(db, customerId, recipient, {
+        supportedMethods: provider.supportedRecipientMethods,
+        requireMethod: recipientV2Enabled(),
+      });
 
       return db.remittanceService.update({
         where: { id, customerId },
         data: {
           providerId: newProviderId,
-          accountIdentifier: input.accountIdentifier,
-          fullName: input.fullName,
-          phone: input.phone,
+          ...recipient,
         },
         select: serviceSelect,
       });
     });
+    return this.response(saved);
   }
 }

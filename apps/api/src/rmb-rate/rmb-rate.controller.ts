@@ -1,15 +1,12 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
-import {
-  ApiBadRequestResponse,
-  ApiConflictResponse,
-  ApiOperation,
-  ApiServiceUnavailableResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+} from '../openapi/api-error-response.decorator.js';
 import {
   CmsRmbRateDto,
   PublicRmbRateDto,
@@ -26,9 +23,18 @@ export class RmbRateController {
   @Get('rmb-rate')
   @ApiOperation({ summary: 'Read the stored RMB estimate rate' })
   @ApiDataResponse(200, PublicRmbRateDto)
-  @ApiServiceUnavailableResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(503, {
     description: 'RMB_RATE_UNAVAILABLE or RMB_RATE_EXPIRED',
+    cases: {
+      missingRate: {
+        code: 'RMB_RATE_UNAVAILABLE',
+        message: 'RMB estimate rate is not available',
+      },
+      expiredRate: {
+        code: 'RMB_RATE_EXPIRED',
+        message: 'RMB estimate rate has expired',
+      },
+    },
   })
   getPublic(): Promise<PublicRmbRateDto> {
     return this.rates.getPublic();
@@ -48,10 +54,17 @@ export class RmbRateController {
     summary: 'Update the RMB margin with the expected version (CMS_ACCESS)',
   })
   @ApiDataResponse(200, CmsRmbRateDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ expectedVersion: ['REQUIRED'] }) },
+  })
+  @ApiErrorResponse(409, {
     description: 'RMB_MARGIN_VERSION_CONFLICT',
+    cases: {
+      conflict: {
+        code: 'RMB_MARGIN_VERSION_CONFLICT',
+        message: 'RMB margin version has changed; reload the settings',
+      },
+    },
   })
   updateMargin(
     @Body() dto: UpdateRmbRateDto,

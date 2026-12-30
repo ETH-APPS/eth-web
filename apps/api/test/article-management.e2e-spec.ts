@@ -1071,9 +1071,23 @@ describe('Article management regressions', () => {
       anyOf: [{ $ref: '#/components/schemas/DraftFaqDto' }, nullSchema],
     });
     expect(schemas.ArticleCardResponseDto.properties.faq).toBeUndefined();
-    expect(schemas.ApiErrorDetailDto.properties.fields.example).toHaveProperty([
-      'faq.items.0.answerHtml',
-    ]);
+    expect(schemas.ApiErrorDetailDto.properties.fields.example).toBeUndefined();
+    const faqError = await http
+      .post('/cms/articles')
+      .set(auth)
+      .send({
+        ...input,
+        faq: {
+          ...faq,
+          items: [{ question: 'A?', answerHtml: '<h2>Heading</h2>' }],
+        },
+      })
+      .expect(400);
+    expect(
+      docs.paths['/cms/articles'].post.responses['400'].content[
+        'application/json'
+      ].examples.unsupportedFaqHtml.value.error,
+    ).toEqual(faqError.body.error);
 
     // JSON escapes controls to six bytes each; both HTML fields remain within their individual character limits.
     const bodyHtml = `<p>${'\u0001'.repeat(499993)}</p>`;

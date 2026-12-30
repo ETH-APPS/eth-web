@@ -11,21 +11,22 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiBadRequestResponse,
   ApiBearerAuth,
-  ApiForbiddenResponse,
-  ApiNotFoundResponse,
   ApiOperation,
   ApiParam,
   ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AccessGuard } from '../auth/auth.guard.js';
 import { Permissions } from '../auth/permissions.decorator.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { UserPermission, UserRole } from '../generated/prisma/enums.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+  invalidUuidExample,
+  notFoundExample,
+} from '../openapi/api-error-response.decorator.js';
 import {
   CreatePaymentBankAccountDto,
   PaymentBankAccountResponseDto,
@@ -39,9 +40,8 @@ function BankAccountAccess(crm = false) {
     crm ? Permissions(UserPermission.CRM_ACCESS) : Roles(UserRole.CUSTOMER),
     Header('Cache-Control', 'no-store'),
     ApiBearerAuth(),
-    ApiUnauthorizedResponse({ type: ApiErrorResponseDto }),
-    ApiForbiddenResponse({
-      type: ApiErrorResponseDto,
+    ApiErrorResponse(401),
+    ApiErrorResponse(403, {
       description: crm ? 'Requires CRM_ACCESS' : 'Requires customer role',
     }),
   );
@@ -84,7 +84,9 @@ export class PaymentBankAccountController {
     description: 'Text fields are trimmed. New accounts are active by default.',
   })
   @ApiDataResponse(201, PaymentBankAccountResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ bankName: ['REQUIRED'] }) },
+  })
   create(@Body() input: CreatePaymentBankAccountDto) {
     return this.accounts.create(input);
   }
@@ -97,8 +99,15 @@ export class PaymentBankAccountController {
   })
   @ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } })
   @ApiDataResponse(200, PaymentBankAccountResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: invalidUuidExample,
+      validation: validationExample({ bankName: ['REQUIRED'] }),
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Payment bank account not found') },
+  })
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() input: UpdatePaymentBankAccountDto,

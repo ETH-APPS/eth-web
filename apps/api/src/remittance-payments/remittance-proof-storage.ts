@@ -6,9 +6,20 @@ import {
 } from '@aws-sdk/client-s3';
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 
+export function remittanceStoragePrefix() {
+  const prefix = process.env.SPACES_REMITTANCE_PREFIX?.trim();
+  if (
+    !prefix ||
+    !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(prefix) ||
+    prefix.length > 972
+  )
+    throw new Error('SPACES_REMITTANCE_PREFIX is invalid');
+  return prefix;
+}
+
 function required(name: string) {
-  const value = process.env[`REMITTANCE_PROOF_STORAGE_${name}`]?.trim();
-  if (!value) throw new Error(`REMITTANCE_PROOF_STORAGE_${name} is required`);
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`${name} is required for proof storage`);
   return value;
 }
 
@@ -18,20 +29,19 @@ export class RemittanceProofStorage implements OnModuleDestroy {
 
   private connect() {
     if (this.connection) return this.connection;
-    const bucket = required('BUCKET');
-    if (bucket === process.env.SPACES_BUCKET?.trim())
-      throw new Error('Payment proof storage must use a separate bucket');
-    const endpoint = new URL(required('ENDPOINT'));
-    if (endpoint.protocol !== 'https:')
+    const bucket = required('SPACES_BUCKET');
+    const endpoint = required('SPACES_ENDPOINT');
+    if (new URL(endpoint).protocol !== 'https:')
       throw new Error('Payment proof storage must use HTTPS');
     this.connection = {
       bucket,
       client: new S3Client({
-        region: required('REGION'),
-        endpoint: endpoint.origin,
+        region: required('SPACES_REGION'),
+        endpoint,
+        forcePathStyle: false,
         credentials: {
-          accessKeyId: required('ACCESS_KEY_ID'),
-          secretAccessKey: required('SECRET_ACCESS_KEY'),
+          accessKeyId: required('SPACES_ACCESS_KEY_ID'),
+          secretAccessKey: required('SPACES_SECRET_ACCESS_KEY'),
         },
       }),
     };

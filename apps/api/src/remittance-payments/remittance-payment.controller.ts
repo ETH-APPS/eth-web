@@ -15,23 +15,15 @@ import {
   applyDecorators,
 } from '@nestjs/common';
 import {
-  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
   ApiExtraModels,
   getSchemaPath,
-  ApiConflictResponse,
   ApiConsumes,
-  ApiForbiddenResponse,
   ApiHeader,
-  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
-  ApiPayloadTooLargeResponse,
-  ApiServiceUnavailableResponse,
   ApiTags,
-  ApiUnauthorizedResponse,
-  ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { RemittanceClock } from '../remittance-requests/remittance-bill.js';
@@ -60,7 +52,12 @@ import { Permissions } from '../auth/permissions.decorator.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { fieldValidationException } from '../http/validation-exception.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  invalidUuidExample,
+  validationExample,
+  notFoundExample,
+} from '../openapi/api-error-response.decorator.js';
 import { idempotencyKeyPattern } from '../remittance-requests/remittance-request.dto.js';
 import {
   ReviewedRemittancePaymentDocumentDto,
@@ -100,8 +97,19 @@ function PaymentReviewEndpoint(summary: string) {
       schema: { type: 'string', pattern: idempotencyKeyPattern.source },
     }),
     ApiDataResponse(200, RemittancePaymentReviewResultDto),
-    ApiConflictResponse({ type: ApiErrorResponseDto }),
-    ApiServiceUnavailableResponse({ type: ApiErrorResponseDto }),
+    ApiErrorResponse(409, {
+      cases: {
+        keyReused: {
+          code: 'REMITTANCE_IDEMPOTENCY_CONFLICT',
+          message: 'Idempotency-Key is already used with a different payload',
+        },
+        reviewChanged: {
+          code: 'REMITTANCE_PAYMENT_REVIEW_CONFLICT',
+          message: 'Payment version, submission, or review state has changed',
+        },
+      },
+    }),
+    ApiErrorResponse(503),
   );
 }
 
@@ -126,8 +134,15 @@ function PayoutEndpoint(status: 200 | 201, summary: string) {
       schema: { type: 'string', pattern: idempotencyKeyPattern.source },
     }),
     ApiDataResponse(status, PayoutResultDto),
-    ApiConflictResponse({ type: ApiErrorResponseDto }),
-    ApiServiceUnavailableResponse({ type: ApiErrorResponseDto }),
+    ApiErrorResponse(409, {
+      cases: {
+        keyReused: {
+          code: 'REMITTANCE_IDEMPOTENCY_CONFLICT',
+          message: 'Idempotency-Key is already used with a different payload',
+        },
+      },
+    }),
+    ApiErrorResponse(503),
   );
 }
 
@@ -170,10 +185,24 @@ function StaffProofEndpoint(refund: boolean) {
       },
     }),
     ApiDataResponse(201, refund ? RefundResultDto : StaffPaymentResultDto),
-    ApiConflictResponse({ type: ApiErrorResponseDto }),
-    ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto }),
-    ApiUnsupportedMediaTypeResponse({ type: ApiErrorResponseDto }),
-    ApiServiceUnavailableResponse({ type: ApiErrorResponseDto }),
+    ApiErrorResponse(409, {
+      cases: {
+        keyReused: {
+          code: 'REMITTANCE_IDEMPOTENCY_CONFLICT',
+          message: 'Idempotency-Key is already used with a different payload',
+        },
+        ...(refund
+          ? {
+              exceedsRemaining: {
+                code: 'REMITTANCE_REFUND_EXCEEDS_REMAINING',
+                message: 'Refund exceeds remaining verified funds owed',
+              },
+            }
+          : {}),
+      },
+    }),
+    ApiErrorResponse(413),
+    ApiErrorResponse(503),
   );
 }
 
@@ -181,10 +210,9 @@ function StaffProofEndpoint(refund: boolean) {
 @UseGuards(AccessGuard)
 @ApiTags('Remittance payments')
 @ApiBearerAuth()
-@ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-@ApiForbiddenResponse({ type: ApiErrorResponseDto })
-@ApiNotFoundResponse({ type: ApiErrorResponseDto })
-@ApiBadRequestResponse({ type: ApiErrorResponseDto })
+@ApiErrorResponse(401)
+@ApiErrorResponse(403)
+@ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
 export class RemittancePaymentController {
   constructor(
     private readonly payments: RemittancePaymentService,
@@ -199,6 +227,9 @@ export class RemittancePaymentController {
   @StaffProofEndpoint(true)
   @ApiOperation({
     summary: 'Record a completed manual refund; does not transfer funds',
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Bill not found') },
   })
   recordRefund(
     @CurrentUser() user: AuthUser,
@@ -222,6 +253,9 @@ export class RemittancePaymentController {
     summary:
       'Record actual incoming proof for an inactive account or late transfer; not a verification',
   })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Bill not found') },
+  })
   recordIncomingProof(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -243,6 +277,9 @@ export class RemittancePaymentController {
     201,
     'Record the start of a manual payout; does not initiate a bank transfer',
   )
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Bill not found') },
+  })
   startPayout(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -264,7 +301,7 @@ export class RemittancePaymentController {
   )
   @UseInterceptors(ParsePayoutProofs)
   @ApiConsumes('multipart/form-data')
-  @ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(413)
   @ApiBody({
     schema: {
       type: 'object',
@@ -282,6 +319,9 @@ export class RemittancePaymentController {
         },
       },
     },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Payout attempt not found') },
   })
   succeedPayout(
     @CurrentUser() user: AuthUser,
@@ -305,6 +345,9 @@ export class RemittancePaymentController {
     200,
     'Record a confirmed failure; do not use for timeouts or uncertain results',
   )
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Payout attempt not found') },
+  })
   failPayout(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -326,6 +369,9 @@ export class RemittancePaymentController {
     200,
     'Record an uncertain result; retry is blocked until reconciliation',
   )
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Payout attempt not found') },
+  })
   markPayoutUnknown(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -355,8 +401,22 @@ export class RemittancePaymentController {
     schema: { type: 'string', pattern: idempotencyKeyPattern.source },
   })
   @ApiDataResponse(200, ReopenedRemittanceProofDto)
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
-  @ApiServiceUnavailableResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(409, {
+    cases: {
+      keyReused: {
+        code: 'REMITTANCE_IDEMPOTENCY_CONFLICT',
+        message: 'Idempotency-Key is already used with a different payload',
+      },
+      billChanged: {
+        code: 'CONFLICT',
+        message: 'Bill state or version has changed',
+      },
+    },
+  })
+  @ApiErrorResponse(503)
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Bill not found') },
+  })
   reopenProofUpload(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -370,6 +430,9 @@ export class RemittancePaymentController {
   @PaymentReviewEndpoint(
     'Verify actual funds received for a pending payment submission',
   )
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Remittance payment not found') },
+  })
   verify(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -390,6 +453,9 @@ export class RemittancePaymentController {
   @PaymentReviewEndpoint(
     'Reject a pending payment submission without crediting funds',
   )
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Remittance payment not found') },
+  })
   reject(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -439,10 +505,30 @@ export class RemittancePaymentController {
     },
   })
   @ApiDataResponse(201, RemittancePaymentSubmitResultDto)
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
-  @ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto })
-  @ApiUnsupportedMediaTypeResponse({ type: ApiErrorResponseDto })
-  @ApiServiceUnavailableResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: { code: 'BAD_REQUEST', message: 'Invalid Bill ID' },
+      missingKey: validationExample({ 'Idempotency-Key': ['REQUIRED'] }),
+    },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      keyReused: {
+        code: 'REMITTANCE_IDEMPOTENCY_CONFLICT',
+        message: 'Idempotency-Key is already used with a different payload',
+      },
+      notAcceptingPayment: {
+        code: 'CONFLICT',
+        message: 'Bill is not accepting payment',
+      },
+    },
+  })
+  @ApiErrorResponse(413)
+  @ApiErrorResponse(415)
+  @ApiErrorResponse(503)
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Bill not found') },
+  })
   submit(
     @CurrentUser() user: AuthUser,
     @Req() req: PaymentUploadRequest,
@@ -491,10 +577,26 @@ export class RemittancePaymentController {
     },
   })
   @ApiDataResponse(201, ReplaceRemittanceProofResultDto)
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
-  @ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto })
-  @ApiUnsupportedMediaTypeResponse({ type: ApiErrorResponseDto })
-  @ApiServiceUnavailableResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: { code: 'BAD_REQUEST', message: 'Invalid Payment ID' },
+      missingKey: validationExample({ 'Idempotency-Key': ['REQUIRED'] }),
+    },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      keyReused: {
+        code: 'REMITTANCE_IDEMPOTENCY_CONFLICT',
+        message: 'Idempotency-Key is already used with a different payload',
+      },
+    },
+  })
+  @ApiErrorResponse(413)
+  @ApiErrorResponse(415)
+  @ApiErrorResponse(503)
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Payment not found') },
+  })
   replace(
     @CurrentUser() user: AuthUser,
     @Req() req: PaymentUploadRequest,
@@ -542,6 +644,9 @@ export class RemittancePaymentController {
       },
     },
   })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Remittance request not found') },
+  })
   list(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.payments.listDocuments(user, id);
   }
@@ -552,7 +657,7 @@ export class RemittancePaymentController {
     description:
       'Owner or CRM_ACCESS. Returns raw bytes as an attachment, not JSON.',
   })
-  @ApiServiceUnavailableResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(503)
   @ApiOkResponse({
     headers: {
       'Cache-Control': { schema: { type: 'string', enum: ['no-store'] } },
@@ -573,6 +678,9 @@ export class RemittancePaymentController {
       ]),
     ),
   })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Transfer proof not found') },
+  })
   async content(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -585,7 +693,7 @@ export class RemittancePaymentController {
   @ApiOperation({
     summary: 'Download a private payout proof (owner or CRM_ACCESS)',
   })
-  @ApiServiceUnavailableResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(503)
   @ApiOkResponse({
     content: Object.fromEntries(
       ['image/jpeg', 'image/png', 'image/webp'].map((type) => [
@@ -593,6 +701,9 @@ export class RemittancePaymentController {
         { schema: { type: 'string', format: 'binary' } },
       ]),
     ),
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Transfer proof not found') },
   })
   async payoutContent(
     @CurrentUser() user: AuthUser,
@@ -606,7 +717,7 @@ export class RemittancePaymentController {
   @ApiOperation({
     summary: 'Download a private refund proof (owner or CRM_ACCESS)',
   })
-  @ApiServiceUnavailableResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(503)
   @ApiOkResponse({
     content: Object.fromEntries(
       ['image/jpeg', 'image/png', 'image/webp'].map((type) => [
@@ -614,6 +725,9 @@ export class RemittancePaymentController {
         { schema: { type: 'string', format: 'binary' } },
       ]),
     ),
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Transfer proof not found') },
   })
   async refundContent(
     @CurrentUser() user: AuthUser,

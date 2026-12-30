@@ -17,6 +17,7 @@ import type { RegisterDto } from './dto/register.dto.js';
 import type { AuthUser } from './auth-user.js';
 import { GoogleTokenVerifier } from './google-token-verifier.js';
 import { hashPassword } from './password.js';
+import { lockRefreshFamily } from './refresh-session-lock.js';
 import {
   authUserInclude,
   toAuthUser,
@@ -42,8 +43,7 @@ async function lockRefreshSession(
   });
   if (!session) return null;
   const familyId = session.familyId ?? session.id;
-  // Serialize rotation, reuse detection and logout across API processes.
-  await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${familyId}, 0))::text`;
+  await lockRefreshFamily(transaction, familyId);
   return transaction.refreshSession.findUnique({
     where: { tokenHash: hash },
     include: { user: { include: authUserInclude } },

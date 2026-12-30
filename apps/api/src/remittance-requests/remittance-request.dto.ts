@@ -216,12 +216,29 @@ class RemittanceProviderSnapshotDto {
   category!: RemittanceProviderCategory;
 }
 
-class RemittanceRecipientSnapshotDto {
+export class RemittanceRecipientSnapshotDto {
   @ApiProperty({ type: () => RemittanceProviderSnapshotDto })
   provider!: RemittanceProviderSnapshotDto;
   @ApiProperty({ type: String, nullable: true }) fullName!: string | null;
-  @ApiProperty() accountIdentifier!: string;
-  @ApiProperty() phone!: string;
+  @ApiPropertyOptional({
+    enum: [2],
+    description:
+      'Absent for legacy snapshots; unrelated to quote snapshotVersion.',
+  })
+  schemaVersion?: 2;
+  @ApiPropertyOptional({
+    example: 'legacy-recipient',
+    description: 'Legacy snapshots only.',
+  })
+  accountIdentifier?: string;
+  @ApiProperty({ type: String, nullable: true }) phone!: string | null;
+  @ApiPropertyOptional({ enum: ['QR', 'PHONE', 'BANK_ACCOUNT'] })
+  recipientMethod?: 'QR' | 'PHONE' | 'BANK_ACCOUNT';
+  @ApiPropertyOptional({ type: String, nullable: true }) bankName?:
+    string | null;
+  @ApiPropertyOptional({ type: String, nullable: true }) accountNumber?:
+    string | null;
+  @ApiPropertyOptional({ ...uuid, nullable: true }) qrAssetId?: string | null;
 }
 
 class RemittanceRequestFieldsDto {

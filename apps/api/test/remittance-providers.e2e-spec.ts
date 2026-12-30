@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import {
+  DeleteObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
+import sharp from 'sharp';
 import { AppModule } from '../src/app.module.js';
 import { hashPassword } from '../src/auth/password.js';
 import { PrismaService } from '../src/database/prisma.service.js';
@@ -30,7 +36,12 @@ describe('Remittance provider API', () => {
   const customerAuth = { Authorization: '' };
   const crmAuth = { Authorization: '' };
   const staffAuth = { Authorization: '' };
-  const input = { code: `a-${key}`, name: 'Test provider', category: 'BANK' };
+  const input = {
+    code: `a-${key}`,
+    name: 'Test provider',
+    category: 'BANK',
+    supportedRecipientMethods: ['PHONE'],
+  };
   const secondCode = `z-${key}`;
   const http = () => request(baseUrl);
 
@@ -108,6 +119,15 @@ describe('Remittance provider API', () => {
           category,
           sortOrder,
           isActive: true,
+          logoUrl: null,
+          supportedRecipientMethods:
+            code === 'alipay'
+              ? ['QR', 'PHONE']
+              : code === 'wechat-pay'
+                ? ['QR']
+                : code === 'bank-of-china'
+                  ? ['BANK_ACCOUNT']
+                  : [],
         }),
       ),
     );
@@ -286,6 +306,63 @@ describe('Remittance provider API', () => {
     ]);
   });
 
+  it('documents the actual CRM provider creation errors', async () => {
+    const docs = (await http().get('/docs-json').expect(200)).body;
+    const { responses } = docs.paths[crmPath].post;
+    const { supportedRecipientMethods: _, ...withoutMethods } = input;
+    await http().post(crmPath).set(crmAuth).send(input).expect(201);
+    const cases = [
+      [
+        400,
+        'validation',
+        http().post(crmPath).set(crmAuth).send(withoutMethods),
+        {
+          code: 'VALIDATION_ERROR',
+          message: 'Payload Validation Failed',
+          fields: { supportedRecipientMethods: ['REQUIRED'] },
+        },
+      ],
+      [
+        401,
+        'missingToken',
+        http().post(crmPath).send(input),
+        { code: 'UNAUTHORIZED', message: 'Authentication required' },
+      ],
+      [
+        401,
+        'invalidToken',
+        http().post(crmPath).auth('invalid', { type: 'bearer' }).send(input),
+        { code: 'UNAUTHORIZED', message: 'Invalid access token' },
+      ],
+      [
+        403,
+        'insufficientAccess',
+        http().post(crmPath).set(staffAuth).send(input),
+        { code: 'FORBIDDEN', message: 'Insufficient access' },
+      ],
+      [
+        409,
+        'duplicateCode',
+        http().post(crmPath).set(crmAuth).send(input),
+        {
+          code: 'CONFLICT',
+          message: 'Remittance provider code is already in use',
+        },
+      ],
+    ] as const;
+    for (const [status, name, call, expected] of cases) {
+      const { body, headers } = await call.expect(status);
+      expect(body).toEqual({
+        request_id: headers['x-request-id'],
+        error: expected,
+      });
+      expect(
+        responses[status].content['application/json'].examples[name].value
+          .error,
+      ).toEqual(body.error);
+    }
+  });
+
   it('requires login on all routes and CRM permission on all management operations', async () => {
     const id = randomUUID();
     const crmCalls = () => [
@@ -347,5 +424,257 @@ describe('Remittance provider API', () => {
     expect(
       body.components.schemas.UpdateRemittanceProviderDto.properties,
     ).not.toHaveProperty('code');
+    const post =
+      body.paths[crmPath].post.requestBody.content['application/json'];
+    expect(
+      Object.values(post.examples).map(
+        (example) => (example as { value: object }).value,
+      ),
+    ).toMatchObject([
+      {
+        code: 'alipay',
+        name: 'Alipay',
+        category: 'E_WALLET',
+        supportedRecipientMethods: ['QR', 'PHONE'],
+      },
+      {
+        code: 'wechat-pay',
+        name: 'WePay',
+        category: 'E_WALLET',
+        supportedRecipientMethods: ['QR'],
+      },
+      {
+        code: 'bank-of-china',
+        name: 'Bank of China',
+        category: 'BANK',
+        supportedRecipientMethods: ['BANK_ACCOUNT'],
+      },
+    ]);
+    expect(
+      body.components.schemas.CreateRemittanceProviderDto.required,
+    ).toContain('supportedRecipientMethods');
+    expect(
+      body.components.schemas.UpdateRemittanceProviderDto.required ?? [],
+    ).toEqual([]);
+    expect(
+      body.components.schemas.RemittanceProviderResponseDto.properties.logoUrl
+        .nullable,
+    ).toBe(true);
+    expect(
+      body.components.schemas.RemittanceProviderResponseDto.properties,
+    ).not.toHaveProperty('logoStorageKey');
+    const upload = body.paths[`${crmPath}/{id}/logo`].post;
+    expect(upload.security).toContainEqual({ bearer: [] });
+    expect(
+      upload.requestBody.content['multipart/form-data'].schema.properties.logo,
+    ).toEqual({ type: 'string', format: 'binary' });
+  });
+
+  it('persists and replaces method lists independently of code and category', async () => {
+    const post = (supportedRecipientMethods: unknown) =>
+      http()
+        .post(crmPath)
+        .set(crmAuth)
+        .send({ ...input, supportedRecipientMethods });
+    for (const invalid of [undefined, null, [], 'PHONE', ['SMS'], ['QR', 'QR']])
+      await post(invalid).expect(400);
+    const { body } = await post(['PHONE', 'QR']).expect(201);
+    const id = body.data.id as string;
+    const patch = (value: object) =>
+      http().patch(`${crmPath}/${id}`).set(crmAuth).send(value);
+    expect(body.data).toMatchObject({
+      supportedRecipientMethods: ['PHONE', 'QR'],
+      logoUrl: null,
+    });
+    for (const invalid of [null, [], 'PHONE', ['SMS'], ['QR', 'QR']])
+      await patch({ supportedRecipientMethods: invalid }).expect(400);
+    await patch({ category: 'PLATFORM' })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.data.supportedRecipientMethods).toEqual(['PHONE', 'QR']),
+      );
+    await patch({ supportedRecipientMethods: ['BANK_ACCOUNT'] }).expect(200);
+    expect(
+      await db.remittanceProvider.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({ supportedRecipientMethods: ['BANK_ACCOUNT'] });
+    for (const [path, auth] of [
+      [customerPath, customerAuth],
+      [crmPath, crmAuth],
+    ] as const) {
+      const { body } = await http().get(path).set(auth).expect(200);
+      expect(body.data).toContainEqual(
+        expect.objectContaining({
+          id,
+          supportedRecipientMethods: ['BANK_ACCOUNT'],
+          logoUrl: null,
+        }),
+      );
+    }
+    const legacy = await db.remittanceProvider.findUniqueOrThrow({
+      where: { code: '1688' },
+    });
+    await http()
+      .patch(`${crmPath}/${legacy.id}`)
+      .set(crmAuth)
+      .send({ supportedRecipientMethods: [] })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.data.supportedRecipientMethods).toEqual([]),
+      );
+  });
+
+  it('uploads and replaces only still provider logos with public immutable keys', async () => {
+    const fixture = await logoFixture();
+    const { id, upload, png, webp, objects, send } = fixture;
+    try {
+      await upload(png, 'logo.png', {}).expect(401);
+      await upload(png, 'logo.png', customerAuth).expect(403);
+      await upload(png, 'logo.png', staffAuth).expect(403);
+      await http()
+        .post(`${crmPath}/${randomUUID()}/logo`)
+        .set(crmAuth)
+        .attach('logo', png, 'logo.png')
+        .expect(404);
+      await http().post(`${crmPath}/${id}/logo`).set(crmAuth).expect(400);
+      await upload(Buffer.from('not a png')).expect(400);
+      await upload(await sharp(png).jpeg().toBuffer(), 'logo.jpg').expect(400);
+      await upload(webp, 'logo.png').expect(400);
+      const animationChunk = Buffer.alloc(20);
+      animationChunk.writeUInt32BE(8);
+      animationChunk.write('acTL', 4);
+      animationChunk.writeUInt32BE(2, 8);
+      await upload(
+        Buffer.concat([png.subarray(0, 33), animationChunk, png.subarray(33)]),
+      ).expect(400);
+      await upload(Buffer.alloc(5 * 1024 * 1024 + 2)).expect(413);
+      expect(send).not.toHaveBeenCalled();
+      const first = (await upload(png).expect(201)).body.data;
+      const second = (await upload(webp, 'logo.webp').expect(201)).body.data;
+      expect(first).not.toHaveProperty('logoStorageKey');
+      expect(second).not.toHaveProperty('logoStorageKey');
+      expect(second.logoUrl).not.toBe(first.logoUrl);
+      const { logoStorageKey } = await db.remittanceProvider.findUniqueOrThrow({
+        where: { id },
+      });
+      expect(logoStorageKey).toMatch(
+        new RegExp(`^remittance-provider-logos/test/${id}/.*\\.webp$`),
+      );
+      expect([...objects]).toEqual([[logoStorageKey, webp]]);
+      for (const [path, auth] of [
+        [customerPath, customerAuth],
+        [crmPath, crmAuth],
+      ] as const) {
+        const { body } = await http().get(path).set(auth).expect(200);
+        expect(body.data).toContainEqual(second);
+      }
+    } finally {
+      send.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  async function logoFixture() {
+    vi.stubEnv('SPACES_REGION', 'sgp1');
+    vi.stubEnv('SPACES_ENDPOINT', 'https://spaces.example.test');
+    vi.stubEnv('SPACES_BUCKET', 'synthetic');
+    vi.stubEnv('SPACES_ACCESS_KEY_ID', 'synthetic');
+    vi.stubEnv('SPACES_SECRET_ACCESS_KEY', 'synthetic');
+    vi.stubEnv('SPACES_CDN_BASE_URL', 'https://cdn.example.test');
+    vi.stubEnv(
+      'SPACES_REMITTANCE_LOGO_PREFIX',
+      'remittance-provider-logos/test',
+    );
+    const objects = new Map<string, Buffer>();
+    const send = vi
+      .spyOn(S3Client.prototype, 'send')
+      .mockImplementation(async (command: unknown) => {
+        if (command instanceof PutObjectCommand) {
+          const { Key, Body, ACL, CacheControl } = command.input;
+          expect(ACL).toBe('public-read');
+          expect(CacheControl).toBe('public, max-age=31536000, immutable');
+          if (!Key || !Buffer.isBuffer(Body))
+            throw new Error('Invalid fixture upload');
+          objects.set(Key, Body);
+        } else if (
+          command instanceof DeleteObjectCommand &&
+          command.input.Key
+        ) {
+          expect(command.input.Key).toMatch(
+            /^remittance-provider-logos\/test\//,
+          );
+          objects.delete(command.input.Key);
+        } else throw new Error('Unexpected S3 command');
+        return {};
+      });
+    const image = sharp({
+      create: { width: 3, height: 3, channels: 3, background: 'red' },
+    });
+    const png = await image.clone().png().toBuffer();
+    const webp = await image.webp().toBuffer();
+    const id = (await http().post(crmPath).set(crmAuth).send(input).expect(201))
+      .body.data.id as string;
+    const upload = (
+      bytes: Buffer,
+      filename = 'logo.png',
+      auth: Record<string, string> = crmAuth,
+    ) =>
+      http()
+        .post(`${crmPath}/${id}/logo`)
+        .set(auth)
+        .attach('logo', bytes, filename);
+    return { id, upload, png, webp, objects, send };
+  }
+
+  it('cleans failed uploads and rolled-back writes, serializes replacements and preserves uncertain COMMITs', async () => {
+    const { id, upload, png, objects, send } = await logoFixture();
+    const currentKey = async () =>
+      (await db.remittanceProvider.findUniqueOrThrow({ where: { id } }))
+        .logoStorageKey!;
+    try {
+      await upload(png).expect(201);
+      const original = await currentKey();
+      send.mockImplementationOnce(async (command: unknown) => {
+        if (command instanceof PutObjectCommand && command.input.Key)
+          objects.set(command.input.Key, png);
+        throw new Error('Synthetic PUT response lost');
+      });
+      await upload(png).expect(500);
+      expect([...objects.keys()]).toEqual([original]);
+      await db.$executeRawUnsafe(
+        'ALTER TABLE "RemittanceProvider" ADD CONSTRAINT "reject_fixture_logo" CHECK (false) NOT VALID',
+      );
+      try {
+        await upload(png).expect(500);
+        expect(await currentKey()).toBe(original);
+        expect([...objects.keys()]).toEqual([original]);
+      } finally {
+        await db.$executeRawUnsafe(
+          'ALTER TABLE "RemittanceProvider" DROP CONSTRAINT "reject_fixture_logo"',
+        );
+      }
+      await Promise.all([upload(png).expect(201), upload(png).expect(201)]);
+      const beforeUncertain = await currentKey();
+      expect([...objects.keys()]).toEqual([beforeUncertain]);
+      const realTransaction = db.$transaction.bind(db);
+      const transaction = vi
+        .spyOn(db, '$transaction')
+        .mockImplementationOnce(
+          async (...args: Parameters<typeof db.$transaction>) => {
+            await realTransaction(...args);
+            throw new Error('Synthetic COMMIT acknowledgement lost');
+          },
+        );
+      try {
+        await upload(png).expect(500);
+      } finally {
+        transaction.mockRestore();
+      }
+      const afterUncertain = await currentKey();
+      expect(afterUncertain).not.toBe(beforeUncertain);
+      expect([...objects.keys()]).toEqual([beforeUncertain, afterUncertain]);
+    } finally {
+      send.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });

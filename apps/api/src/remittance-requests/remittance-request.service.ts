@@ -8,6 +8,16 @@ import {
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { RemittanceProviderCategory } from '../generated/prisma/enums.js';
+import { lockProviderForSelection } from '../remittance-providers/remittance-provider-record.js';
+import {
+  mergeRecipient,
+  recipientFields,
+  recipientV2Enabled,
+  requireRecipientV2,
+  recipientSnapshot,
+  validateRecipient,
+  type RecipientFields,
+} from '../remittance-services/remittance-recipient.js';
 import { fieldValidationException } from '../http/validation-exception.js';
 import { RmbRateService } from '../rmb-rate/rmb-rate.service.js';
 import {
@@ -116,6 +126,7 @@ const readCardSelect = {
 
 const readDetailSelect = {
   ...detailSelect,
+  service: { select: { providerId: true, ...recipientFields } },
   _count: readCardSelect._count,
   cancelledAt: true,
   cancellationReason: true,
@@ -172,17 +183,27 @@ type ReadDetail = Prisma.RemittanceRequestGetPayload<{
 type CrmDetail = Prisma.RemittanceRequestGetPayload<{
   select: typeof crmDetailSelect;
 }>;
-type RecipientSnapshot = {
+type RecipientSnapshot = Partial<RecipientFields> & {
+  schemaVersion?: 2;
   provider: {
     id: string;
     code: string;
     name: string;
     category: RemittanceProviderCategory;
   };
-  accountIdentifier: string;
-  fullName: string | null;
-  phone: string;
 };
+
+function recreateServiceId(row: ReadDetail, snapshot: RecipientSnapshot) {
+  if (snapshot.schemaVersion !== 2) return row.serviceId;
+  if (!row.service || row.service.providerId !== snapshot.provider.id)
+    return null;
+  return Object.keys(recipientFields).every((field) => {
+    const key = field as keyof RecipientFields;
+    return row.service?.[key] === (snapshot[key] ?? null);
+  })
+    ? row.serviceId
+    : null;
+}
 
 function toCard(row: Card) {
   return {
@@ -296,7 +317,10 @@ function toReadDetail(row: ReadDetail, now: Date, crm = false) {
   const recreateRemit =
     bill && !crm && (status === 'PROCESSING' || status === 'SUCCESS')
       ? {
-          serviceId: row.serviceId,
+          serviceId: recreateServiceId(
+            row,
+            bill.recipientSnapshot as RecipientSnapshot,
+          ),
           recipientSnapshot: bill.recipientSnapshot,
           inputCurrency: 'CNY' as const,
           inputAmount: bill.receiveAmountCny.toFixed(2),
@@ -513,31 +537,34 @@ export class RemittanceRequestService {
         }
 
         const [saved] = await db.$queryRaw<
-          {
+          ({
             id: string;
             providerId: string;
-            accountIdentifier: string;
-            fullName: string | null;
-            phone: string;
-          }[]
+          } & RecipientFields)[]
         >`
-        SELECT id, "providerId", "accountIdentifier", "fullName", phone FROM "RemittanceService"
+        SELECT id, "providerId", "accountIdentifier", "fullName", phone, "recipientMethod", "bankName", "accountNumber", "qrAssetId" FROM "RemittanceService"
         WHERE id = ${input.serviceId}::uuid AND "customerId" = ${customerId}::uuid FOR SHARE`;
         if (!saved)
           throw fieldValidationException({ serviceId: ['INVALID_REFERENCE'] });
 
         // Match Phase 2's lock order (service then provider); snapshot both while writes are blocked.
-        const [provider] = await db.$queryRaw<
-          {
-            id: string;
-            code: string;
-            name: string;
-            category: RemittanceProviderCategory;
-            isActive: boolean;
-          }[]
-        >`SELECT id, code, name, category, "isActive" FROM "RemittanceProvider" WHERE id = ${saved.providerId}::uuid FOR SHARE`;
+        const provider = await lockProviderForSelection(db, saved.providerId);
         if (!provider?.isActive)
           throw fieldValidationException({ serviceId: ['PROVIDER_INACTIVE'] });
+        if (saved.recipientMethod) requireRecipientV2();
+        if (
+          recipientV2Enabled() &&
+          !saved.recipientMethod &&
+          provider.supportedRecipientMethods.length
+        )
+          throw new ConflictException({
+            code: 'REMITTANCE_RECIPIENT_UPDATE_REQUIRED',
+            message:
+              'Update the saved recipient before submitting a new request',
+          });
+        await validateRecipient(db, customerId, saved, {
+          supportedMethods: provider.supportedRecipientMethods,
+        });
 
         const quote = await this.rates.getPublic(db);
         if (quote.snapshotVersion !== input.snapshotVersion)
@@ -552,17 +579,15 @@ export class RemittanceRequestService {
           input.inputAmount,
           quote,
         );
-        const recipientData = {
-          provider: {
+        const recipientData = recipientSnapshot(
+          {
             id: provider.id,
             code: provider.code,
             name: provider.name,
             category: provider.category,
           },
-          accountIdentifier: saved.accountIdentifier,
-          fullName: saved.fullName,
-          phone: saved.phone,
-        };
+          saved,
+        );
         const row = await db.remittanceRequest.create({
           data: {
             reference: `RMT-${randomUUID().replaceAll('-', '').toUpperCase()}`,
@@ -709,26 +734,63 @@ export class RemittanceRequestService {
 
   update(actorId: string, id: string, input: UpdateRemittanceRequestDto) {
     return this.review(actorId, id, input.expectedVersion, async (db, row) => {
-      // Only the application writes this snapshot, with the same shape since Phase 3.
       const previous = row.recipientData as RecipientSnapshot;
       const providerId = input.providerId?.toLowerCase() ?? row.providerId;
-      const provider =
-        providerId === row.providerId
-          ? previous.provider
-          : await db.remittanceProvider.findUnique({
-              where: { id: providerId },
-              select: { id: true, code: true, name: true, category: true },
-            });
-      if (!provider)
-        throw fieldValidationException({ providerId: ['INVALID_REFERENCE'] });
-      const recipientData = {
-        provider,
-        accountIdentifier:
-          input.accountIdentifier ?? previous.accountIdentifier,
-        phone: input.phone ?? previous.phone,
-        fullName:
-          input.fullName === undefined ? previous.fullName : input.fullName,
-      };
+      const destinationEdited = [
+        input.providerId,
+        input.accountIdentifier,
+        input.phone,
+        input.fullName,
+        input.recipientMethod,
+        input.bankName,
+        input.accountNumber,
+        input.qrAssetId,
+      ].some((value) => value !== undefined);
+      const recipient = mergeRecipient(
+        input,
+        previous,
+        providerId !== row.providerId,
+      );
+      let origin: ({ providerId: string } & RecipientFields) | undefined;
+      let provider = previous.provider;
+      let canUpdateOrigin = true;
+      if (destinationEdited) {
+        if (row.serviceId) {
+          [origin] = await db.$queryRaw<
+            ({ providerId: string } & RecipientFields)[]
+          >`
+            SELECT "providerId", "accountIdentifier", "fullName", phone, "recipientMethod", "bankName", "accountNumber", "qrAssetId"
+            FROM "RemittanceService" WHERE id = ${row.serviceId}::uuid AND "customerId" = ${row.customerId}::uuid FOR UPDATE`;
+        }
+        const current = await lockProviderForSelection(db, providerId);
+        if (!current)
+          throw fieldValidationException({ providerId: ['INVALID_REFERENCE'] });
+        const { isActive, supportedRecipientMethods, ...identity } = current;
+        const providerChanged = providerId !== row.providerId;
+        if (providerChanged) provider = identity;
+        const newSelection =
+          providerChanged ||
+          recipient.recipientMethod !== (previous.recipientMethod ?? null);
+        if (newSelection && !isActive)
+          throw fieldValidationException({ providerId: ['PROVIDER_INACTIVE'] });
+        if (recipient.recipientMethod || previous.recipientMethod)
+          requireRecipientV2();
+        await validateRecipient(db, row.customerId, recipient, {
+          supportedMethods: newSelection
+            ? supportedRecipientMethods
+            : undefined,
+          requireMethod:
+            Boolean(previous.recipientMethod) ||
+            (recipientV2Enabled() && providerChanged),
+        });
+        // A historical correction may use a removed method, but must not write it back into a saved recipient.
+        canUpdateOrigin =
+          !recipient.recipientMethod ||
+          supportedRecipientMethods.includes(recipient.recipientMethod);
+      }
+      const recipientData = destinationEdited
+        ? recipientSnapshot(provider, recipient)
+        : (row.recipientData as RecipientSnapshot);
       const receiveAmountCny =
         input.receiveAmountCny === undefined
           ? row.receiveAmountCny
@@ -750,24 +812,43 @@ export class RemittanceRequestService {
         confirmedRate,
       };
       let originUpdated = false;
-      if (
-        row.serviceId &&
-        (input.providerId !== undefined ||
-          input.accountIdentifier !== undefined ||
-          input.phone !== undefined ||
-          input.fullName !== undefined)
-      ) {
-        // Apply only submitted recipient fields; don't overwrite unrelated customer edits.
-        const result = await db.remittanceService.updateMany({
-          where: { id: row.serviceId, customerId: row.customerId },
-          data: {
-            providerId: input.providerId === undefined ? undefined : providerId,
-            accountIdentifier: input.accountIdentifier,
-            fullName: input.fullName,
-            phone: input.phone,
-          },
-        });
-        originUpdated = result.count === 1;
+      if (row.serviceId && canUpdateOrigin && destinationEdited) {
+        // Swap the entire destination when methods/providers differ. Otherwise preserve
+        // unrelated edits on the saved service, as for legacy corrections.
+        const typed = Boolean(
+          recipient.recipientMethod || previous.recipientMethod,
+        );
+        const changedDestination =
+          typed &&
+          origin &&
+          (origin.providerId !== providerId ||
+            origin.recipientMethod !== recipient.recipientMethod);
+        const originRecipient =
+          typed && origin
+            ? changedDestination
+              ? recipient
+              : mergeRecipient(input, origin, false)
+            : null;
+        if (originRecipient)
+          await validateRecipient(db, row.customerId, originRecipient);
+        // A legacy correction can still finish its Request after the origin has
+        // been upgraded; it must not downgrade or mix fields into the typed service.
+        const result =
+          origin &&
+          (!origin.recipientMethod || typed) &&
+          (await db.remittanceService.updateMany({
+            where: { id: row.serviceId, customerId: row.customerId },
+            data: originRecipient
+              ? { providerId, ...originRecipient }
+              : {
+                  providerId:
+                    input.providerId === undefined ? undefined : providerId,
+                  accountIdentifier: input.accountIdentifier,
+                  fullName: input.fullName,
+                  phone: input.phone,
+                },
+          }));
+        originUpdated = !!result && result.count === 1;
       }
       const working = (value: typeof data | typeof row) => ({
         providerId: value.providerId,
@@ -787,10 +868,20 @@ export class RemittanceRequestService {
     return this.review(actorId, id, expectedVersion, async (db, row, now) => {
       const recipient = row.recipientData as RecipientSnapshot;
       const fields: Record<string, string[]> = {};
-      if (!recipient.fullName?.trim()) fields.fullName = ['REQUIRED'];
-      if (!recipient.accountIdentifier?.trim())
-        fields.accountIdentifier = ['REQUIRED'];
-      if (!recipient.phone?.trim()) fields.phone = ['REQUIRED'];
+      if (recipient.recipientMethod) {
+        requireRecipientV2();
+        await validateRecipient(
+          db,
+          row.customerId,
+          mergeRecipient({}, recipient, false),
+          { approve: true },
+        );
+      } else {
+        if (!recipient.fullName?.trim()) fields.fullName = ['REQUIRED'];
+        if (!recipient.accountIdentifier?.trim())
+          fields.accountIdentifier = ['REQUIRED'];
+        if (!recipient.phone?.trim()) fields.phone = ['REQUIRED'];
+      }
       if (recipient.provider?.id !== row.providerId)
         fields.providerId = ['INVALID_REFERENCE'];
       if (!row.confirmedRate) fields.confirmedRate = ['REQUIRED'];

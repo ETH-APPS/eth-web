@@ -21,6 +21,14 @@ mengimplementasikan seluruh recap sekaligus.
 
 ## 1. Scope dan keputusan produk
 
+- Revisi penerima setelah Fase 11: Alipay (`alipay`) memilih QR atau PHONE;
+  WePay adalah WeChat Pay (`wechat-pay`), QR saja; Bank of China
+  (`bank-of-china`) memakai BANK_ACCOUNT. Satu service menyimpan satu tujuan.
+  `fullName` wajib pada ketiganya, dan untuk bank berarti nama pemilik rekening.
+  Rekening adalah string; tidak ada lookup, OCR, atau decoding QR. Alibaba,
+  1688, dan Taobao tetap memakai kontrak legacy. Lihat [kontrak dan rollout
+  penerima QR](02-api-handoff.md#penerima-bermetode-dan-qr-privat); bagian schema
+  MVP di bawah mencatat bentuk awal, bukan bentuk baru untuk provider tersebut.
 - Transfer masuk customer dan transfer keluar perusahaan semuanya manual.
 - Enam provider aktif di awal: Alipay, Bank of China, WeChat Pay, Alibaba, 1688,
   Taobao. CS/Admin dapat mengelola provider dan rekening perusahaan di CRM.
@@ -129,11 +137,14 @@ lewat ActivityLog, sedangkan Bill menyimpan snapshot final.
 ### 4.1 RemittanceProvider — master global
 
 `id`, `code` unique, `name`, `category` BANK/E_WALLET/PLATFORM, `isActive`,
-`sortOrder`, `createdAt`, `updatedAt`.
+`sortOrder`, `createdAt`, `updatedAt`, `supportedRecipientMethods` (daftar enum
+yang dikelola CRM), dan `logoStorageKey` (opsional, internal).
 
-Logo enam provider dipetakan aplikasi berdasarkan code. Tidak ada upload logo CRM
-MVP. Provider nonaktif memblokir request baru, termasuk dari service tersimpan;
-transaksi yang sudah ada tetap dapat ditangani.
+`code` permanen, bukan sumber aturan metode. Backfill awal hanya Alipay, WePay,
+dan Bank of China; provider lain tetap `[]` (legacy). Logo CRM opsional dan API
+hanya mengembalikan `logoUrl` atau `null`; integrasi UI bukan scope ini. Provider
+nonaktif memblokir request baru, termasuk dari service tersimpan; transaksi
+yang sudah ada tetap dapat ditangani. Lihat [kontrak provider CRM](02-api-handoff.md#konfigurasi-provider-dan-logo-crm).
 
 ### 4.2 RemittanceService — service/penerima tersimpan customer
 
@@ -495,7 +506,12 @@ Aktor/waktu selalu diambil BE dari auth dan server clock, bukan dipercaya client
   Validasi signature/decode/type/size/count pada boundary; bukan hanya ekstensi.
 - Storage privat, key acak, metadata DB, safe filename/headers. Akses baca harus
   mengecek pemilik transaksi atau CRM_ACCESS sebelum mengirim file/link terbatas.
-  Jangan menggunakan bucket/public URL artikel untuk bukti privat.
+  Bukti memakai koneksi dan bucket `SPACES_*` bersama artikel/avatar, tetapi
+  upload baru memakai `SPACES_REMITTANCE_PREFIX` dan tidak memakai `public-read`,
+  public media URL atau CDN. Prefix bukan kontrol akses: policy bucket wajib
+  melindungi key baru dan lama. Baca/hapus memakai `storageKey` persis dalam
+  bucket yang sama; beda bucket memerlukan rencana transisi terpisah. Lihat
+  [konfigurasi dan transisi storage](02-api-handoff.md#storage-privat).
 - Storage write dan DB tidak satu transaksi: validasi dulu; bersihkan file baru
   bila transaksi DB gagal atau replay tidak memerlukan file baru. Jangan menghapus
   file bukti terdahulu saat replacement. Uji kegagalan storage/DB dan retry.

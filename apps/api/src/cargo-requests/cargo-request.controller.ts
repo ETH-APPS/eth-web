@@ -9,23 +9,19 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiBadRequestResponse,
-  ApiConflictResponse,
-  ApiForbiddenResponse,
-  ApiNotFoundResponse,
-  ApiOperation,
-  ApiTags,
-  ApiUnauthorizedResponse,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '../generated/prisma/client.js';
 import { AccessGuard } from '../auth/auth.guard.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+  invalidUuidExample,
+  notFoundExample,
+} from '../openapi/api-error-response.decorator.js';
 import { CargoRequestDto } from './dto/cargo-request.dto.js';
 import { CargoRequestResponseDto } from './dto/cargo-request-response.dto.js';
 import { ReviewCargoRequestDto } from './dto/review-cargo-request.dto.js';
@@ -37,21 +33,17 @@ import { CargoRequestService } from './cargo-request.service.js';
 @Roles(UserRole.CUSTOMER)
 @ApiTags('Cargo requests')
 @ApiBearerAuth()
-@ApiUnauthorizedResponse({
-  type: ApiErrorResponseDto,
-  description: 'Missing or invalid access token',
-})
-@ApiForbiddenResponse({
-  type: ApiErrorResponseDto,
-  description: 'Customer access required',
-})
+@ApiErrorResponse(401, { description: 'Missing or invalid access token' })
+@ApiErrorResponse(403, { description: 'Customer access required' })
 export class CargoRequestController {
   constructor(private readonly cargoRequests: CargoRequestService) {}
 
   @Post()
   @ApiOperation({ summary: 'Submit a cargo request for review' })
   @ApiDataResponse(201, CargoRequestResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ shippingMethod: ['REQUIRED'] }) },
+  })
   create(@CurrentUser() user: AuthUser, @Body() input: CargoRequestDto) {
     return this.cargoRequests.create(user.id, input);
   }
@@ -66,8 +58,10 @@ export class CargoRequestController {
   @Get(':id')
   @ApiOperation({ summary: 'Get my cargo request' })
   @ApiDataResponse(200, CargoRequestResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Cargo request not found') },
+  })
   get(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.cargoRequests.getForCustomer(user.id, id);
   }
@@ -75,9 +69,23 @@ export class CargoRequestController {
   @Put(':id')
   @ApiOperation({ summary: 'Resubmit a cargo request after revision' })
   @ApiDataResponse(200, CargoRequestResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: invalidUuidExample,
+      validation: validationExample({ shippingMethod: ['REQUIRED'] }),
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Cargo request not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      stateChanged: {
+        code: 'CONFLICT',
+        message: 'Cargo request is not awaiting revision',
+      },
+    },
+  })
   resubmit(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -92,21 +100,17 @@ export class CargoRequestController {
 @Roles(UserRole.STAFF)
 @ApiTags('Staff cargo requests')
 @ApiBearerAuth()
-@ApiUnauthorizedResponse({
-  type: ApiErrorResponseDto,
-  description: 'Missing or invalid access token',
-})
-@ApiForbiddenResponse({
-  type: ApiErrorResponseDto,
-  description: 'Staff access required',
-})
+@ApiErrorResponse(401, { description: 'Missing or invalid access token' })
+@ApiErrorResponse(403, { description: 'Staff access required' })
 export class StaffCargoRequestController {
   constructor(private readonly cargoRequests: CargoRequestService) {}
 
   @Get()
   @ApiOperation({ summary: 'List cargo requests for staff review' })
   @ApiDataResponse(200, CargoRequestResponseDto, true)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ status: ['ENUM_VALUE'] }) },
+  })
   list(@Query() query: StaffCargoRequestQueryDto) {
     return this.cargoRequests.listForStaff(query);
   }
@@ -114,8 +118,10 @@ export class StaffCargoRequestController {
   @Get(':id')
   @ApiOperation({ summary: 'Get a cargo request for staff review' })
   @ApiDataResponse(200, CargoRequestResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Cargo request not found') },
+  })
   get(@Param('id', ParseUUIDPipe) id: string) {
     return this.cargoRequests.getForStaff(id);
   }
@@ -125,9 +131,26 @@ export class StaffCargoRequestController {
     summary: 'Approve, request revision, or reject a cargo request',
   })
   @ApiDataResponse(201, CargoRequestResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: invalidUuidExample,
+      missingReason: {
+        code: 'BAD_REQUEST',
+        message: 'A reason is required for this decision',
+      },
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Cargo request not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      stateChanged: {
+        code: 'CONFLICT',
+        message: 'Cargo request is not pending review',
+      },
+    },
+  })
   review(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,

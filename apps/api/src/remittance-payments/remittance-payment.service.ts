@@ -27,7 +27,10 @@ import {
   paymentReviewSelect,
   paymentVerified,
 } from './remittance-payment-review.service.js';
-import { RemittanceProofStorage } from './remittance-proof-storage.js';
+import {
+  RemittanceProofStorage,
+  remittanceStoragePrefix,
+} from './remittance-proof-storage.js';
 import {
   refundDocument,
   refundProofSelect,
@@ -406,13 +409,14 @@ export class RemittancePaymentService {
       images.push(await validateImage(file, 'proofs', { strictStill: true }));
     const attemptedKeys: string[] = [];
     try {
+      const prefix = remittanceStoragePrefix();
+      const folder = {
+        RemittancePayment: 'payment-proofs',
+        RemittancePayoutAttempt: 'payout-proofs',
+        RemittanceRefund: 'refund-proofs',
+      }[resourceType];
       for (const image of images) {
-        const prefix = {
-          RemittancePayment: 'payment-proofs',
-          RemittancePayoutAttempt: 'payout-proofs',
-          RemittanceRefund: 'refund-proofs',
-        }[resourceType];
-        const storageKey = `${prefix}/${randomUUID()}`;
+        const storageKey = `${prefix}/${folder}/${randomUUID()}`;
         // Include the attempted key even if PUT times out after storing it.
         attemptedKeys.push(storageKey);
         await this.storage.put(storageKey, image.file.buffer, image.mimeType);

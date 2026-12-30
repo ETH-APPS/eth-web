@@ -307,7 +307,15 @@ describe('global article sidebar CTA', () => {
   });
 
   it('rejects invalid multipart data before touching storage', async () => {
-    await submit().send({ version: 0, imageAlt: 'JSON' }).expect(415);
+    const unsupported = await submit()
+      .send({ version: 0, imageAlt: 'JSON' })
+      .expect(415);
+    const docs = (await http().get('/docs-json').expect(200)).body;
+    const { responses } = docs.paths['/cms/article-sidebar-cta'].put;
+    expect(
+      responses['415'].content['application/json'].examples.multipartRequired
+        .value.error,
+    ).toEqual(unsupported.body.error);
     for (const url of [
       '//example.test',
       'https:///example.test',
@@ -383,6 +391,10 @@ describe('global article sidebar CTA', () => {
       fields: { image: ['MAX_SIZE'] },
     });
     expect(oversized.status).toBe(413);
+    expect(
+      responses['413'].content['application/json'].examples.fileTooLarge.value
+        .error,
+    ).toEqual(oversized.body.error);
     expect(put).not.toHaveBeenCalled();
     expect(
       await db.articleSidebarCtaSettings.findUniqueOrThrow({ where }),

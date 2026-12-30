@@ -528,7 +528,7 @@ Memakai ulang token yang sudah dicabut menghasilkan 401 `UNAUTHORIZED` dan
 mencabut seluruh refresh token aktif dalam keluarga tersebut. Pencabutan di-commit
 sebelum mengirim 401. Sesi login lain, termasuk milik pengguna yang sama, tetap
 aktif. Token lama yang sudah expired tetapi pernah dirotasi tetap memicu deteksi
-reuse selama record-nya dipertahankan.
+reuse selama keluarga masih aktif.
 
 Rotasi, reuse, dan logout menggunakan PostgreSQL advisory transaction lock per
 keluarga, termasuk antar-instance API. Dua refresh bersamaan dengan token yang
@@ -578,6 +578,59 @@ sebelum API baru. Sesi lama yang masih aktif diadopsi ke keluarga saat rotasi
 pertama; hubungan antartoken yang sudah dirotasi versi lama tidak dapat dipulihkan.
 Jangan menghapus riwayat keluarga yang masih memiliki token aktif, karena record
 tersebut diperlukan untuk mendeteksi replay.
+
+#### Cleanup riwayat refresh session
+
+- Cleanup menghapus **seluruh keluarga** hanya jika `max(expiresAt) <= waktu
+  server − 30 × 24 jam` (batas inklusif). Cutoff dihitung sekali per batch.
+  Logout atau revoke tidak mempercepat penghapusan. Contoh: dua token dengan
+  expiry 45 dan 30 hari lalu bisa dihapus bersama; bila expiry terakhir 29 hari
+  lalu, keduanya disimpan meski sudah dicabut. Ini sengaja konservatif.
+- Identitas keluarga adalah `familyId ?? id`. Root legacy yang diacu keturunan
+  tetap dihitung bersama keturunannya. Hubungan lama yang tidak diketahui tidak
+  ditebak atau di-backfill. Jika riwayat sudah dibersihkan, token lama tetap
+  mendapat 401 pada refresh tanpa pencatatan reuse keluarga; logout tetap 204.
+- Default: satu batch per jam per proses, pertama setelah satu jam; set
+  `AUTH_REFRESH_CLEANUP_ENABLED=false` untuk mematikan penjadwalan. Tidak ada
+  endpoint dan cleanup tidak dijalankan dari request auth. Satu batch memeriksa
+  satu halaman hingga 100 row kandidat, urut `(expiresAt, id)`, lalu
+  mendeduplikasi keluarga. Cursor maju melewati riwayat yang dipertahankan dan
+  kembali ke awal setelah halaman terakhir. Lock dan transaksi berlaku untuk
+  satu keluarga sekaligus, dengan pemeriksaan ulang setelah lock. Run satu
+  proses tidak overlap; shutdown menghentikan jadwal dan menunggu batch aktif.
+- Retensi bukan batas umur sesi atau jaminan penghapusan 30 hari dari `createdAt`.
+  Keluarga yang terus berotasi dapat tumbuh tanpa batas tetap; seluruh riwayatnya
+  diperlukan untuk reuse detection. Backlog, lock, dan siklus halaman juga dapat
+  menunda penghapusan setelah cutoff. Masa berlaku access/refresh tidak berubah.
+- Log job: `auth.refresh_cleanup_completed` untuk penghapusan (jumlah keluarga,
+  row, durasi) atau `auth.refresh_cleanup_failed` untuk kegagalan (durasi);
+  tidak ada token, hash, identitas pengguna, atau detail sesi. Kegagalan transaksi
+  tidak menghapus sebagian keluarga; keluarga yang sudah di-commit sebelumnya
+  dalam batch tetap terhapus. Pantau kegagalan berulang dan backlog secara terpisah.
+- Migration `20261229210000_refresh_session_cleanup_index` menambah indeks
+  `(expiresAt, id)` dengan `CREATE INDEX CONCURRENTLY`, tanpa backfill. Terapkan
+  migration sebelum menjalankan cleanup. Mematikan job atau rollback kode tidak
+  mengembalikan keluarga expired yang sudah dihapus; tidak perlu membuang indeks.
+
+Verifikasi lokal PostgreSQL 17.12: pada 200.000 row sintetis (2.000 row di sisi
+cutoff), probe halaman pertama sebelum indeks membaca 2.000 row dan melakukan
+top-N sort. Dengan indeks, probe membaca 100 row langsung dalam urutan indeks.
+Query kandidat lengkap menggunakan indeks expiry dan lookup keluarga; angka ini
+bukan estimasi durasi atau backlog di production. Rehearsal tanpa restore memakai
+build/client terpisah dari baseline lokal `7f4b51a203c23e9a046811ec7c1bf6ea998e914e`
+plus perubahan remittance existing. Ledger 36 → 37 dengan checksum lama utuh.
+Kandidat menghapus satu keluarga expired dan mempertahankan ancestor expired
+keluarga aktif; baseline masih bisa login/rotasi, serta mendeteksi reuse ancestor
+dan mencabut keturunan buatan kandidat. Ini bukan pengujian artifact production;
+konfirmasi baseline yang benar-benar berjalan sebelum promosi.
+
+Review independen cleanup: source, shared family lock, retensi, keyset batch,
+legacy dan tes race diperiksa tanpa temuan revisi. Pengulangan pada PostgreSQL 17
+disposable lulus **467 tes / 24 file**, termasuk **10 tes cleanup**; Prisma validate,
+deploy 37 migration, lint, type-check, build dan diff checks juga lulus. Pengujian
+memakai kredensial sintetis, tanpa dotenv operasional atau provider live. Artifact
+production dan rehearsal compatibility tidak diuji ulang oleh reviewer. Pekerjaan
+provider yang sedang berjalan tidak termasuk persetujuan review cleanup ini.
 
 Schema tetap menerima write versi sebelumnya dengan `familyId: NULL`, tetapi
 aplikasi lama tidak meneruskan keluarga token maupun menegakkan rate limit.

@@ -13,17 +13,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiBadRequestResponse,
   ApiBearerAuth,
-  ApiConflictResponse,
-  ApiForbiddenResponse,
   ApiHeader,
-  ApiNotFoundResponse,
   ApiOperation,
   ApiParam,
-  ApiServiceUnavailableResponse,
   ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AccessGuard } from '../auth/auth.guard.js';
 import type { AuthUser } from '../auth/auth-user.js';
@@ -33,7 +27,12 @@ import { Roles } from '../auth/roles.decorator.js';
 import { UserPermission, UserRole } from '../generated/prisma/enums.js';
 import { fieldValidationException } from '../http/validation-exception.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+  invalidUuidExample,
+  notFoundExample,
+} from '../openapi/api-error-response.decorator.js';
 import {
   CancelRemittanceRequestDto,
   CancelUnpaidRemittanceRequestDto,
@@ -58,9 +57,8 @@ function RequestAccess(crm = false) {
     UseGuards(AccessGuard),
     crm ? Permissions(UserPermission.CRM_ACCESS) : Roles(UserRole.CUSTOMER),
     ApiBearerAuth(),
-    ApiUnauthorizedResponse({ type: ApiErrorResponseDto }),
-    ApiForbiddenResponse({
-      type: ApiErrorResponseDto,
+    ApiErrorResponse(401),
+    ApiErrorResponse(403, {
       description: crm ? 'Requires CRM_ACCESS' : 'Requires customer role',
     }),
   );
@@ -69,8 +67,10 @@ function RequestAccess(crm = false) {
 function RequestDetailErrors() {
   return applyDecorators(
     ApiParam({ name: 'id', schema: { type: 'string', format: 'uuid' } }),
-    ApiBadRequestResponse({ type: ApiErrorResponseDto }),
-    ApiNotFoundResponse({ type: ApiErrorResponseDto }),
+    ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } }),
+    ApiErrorResponse(404, {
+      cases: { notFound: notFoundExample('Remittance request not found') },
+    }),
   );
 }
 
@@ -79,14 +79,28 @@ function RequestReview() {
     RequestAccess(true),
     RequestDetailErrors(),
     ApiDataResponse(200, CrmRemittanceRequestDetailDto),
-    ApiConflictResponse({
-      type: ApiErrorResponseDto,
+    ApiErrorResponse(409, {
       description:
         'REMITTANCE_REQUEST_VERSION_CONFLICT or REMITTANCE_REQUEST_NOT_PENDING',
+      cases: {
+        versionChanged: {
+          code: 'REMITTANCE_REQUEST_VERSION_CONFLICT',
+          message: 'Request version has changed; reload before reviewing',
+        },
+        notPending: {
+          code: 'REMITTANCE_REQUEST_NOT_PENDING',
+          message: 'Only pending Requests can be reviewed',
+        },
+      },
     }),
-    ApiServiceUnavailableResponse({
-      type: ApiErrorResponseDto,
+    ApiErrorResponse(503, {
       description: 'REMITTANCE_REVIEW_DISABLED',
+      cases: {
+        reviewDisabled: {
+          code: 'REMITTANCE_REVIEW_DISABLED',
+          message: 'Internal Server Error',
+        },
+      },
     }),
   );
 }
@@ -105,8 +119,15 @@ function RequestLifecycle(crm = false) {
       200,
       crm ? CrmRemittanceRequestDetailDto : RemittanceRequestDetailDto,
     ),
-    ApiConflictResponse({ type: ApiErrorResponseDto }),
-    ApiServiceUnavailableResponse({ type: ApiErrorResponseDto }),
+    ApiErrorResponse(409, {
+      cases: {
+        keyReused: {
+          code: 'REMITTANCE_IDEMPOTENCY_CONFLICT',
+          message: 'Idempotency-Key is already used with a different payload',
+        },
+      },
+    }),
+    ApiErrorResponse(503),
   );
 }
 
@@ -132,19 +153,50 @@ export class RemittanceRequestController {
     description: 'Case-sensitive; scoped to the customer and submit operation.',
   })
   @ApiDataResponse(201, RemittanceSubmitResultDto)
-  @ApiBadRequestResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
     description:
       'Invalid input, missing/invalid key, or unavailable service/provider selection',
+    cases: {
+      validation: validationExample({ 'Idempotency-Key': ['REQUIRED'] }),
+      badService: validationExample({ serviceId: ['INVALID_REFERENCE'] }),
+    },
   })
-  @ApiConflictResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(409, {
     description:
-      'REMITTANCE_ESTIMATE_CHANGED or REMITTANCE_IDEMPOTENCY_CONFLICT',
+      'REMITTANCE_ESTIMATE_CHANGED, REMITTANCE_IDEMPOTENCY_CONFLICT or REMITTANCE_RECIPIENT_UPDATE_REQUIRED',
+    cases: {
+      keyReused: {
+        code: 'REMITTANCE_IDEMPOTENCY_CONFLICT',
+        message: 'Idempotency-Key is already used with a different payload',
+      },
+      estimateChanged: {
+        code: 'REMITTANCE_ESTIMATE_CHANGED',
+        message:
+          'Remittance estimate has changed; reload the rate and confirm the estimate',
+      },
+      recipientUpdateRequired: {
+        code: 'REMITTANCE_RECIPIENT_UPDATE_REQUIRED',
+        message: 'Update the saved recipient before submitting a new request',
+      },
+    },
   })
-  @ApiServiceUnavailableResponse({
-    type: ApiErrorResponseDto,
-    description: 'RMB_RATE_UNAVAILABLE or RMB_RATE_EXPIRED',
+  @ApiErrorResponse(503, {
+    description:
+      'RMB_RATE_UNAVAILABLE, RMB_RATE_EXPIRED or REMITTANCE_RECIPIENT_V2_DISABLED',
+    cases: {
+      missingRate: {
+        code: 'RMB_RATE_UNAVAILABLE',
+        message: 'RMB estimate rate is not available',
+      },
+      expiredRate: {
+        code: 'RMB_RATE_EXPIRED',
+        message: 'RMB estimate rate has expired',
+      },
+      recipientWritesDisabled: {
+        code: 'REMITTANCE_RECIPIENT_V2_DISABLED',
+        message: 'Internal Server Error',
+      },
+    },
   })
   create(
     @CurrentUser() user: AuthUser,
@@ -167,7 +219,9 @@ export class RemittanceRequestController {
     description: ordering,
   })
   @ApiDataResponse(200, RemittanceRequestListDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ page: ['MIN_VALUE'] }) },
+  })
   listCustomer(
     @CurrentUser() user: AuthUser,
     @Query() query: RemittanceRequestQueryDto,
@@ -196,7 +250,9 @@ export class RemittanceRequestController {
     description: ordering,
   })
   @ApiDataResponse(200, CrmRemittanceRequestListDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ page: ['MIN_VALUE'] }) },
+  })
   listCrm(@Query() query: CrmRemittanceRequestQueryDto) {
     return this.requests.listCrm(query);
   }

@@ -48,6 +48,51 @@ Tidak perlu membuka flow UI customer saat backend fase lanjut belum tersedia.
 Urutan ini sengaja menunda pengecualian provisional sampai happy path terkait
 sudah dapat diperiksa. Tidak mengubah aturan bisnis yang sudah disepakati.
 
+## Checkpoint — konfigurasi metode dan logo provider
+
+- Kandidat lokal di `dev`, tanpa integrasi UI. Migration additive
+  `20261229220000_remittance_provider_settings` menambah daftar enum dan key
+  logo nullable, dengan backfill hanya untuk tiga code awal. Pilihan baru
+  memakai konfigurasi terkunci; approval memakai snapshot historis. Contoh,
+  prefix publik, dan perbedaan POST/PATCH ada di [handoff provider](02-api-handoff.md#konfigurasi-provider-dan-logo-crm).
+- PostgreSQL 17 disposable, kredensial sintetis, fake storage/S3, provider live
+  nonaktif: **471 tes / 24 file**, termasuk lock race create/update/submit dan
+  kegagalan/konkurensi penggantian logo. Lint tanpa warning, type-check, build,
+  staged/unstaged diff checks, dan Prisma validate/generate/deploy/status/diff
+  tanpa drift. Index Git tetap utuh.
+- Rehearsal tanpa restore memakai build dan Prisma Client baseline terpisah:
+  `7f4b51a203c23e9a046811ec7c1bf6ea998e914e` plus worktree remittance dan
+  refresh-session cleanup yang sudah ada sebelum perubahan ini (SHA-256 diff
+  terhadap HEAD `284d0aecdd307dadd9f0dec033945e434c38d773aa5d4589a9c37a946dc6a1fc`,
+  plus file cleanup untracked). Ledger **37 → 38**; checksum lama utuh. Kandidat
+  membaca snapshot legacy baseline tanpa perubahan; provider legacy tambahan
+  tetap `[]`. Baseline membaca snapshot typed dan nomor rekening, dan PATCH lama
+  tidak menimpa kolom baru; tetapi POST lama masih membuat provider `[]`, GET lama
+  mengembalikan daftar metode usang/tidak lengkap dan tanpa logo, dan submit lama
+  menerima Alipay PHONE yang sudah dihapus sekaligus menolak BANK_ACCOUNT pada
+  code baru. Baseline tidak kompatibel sebagai reader/writer konfigurasi baru.
+- Ini bukan rehearsal artifact production atau verifikasi policy bucket/CDN
+  aktual. Sebelum promosi, identifikasi artifact berjalan dan rollback,
+  ulangi rehearsal di lingkungan nonoperasional, dan migrasi sebelum reader baru.
+  Tahan mutasi konfigurasi/logo sampai seluruh reader/writer kompatibel; jangan
+  aktifkan flag operasional atau rollback ke baseline yang masih hardcoded.
+
+### Hasil review independen konfigurasi metode dan logo provider
+
+- Konfigurasi metode dari DB, validasi create/PATCH, locking pilihan baru,
+  approval snapshot historis, respons provider/saved service, upload logo publik,
+  cleanup/COMMIT tidak pasti dan contoh OpenAPI diperiksa tanpa temuan revisi.
+- Reviewer mengulang Prisma validate dan seluruh 38 migration pada PostgreSQL 17
+  disposable baru. Full API suite lulus: **471 tes / 24 file**. Lint, type-check,
+  build, diff staged/unstaged dan tautan lokal dokumentasi juga lulus.
+- Pengujian memakai kredensial sintetis, fake storage/S3, tanpa dotenv operasional,
+  provider live atau akses bucket aktual. Tidak ada perubahan source API,
+  migration, index Git maupun flag operasional oleh reviewer.
+- Rehearsal compatibility artifact dan policy bucket/CDN tidak diulang.
+  Batas rollout pada checkpoint tetap berlaku: seluruh reader/writer dan target
+  rollback harus kompatibel sebelum perubahan konfigurasi/logo dibuka; hasil
+  lokal ini bukan persetujuan aktivasi production.
+
 ## Fase 1 — Master provider
 
 **Scope:** satu master service global, belum membuat transaksi.
@@ -56,7 +101,8 @@ sudah dapat diperiksa. Tidak mengubah aturan bisnis yang sudah disepakati.
   timestamp sesuai recap. Seed enam provider secara idempotent, semuanya aktif.
 - Customer authenticated membaca provider aktif. CRM_ACCESS dapat membaca semua,
   menambah, dan mengubah provider sesuai kontrak. Tidak menambah role enum baru.
-- Logo tetap mapping aplikasi berdasarkan code; tidak membuat uploader logo/UI.
+- Pada Fase 1 awal, logo masih dipetakan aplikasi berdasarkan code. Checkpoint
+  konfigurasi provider menambahkan uploader CRM tanpa integrasi UI.
 - Dokumentasikan route, format response, sorting, dan error.
 
 **Test:** daftar enam provider dan sorting; code duplikat; kategori/input invalid;
@@ -537,6 +583,9 @@ curl -H "Authorization: Bearer $TOKEN" -o bukti.jpg \
 
 ### Storage, finalisasi, dan pemulihan
 
+- Konfigurasi bucket terpisah di bawah adalah catatan historis Fase 6;
+  lihat [konfigurasi storage saat ini](02-api-handoff.md#storage-privat)
+  untuk penggunaan `SPACES_*` bersama dan syarat transisi.
 - Gunakan bucket **terpisah dan privat**, tanpa kebijakan/ACL baca publik dan
   tanpa CDN. Set `REMITTANCE_PROOF_STORAGE_REGION`, `..._ENDPOINT` (HTTPS),
   `..._BUCKET`, `..._ACCESS_KEY_ID` dan `..._SECRET_ACCESS_KEY` (lihat `.env.example`).
@@ -1189,6 +1238,73 @@ review ini API dapat dinilai siap untuk pekerjaan integrasi terpisah.
   rehearsal antarartifact dan kebijakan bucket masih perlu diverifikasi.
   Tidak ada perubahan source API, migration, flag operasional, index Git,
   deployment, atau akses DB/storage operasional melalui review ulang ini.
+
+## Review perubahan storage bersama setelah Fase 11
+
+- Koneksi bukti kini memakai konfigurasi `SPACES_*` bersama artikel/avatar.
+  Upload baru memakai `SPACES_REMITTANCE_PREFIX` yang tervalidasi; read dan
+  cleanup menggunakan key persis, tanpa menambahkan prefix aktif. Uploader
+  artikel/avatar tidak berubah; bukti tidak mengirim ACL public-read atau URL CDN.
+- Reviewer memeriksa source, staged/unstaged diff, konfigurasi, handoff dan tests.
+  Tidak ditemukan revisi kode yang diperlukan. Full API suite diulang dan lulus:
+  **453 tes / 23 file**. Lint, type-check, build, Prisma validate, penerapan seluruh
+  35 migration, diff staged/unstaged dan tautan lokal handoff juga lulus.
+- Pengujian memakai PostgreSQL 17 disposable, kredensial sintetis dan fake
+  storage/S3; tanpa dotenv operasional, provider live atau akses bucket aktual.
+  Reviewer tidak mengubah source API, konfigurasi operasional maupun index Git.
+- Lolos review lokal tidak membuktikan policy bucket/CDN. Sebelum cutover,
+  verifikasi penolakan akses anonim pada key bukti lama/baru di bucket
+  nonoperasional dan kompatibilitas artifact rollback. Key lama tetap terbaca
+  bila objek tersedia pada bucket yang dikonfigurasi; perpindahan bucket
+  membutuhkan transisi terpisah, tanpa fallback atau migrasi otomatis.
+
+## Checkpoint penerima bermetode dan QR privat — 29 Desember 2026
+
+- Kandidat lokal di `dev`, lolos review lokal. Migration additive
+  `20261229200000_remittance_recipient_qr`: nullable field tujuan dan tabel asset
+  privat; tanpa backfill atau perubahan snapshot historis. Lihat [handoff
+  penerima](02-api-handoff.md#penerima-bermetode-dan-qr-privat) untuk payload,
+  error legacy, retensi, dan rollout. Tidak ada integrasi UI atau perubahan flow finansial.
+- PostgreSQL 17 disposable: Prisma validate/generate/deploy/status/diff tanpa
+  drift (36 migrations); full API suite **457 tes / 23 file** (`--testTimeout 15000`
+  setelah timeout tes Google pada run awal). Lint tanpa warning, type-check,
+  build dan diff checks lulus. Fake storage/S3 dan kredensial sintetis, tanpa
+  provider live atau akses DB/bucket operasional.
+- Rehearsal menggunakan build dan Prisma Client baseline terpisah, dari
+  `7f4b51a203c23e9a046811ec7c1bf6ea998e914e` dengan perubahan storage worktree
+  sebelum fitur QR (SHA-256 diff unstaged
+  `ccba4f8712d5fed41e90fe799af4815fee132255df5d5326cd15e829cee79d35`, plus tes
+  Spaces untracked). Kandidat ialah worktree lokal di atas HEAD tersebut.
+  Baseline membuat service/Request/Bill legacy sebelum upgrade. Pada DB disposable
+  yang sama tanpa restore, ledger 35 → 36, checksum lama tidak berubah. Flag off:
+  kedua build membuat dan membaca data, baseline juga mengedit service kandidat.
+  Flag on: baseline list mengembalikan HTTP 200 dengan `phone`/`accountIdentifier`
+  null dan tanpa `qrAssetId`; detail meneruskan JSON v2 tetapi unduh QR tidak ada
+  (`404`). Ini inkompatibilitas kontrak meski detail tidak 500. Flag off lagi pada
+  kandidat: Bill v2, QR, dan replay tetap terbaca; submit/edit typed baru ditolak.
+- **Bukan bukti artifact production.** Sebelum aktivasi, ulangi dengan artifact
+  reader dan rollback aktual, validasi konsumen, dan pastikan bucket nonoperasional
+  menolak baca/list anonim di origin/CDN untuk `recipient-qrs` serta bukti lama dan
+  baru. Fake storage tidak memverifikasi policy. Jangan aktifkan v2 atau cutover
+  storage sebelum prasyarat yang relevan terpenuhi. Tidak ada deploy.
+
+### Hasil review independen penerima bermetode dan QR privat
+
+- Schema/migration, matriks validasi metode, PATCH gabungan, ownership QR,
+  upload/read privat, cleanup, koreksi CS, snapshot Request/Bill, recreateRemit
+  dan pembatas flag diperiksa. Tidak ditemukan revisi yang diperlukan.
+- Reviewer mengulang Prisma validate dan seluruh 36 migration pada PostgreSQL 17
+  disposable baru. Full API suite lulus dengan timeout standar:
+  **457 tes / 23 file**. Lint, type-check, build, pemeriksaan diff staged/unstaged
+  dan tautan lokal dokumentasi juga lulus.
+- Tes mencakup empat kombinasi tujuan, legacy provider di luar scope, kepemilikan
+  file, pergantian QR tanpa mengubah Bill lama, replay serta kegagalan PUT/DB dan
+  COMMIT tidak pasti. Uji memakai kredensial sintetis, fake storage/S3 dan provider
+  live nonaktif, tanpa dotenv operasional atau akses bucket aktual.
+- Reviewer tidak mengubah source API, migration, index Git, atau flag operasional.
+  Rehearsal compatibility artifact dan policy bucket tidak diulang. Flag
+  `REMITTANCE_RECIPIENT_V2_ENABLED` tetap default false; reader/rollback aktual
+  harus kompatibel dan privasi bucket harus diverifikasi sebelum aktivasi.
 
 ## Checks dan paket review setiap fase
 

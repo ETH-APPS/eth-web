@@ -130,10 +130,16 @@ describe('Saved remittance service API', () => {
           name: 'Test provider 0',
           category: 'E_WALLET',
           isActive: true,
+          supportedRecipientMethods: [],
+          logoUrl: null,
         },
         accountIdentifier: '001-recipient@example.test',
         phone: '+86 000 0000 0000',
         fullName: null,
+        recipientMethod: null,
+        bankName: null,
+        accountNumber: null,
+        qrAssetId: null,
         createdAt: expect.any(String),
         updatedAt: expect.any(String),
       },
@@ -352,6 +358,13 @@ describe('Saved remittance service API', () => {
     const required = await http().post(path).set(authA).send({}).expect(400);
     expect(required.body.error.fields).toEqual({
       providerId: ['REQUIRED'],
+    });
+    const requiredLegacy = await http()
+      .post(path)
+      .set(authA)
+      .send({ providerId: providerIds[0] })
+      .expect(400);
+    expect(requiredLegacy.body.error.fields).toEqual({
       accountIdentifier: ['REQUIRED'],
       phone: ['REQUIRED'],
     });

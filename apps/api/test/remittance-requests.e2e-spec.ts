@@ -36,6 +36,7 @@ describe('Remittance request API', () => {
   const reviewClock = { now: vi.fn(() => reviewAt) };
   const fetchRate = vi.fn();
   const objects = new Map<string, Buffer>();
+  const put = vi.fn((key: string, bytes: Buffer) => objects.set(key, bytes));
   const http = () => request(base);
   const input = (overrides = {}) => ({
     serviceId,
@@ -127,7 +128,7 @@ describe('Remittance request API', () => {
       .useValue({ fetchRate })
       .overrideProvider(RemittanceProofStorage)
       .useValue({
-        put: (key: string, bytes: Buffer) => objects.set(key, bytes),
+        put,
         remove: (key: string) => objects.delete(key),
         read: (key: string) => {
           const bytes = objects.get(key);
@@ -248,6 +249,15 @@ describe('Remittance request API', () => {
     await db.remittanceRequest.deleteMany({
       where: { customerId: { in: users } },
     });
+    await db.remittanceService.deleteMany({
+      where: {
+        customerId: { in: users },
+        id: { notIn: [serviceId, serviceB] },
+      },
+    });
+    await db.remittanceRecipientQr.deleteMany({
+      where: { customerId: { in: users } },
+    });
   }
 
   afterEach(async () => {
@@ -271,6 +281,477 @@ describe('Remittance request API', () => {
     } finally {
       await app?.close();
     }
+  });
+
+  const services = '/remittance/services';
+  const qrs = '/remittance/recipient-qrs';
+  const uploadQr = (file: Buffer, who = 0, url = qrs) =>
+    http()
+      .post(url)
+      .auth(tokens[who], { type: 'bearer' })
+      .attach('file', file, { filename: 'qr.png', contentType: 'image/png' });
+  const readQr = (id: string, who = 0) =>
+    http().get(`${qrs}/${id}/content`).auth(tokens[who], { type: 'bearer' });
+  const saveService = (body: object, id?: string) =>
+    (id ? http().patch(`${services}/${id}`) : http().post(services))
+      .auth(tokens[0], { type: 'bearer' })
+      .send(body);
+  const qrImage = () =>
+    sharp({ create: { width: 2, height: 2, channels: 3, background: '#000' } })
+      .png()
+      .toBuffer();
+  const enableRecipients = () => {
+    vi.stubEnv('REMITTANCE_RECIPIENT_V2_ENABLED', 'true');
+    vi.stubEnv('SPACES_REMITTANCE_PREFIX', 'remittance/recipient-test');
+  };
+
+  it('serializes configuration changes against new recipients and submits without invalidating historical snapshots', async () => {
+    enableRecipients();
+    const providerPath = '/crm/remittance/providers';
+    const provider = (
+      await http()
+        .post(providerPath)
+        .auth(tokens[2], { type: 'bearer' })
+        .send({
+          code: `custom-${randomUUID()}`,
+          name: 'Custom',
+          category: 'PLATFORM',
+          supportedRecipientMethods: ['PHONE', 'BANK_ACCOUNT'],
+        })
+        .expect(201)
+    ).body.data;
+    const typed = {
+      providerId: provider.id,
+      recipientMethod: 'PHONE',
+      phone: '+86 000',
+      fullName: 'Fixture',
+    };
+    const saved = (await saveService(typed).expect(201)).body.data;
+    const separate = (await saveService(typed).expect(201)).body.data;
+    const payload = input({ serviceId: saved.id });
+    const historical = (await post(payload).expect(201)).body.data;
+    const toChange = (await post(payload).expect(201)).body.data;
+    try {
+      await db
+        .$transaction(async (tx) => {
+          // Hold the same write lock as CRM PATCH and launch all three consumers before committing.
+          await tx.remittanceProvider.update({
+            where: { id: provider.id },
+            data: { supportedRecipientMethods: ['BANK_ACCOUNT'] },
+          });
+          const pending = [
+            saveService(typed),
+            saveService({ fullName: 'Not written' }, separate.id),
+            post(payload),
+          ].map((req) => req.then((response) => response));
+          for (let attempt = 0; attempt < 200; attempt++) {
+            const [{ count }] = await db.$queryRaw<{ count: number }[]>`
+            SELECT count(*)::int AS count FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND query LIKE '%"RemittanceProvider" WHERE id = %FOR SHARE%'`;
+            if (count === 3) return { pending };
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          throw new Error(
+            'Expected all recipient writes to wait for the provider lock',
+          );
+        })
+        .then(async ({ pending }) => {
+          for (const response of await Promise.all(pending)) {
+            expect(response.status).toBe(400);
+            expect(response.body.error.fields.recipientMethod).toEqual([
+              'UNSUPPORTED_METHOD',
+            ]);
+          }
+        });
+      const { body: services } = await http()
+        .get('/remittance/services')
+        .auth(tokens[0], { type: 'bearer' })
+        .expect(200);
+      expect(services.data.items).toContainEqual(
+        expect.objectContaining({
+          id: saved.id,
+          fullName: 'Fixture',
+          recipientMethod: 'PHONE',
+          provider: expect.objectContaining({
+            supportedRecipientMethods: ['BANK_ACCOUNT'],
+            logoUrl: null,
+          }),
+        }),
+      );
+      expect(
+        (await customerDetail(historical.id).expect(200)).body.data
+          .recipientData,
+      ).toEqual(historical.recipientData);
+      const approved = (
+        await save(historical.id, {
+          expectedVersion: 1,
+          confirmedRate: '20.00',
+        }).expect(200)
+      ).body.data;
+      await decision(historical.id, 'approve', {
+        expectedVersion: approved.version,
+      }).expect(200);
+      expect(
+        (await customerDetail(historical.id).expect(200)).body.data.bill
+          .recipientSnapshot,
+      ).toMatchObject({ recipientMethod: 'PHONE', phone: '+86 000' });
+      const changed = {
+        expectedVersion: 1,
+        recipientMethod: 'BANK_ACCOUNT',
+        bankName: 'Fixture Bank',
+        accountNumber: '00123',
+      };
+      await save(toChange.id, { ...changed, accountNumber: undefined }).expect(
+        400,
+      );
+      await save(toChange.id, changed)
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body.data.recipientData).toMatchObject({
+            recipientMethod: 'BANK_ACCOUNT',
+            accountNumber: '00123',
+            phone: null,
+          }),
+        );
+      await post(payload).expect(201);
+    } finally {
+      await cleanup();
+      await db.remittanceProvider.delete({ where: { id: provider.id } });
+    }
+  });
+
+  it('validates the scoped method matrix and merges PATCH without inheriting another destination', async () => {
+    enableRecipients();
+    const { body } = await http()
+      .get('/remittance/providers')
+      .auth(tokens[0], { type: 'bearer' })
+      .expect(200);
+    const ids = new Map<string, string>(
+      body.data.map((p: { code: string; id: string }) => [p.code, p.id]),
+    );
+    expect(body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: 'alipay',
+          supportedRecipientMethods: ['QR', 'PHONE'],
+        }),
+        expect.objectContaining({
+          code: 'wechat-pay',
+          supportedRecipientMethods: ['QR'],
+        }),
+        expect.objectContaining({
+          code: 'bank-of-china',
+          supportedRecipientMethods: ['BANK_ACCOUNT'],
+        }),
+      ]),
+    );
+    const qrAssetId = (await uploadQr(await qrImage()).expect(201)).body.data
+      .qrAssetId as string;
+    const fields = {
+      QR: { qrAssetId },
+      PHONE: { phone: '+86 000' },
+      BANK_ACCOUNT: { bankName: 'Fixture Bank', accountNumber: '00042' },
+    };
+    for (const [code, methods] of Object.entries({
+      alipay: ['QR', 'PHONE'],
+      'wechat-pay': ['QR'],
+      'bank-of-china': ['BANK_ACCOUNT'],
+    })) {
+      for (const [recipientMethod, destination] of Object.entries(fields)) {
+        const valid = methods.includes(recipientMethod);
+        const payload = {
+          providerId: ids.get(code),
+          recipientMethod,
+          fullName: 'Fixture',
+          ...destination,
+        };
+        const response = await saveService(payload).expect(valid ? 201 : 400);
+        if (valid) {
+          expect(response.body.data).toMatchObject({
+            recipientMethod,
+            ...destination,
+            accountIdentifier: null,
+          });
+          const submitted = (
+            await post(input({ serviceId: response.body.data.id })).expect(201)
+          ).body.data;
+          const reviewed = (
+            await save(submitted.id, {
+              expectedVersion: 1,
+              confirmedRate: '20.00',
+            }).expect(200)
+          ).body.data;
+          const approved = (
+            await decision(submitted.id, 'approve', {
+              expectedVersion: reviewed.version,
+            }).expect(200)
+          ).body.data;
+          expect(approved.bill.recipientSnapshot).toMatchObject({
+            schemaVersion: 2,
+            provider: { code },
+            recipientMethod,
+            fullName: 'Fixture',
+            phone: null,
+            bankName: null,
+            accountNumber: null,
+            qrAssetId: null,
+            ...destination,
+          });
+          await saveService({ ...payload, fullName: undefined }).expect(400);
+          await saveService({
+            providerId: ids.get(code),
+            recipientMethod,
+            fullName: 'Fixture',
+          }).expect(400);
+        } else
+          expect(response.body.error.fields.recipientMethod).toEqual([
+            'UNSUPPORTED_METHOD',
+          ]);
+      }
+    }
+    await saveService({
+      providerId: ids.get('bank-of-china'),
+      recipientMethod: 'BANK_ACCOUNT',
+      fullName: 'Fixture',
+      ...fields.BANK_ACCOUNT,
+      accountNumber: 42,
+    }).expect(400);
+    const saved = (
+      await saveService({
+        providerId: ids.get('alipay'),
+        recipientMethod: 'QR',
+        fullName: 'Fixture',
+        qrAssetId,
+      }).expect(201)
+    ).body.data;
+    await saveService({ fullName: 'Updated' }, saved.id)
+      .expect(200)
+      .expect(({ body }) => expect(body.data.qrAssetId).toBe(qrAssetId));
+    await saveService({ phone: '+86 000' }, saved.id).expect(400);
+    await saveService({ recipientMethod: 'PHONE' }, saved.id).expect(400);
+    await saveService({ recipientMethod: 'PHONE', ...fields.PHONE }, saved.id)
+      .expect(200)
+      .expect(({ body }) => expect(body.data.qrAssetId).toBeNull());
+    await saveService(
+      { providerId: ids.get('wechat-pay'), recipientMethod: 'QR' },
+      saved.id,
+    ).expect(400);
+    await saveService(
+      { providerId: ids.get('wechat-pay'), recipientMethod: 'QR', qrAssetId },
+      saved.id,
+    )
+      .expect(200)
+      .expect(({ body }) => expect(body.data.phone).toBeNull());
+    for (const code of ['alibaba', '1688', 'taobao']) {
+      const response = await saveService({
+        providerId: ids.get(code),
+        accountIdentifier: '00042',
+        phone: '+86 000',
+      }).expect(201);
+      await post(input({ serviceId: response.body.data.id }))
+        .expect(201)
+        .expect(({ body }) =>
+          expect(body.data.recipientData).not.toHaveProperty('schemaVersion'),
+        );
+    }
+  });
+
+  it('keeps QR ownership and the final Bill destination when the saved QR is replaced', async () => {
+    enableRecipients();
+    const { id: alipay } = await db.remittanceProvider.findUniqueOrThrow({
+      where: { code: 'alipay' },
+    });
+    const image = await qrImage();
+    const crmUploadPath = `/crm/remittance/customers/${users[0]}/recipient-qrs`;
+    await uploadQr(image, 0, crmUploadPath).expect(403);
+    await uploadQr(
+      image,
+      2,
+      `/crm/remittance/customers/${users[3]}/recipient-qrs`,
+    ).expect(404);
+    const a = (await uploadQr(image, 2, crmUploadPath).expect(201)).body.data;
+    expect(a).not.toHaveProperty('storageKey');
+    expect(
+      await db.remittanceRecipientQr.findUniqueOrThrow({
+        where: { id: a.qrAssetId },
+      }),
+    ).toMatchObject({
+      customerId: users[0],
+      uploadedById: users[2],
+      storageKey: `remittance/recipient-test/recipient-qrs/${a.qrAssetId}`,
+    });
+    const foreign = (await uploadQr(image, 1).expect(201)).body.data;
+    await readQr(a.qrAssetId, 1).expect(404);
+    await readQr(a.qrAssetId)
+      .expect(200)
+      .expect('Cache-Control', 'no-store')
+      .expect('Content-Disposition', 'attachment; filename="recipient-qr.png"');
+    await saveService({
+      providerId: alipay,
+      recipientMethod: 'QR',
+      fullName: 'Fixture',
+      qrAssetId: foreign.qrAssetId,
+    }).expect(400);
+    const saved = (
+      await saveService({
+        providerId: alipay,
+        recipientMethod: 'PHONE',
+        fullName: 'Fixture',
+        phone: '+86 000',
+      }).expect(201)
+    ).body.data;
+    const key = randomUUID();
+    const payload = input({ serviceId: saved.id });
+    const submitted = (await post(payload, key).expect(201)).body.data;
+    const other = (await post(payload).expect(201)).body.data;
+    await save(submitted.id, {
+      expectedVersion: 1,
+      recipientMethod: 'QR',
+      qrAssetId: foreign.qrAssetId,
+    }).expect(400);
+    const corrected = (
+      await save(submitted.id, {
+        expectedVersion: 1,
+        recipientMethod: 'QR',
+        qrAssetId: a.qrAssetId,
+        confirmedRate: '20.00',
+      }).expect(200)
+    ).body.data;
+    expect(corrected.recipientData).toMatchObject({
+      schemaVersion: 2,
+      recipientMethod: 'QR',
+      phone: null,
+      qrAssetId: a.qrAssetId,
+      bankName: null,
+      accountNumber: null,
+    });
+    expect(corrected.recipientData).not.toHaveProperty('accountIdentifier');
+    expect(
+      (
+        await db.remittanceService.findUniqueOrThrow({
+          where: { id: saved.id },
+        })
+      ).qrAssetId,
+    ).toBe(a.qrAssetId);
+    expect(
+      (await customerDetail(other.id).expect(200)).body.data.recipientData
+        .recipientMethod,
+    ).toBe('PHONE');
+    const approved = (
+      await decision(submitted.id, 'approve', {
+        expectedVersion: corrected.version,
+      }).expect(200)
+    ).body.data;
+    const b = (await uploadQr(image).expect(201)).body.data;
+    expect(b.qrAssetId).not.toBe(a.qrAssetId);
+    await saveService({ qrAssetId: b.qrAssetId }, saved.id).expect(200);
+    await db.remittanceBill.update({
+      where: { id: approved.bill.id },
+      data: { status: 'PAID' },
+    });
+    const detail = (await customerDetail(submitted.id).expect(200)).body.data;
+    expect(detail.bill.recipientSnapshot.qrAssetId).toBe(a.qrAssetId);
+    expect(detail.recreateRemit).toMatchObject({
+      serviceId: null,
+      recipientSnapshot: { qrAssetId: a.qrAssetId },
+    });
+    await http()
+      .get(`${path}/${submitted.id}/documents`)
+      .auth(tokens[0], { type: 'bearer' })
+      .expect(200)
+      .expect(({ body }) => expect(body.data).toEqual([]));
+    await readQr(a.qrAssetId, 1).expect(404);
+    await readQr(a.qrAssetId, 2).expect(200);
+    vi.stubEnv('REMITTANCE_RECIPIENT_V2_ENABLED', 'false');
+    await readQr(a.qrAssetId).expect(200);
+    expect((await post(payload, key).expect(201)).body.data).toEqual(submitted);
+  });
+
+  it('keeps old snapshots usable but requires scoped legacy services to be updated after activation', async () => {
+    const { id: alipay } = await db.remittanceProvider.findUniqueOrThrow({
+      where: { code: 'alipay' },
+    });
+    const legacy = (
+      await saveService({
+        providerId: alipay,
+        accountIdentifier: 'legacy',
+        phone: '+86 000',
+      }).expect(201)
+    ).body.data;
+    const payload = input({ serviceId: legacy.id });
+    const old = (await post(payload).expect(201)).body.data;
+    enableRecipients();
+    await post(payload)
+      .expect(409)
+      .expect(({ body }) =>
+        expect(body.error.code).toBe('REMITTANCE_RECIPIENT_UPDATE_REQUIRED'),
+      );
+    await customerDetail(old.id)
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body.data.recipientData.accountIdentifier).toBe('legacy'),
+      );
+    const review = await complete(old.id);
+    await decision(old.id, 'approve', {
+      expectedVersion: review.body.data.version,
+    }).expect(200);
+    await saveService(
+      { recipientMethod: 'PHONE', fullName: 'Fixture', phone: '+86 000' },
+      legacy.id,
+    ).expect(200);
+    await post(payload)
+      .expect(201)
+      .expect(({ body }) =>
+        expect(body.data.recipientData).toMatchObject({
+          schemaVersion: 2,
+          qrAssetId: null,
+        }),
+      );
+  });
+
+  it('rejects invalid QR files and cleans up only when commit cannot have occurred', async () => {
+    const image = await qrImage();
+    await uploadQr(image).expect(503);
+    enableRecipients();
+    await uploadQr(Buffer.from('not PNG')).expect(400);
+    await uploadQr(Buffer.alloc(5 * 1024 * 1024 + 1)).expect(413);
+    put.mockImplementationOnce((key, bytes) => {
+      objects.set(key, bytes);
+      throw new Error('synthetic storage failure');
+    });
+    await uploadQr(image).expect(503);
+    expect(objects.size).toBe(0);
+    await db.$executeRawUnsafe(
+      `ALTER TABLE "RemittanceRecipientQr" ADD CONSTRAINT "reject_fixture_qr" CHECK (false) NOT VALID`,
+    );
+    try {
+      await uploadQr(image).expect(500);
+      expect(objects.size).toBe(0);
+    } finally {
+      await db.$executeRawUnsafe(
+        `ALTER TABLE "RemittanceRecipientQr" DROP CONSTRAINT "reject_fixture_qr"`,
+      );
+    }
+    const transact = db.$transaction.bind(db);
+    const commit = vi
+      .spyOn(db, '$transaction')
+      .mockImplementationOnce(async (callback) => {
+        if (typeof callback !== 'function')
+          throw new Error('Expected interactive transaction');
+        await transact(callback);
+        throw new Error('synthetic lost COMMIT response');
+      });
+    try {
+      await uploadQr(image).expect(500);
+    } finally {
+      commit.mockRestore();
+    }
+    const asset = await db.remittanceRecipientQr.findFirstOrThrow({
+      where: { customerId: users[0] },
+    });
+    expect(objects.has(asset.storageKey)).toBe(true);
+    await readQr(asset.id).expect(200);
   });
 
   it('rounds CNY total half-up, adds 50 CNY outside the principal, and stores the original audit atomically', async () => {
@@ -345,6 +826,7 @@ describe('Remittance request API', () => {
       'RemittancePayoutAttempt',
       'RemittancePayoutProof',
       'RemittanceProvider',
+      'RemittanceRecipientQr',
       'RemittanceRefund',
       'RemittanceRefundProof',
       'RemittanceRequest',
@@ -1047,6 +1529,7 @@ describe('Remittance request API', () => {
   });
 
   it('connects saved service, quote, CS approval and manual payout through the public API contracts', async () => {
+    vi.stubEnv('SPACES_REMITTANCE_PREFIX', 'remittance/development');
     vi.stubEnv('REMITTANCE_PAYMENT_SUBMIT_ENABLED', 'true');
     vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'true');
     vi.stubEnv('REMITTANCE_PAYMENT_LIFECYCLE_ENABLED', 'false');
@@ -1186,7 +1669,6 @@ describe('Remittance request API', () => {
     } finally {
       await cleanup();
       await db.paymentBankAccount.delete({ where: { id: account.id } });
-      await db.remittanceService.delete({ where: { id: service.id } });
     }
   });
 

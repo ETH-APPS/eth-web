@@ -192,6 +192,7 @@ describe('Remittance payment proof API', () => {
   });
 
   beforeEach(async () => {
+    vi.stubEnv('SPACES_REMITTANCE_PREFIX', 'remittance/development');
     vi.stubEnv('REMITTANCE_PAYMENT_SUBMIT_ENABLED', 'true');
     vi.stubEnv('REMITTANCE_REVIEW_ENABLED', 'false');
     vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'false');
@@ -334,7 +335,7 @@ describe('Remittance payment proof API', () => {
     expect(row.proofs[0]).toMatchObject({
       uploadedById: users[0],
       uploadedAt: beforeDeadline,
-      storageKey: /^payment-proofs\/[\da-f-]+$/,
+      storageKey: /^remittance\/development\/payment-proofs\/[\da-f-]+$/,
     });
     expect(
       await db.remittanceBill.findUnique({ where: { id: billId } }),
@@ -362,6 +363,15 @@ describe('Remittance payment proof API', () => {
     await attach(post(randomUUID(), 2), png).expect(403);
     expect(storage.put).not.toHaveBeenCalled();
     const submitted = (await attach(post(), png).expect(201)).body.data;
+    const [currentKey] = objects.keys();
+    const legacyKey = currentKey.replace('remittance/development/', '');
+    objects.set(legacyKey, png);
+    objects.delete(currentKey);
+    await db.remittancePaymentProof.update({
+      where: { id: submitted.proofs[0].id },
+      data: { storageKey: legacyKey },
+    });
+    vi.stubEnv('SPACES_REMITTANCE_PREFIX', 'remittance/staging');
     const path = submitted.proofs[0].contentPath;
     for (const [actor, status] of [
       [-1, 401],
@@ -398,6 +408,7 @@ describe('Remittance payment proof API', () => {
           'attachment; filename="payment-proof.png"',
         );
       expect(content.body).toEqual(png);
+      expect(storage.read).toHaveBeenLastCalledWith(legacyKey, png.length);
     }
   });
 
@@ -463,6 +474,28 @@ describe('Remittance payment proof API', () => {
     expect(storage.put).not.toHaveBeenCalled();
   });
 
+  it.each([
+    undefined,
+    '',
+    'remittance/../staging',
+    'remittance/./staging',
+    'remittance//staging',
+    '/remittance/staging',
+    'remittance/staging/',
+    'remittance/%2e%2e',
+    'remittance\\staging',
+    'a'.repeat(973),
+  ])(
+    'rejects invalid proof prefix %s without writing files or receipts',
+    async (prefix) => {
+      vi.stubEnv('SPACES_REMITTANCE_PREFIX', prefix);
+      await attach(post(), png).expect(503);
+      expect(storage.put).not.toHaveBeenCalled();
+      expect(storage.remove).not.toHaveBeenCalled();
+      expect(await counts()).toEqual([0, 0, 0, 0]);
+    },
+  );
+
   it('replays the immutable result after deadline/master/flag changes and conflicts on changed ordered bytes or account', async () => {
     const key = randomUUID();
     const original = await attach(
@@ -479,6 +512,7 @@ describe('Remittance payment proof API', () => {
       data: { accountNumber: '999', isActive: false },
     });
     vi.stubEnv('REMITTANCE_PAYMENT_SUBMIT_ENABLED', 'false');
+    vi.stubEnv('SPACES_REMITTANCE_PREFIX', 'remittance/staging');
     const replay = await attach(
       attach(post(key), png, 'renamed.png'),
       webp,
@@ -1851,6 +1885,13 @@ describe('Remittance payment proof API', () => {
           'image/jpeg',
         );
       const success = (await upload().expect(200)).body.data;
+      expect(storage.put).toHaveBeenLastCalledWith(
+        expect.stringMatching(
+          /^remittance\/development\/payout-proofs\/[\da-f-]+$/,
+        ),
+        jpeg,
+        'image/jpeg',
+      );
       expect(success).toMatchObject({
         id,
         status: 'SUCCEEDED',
@@ -2124,7 +2165,15 @@ describe('Remittance payment proof API', () => {
       const key = randomUUID();
       const v = await version();
       expect((await detail(2)).availableActions).toContain('RECORD_REFUND');
+      vi.stubEnv('SPACES_REMITTANCE_PREFIX', 'remittance/staging');
       const first = (await refund(v, '80', 'R1', key).expect(201)).body.data;
+      expect(storage.put).toHaveBeenLastCalledWith(
+        expect.stringMatching(
+          /^remittance\/staging\/refund-proofs\/[\da-f-]+$/,
+        ),
+        png,
+        'image/png',
+      );
       expect(first).toMatchObject({
         amountIdr: '80',
         processedById: users[2],
