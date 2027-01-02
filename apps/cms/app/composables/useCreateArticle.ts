@@ -21,6 +21,7 @@ import type {
 } from '#shared/types/article'
 import { articleJsonError, matchesFaq } from '~/utils/article-faq'
 import { articleJsonLimit } from '#shared/utils/article-json'
+import { cmsDashboardKey } from '~/composables/useCmsDashboard'
 
 type PublishStage = 'idle' | 'cover' | 'body' | 'article' | 'verify'
 
@@ -61,6 +62,7 @@ export function useCreateArticle() {
   })
 
   function invalidateArticle(draftId?: string) {
+    void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
     void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
     void queryClient.invalidateQueries({ queryKey: ['articles', 'detail'], refetchType: 'inactive' })
     if (draftId) void queryClient.invalidateQueries({ queryKey: ['articles', 'draft', draftId], refetchType: 'inactive' })
@@ -204,7 +206,7 @@ export function useCreateArticle() {
       }
       if (scheduledAt) return article
       stage.value = 'verify'
-      const verified = await verifyArticle(article.slug, article.title, draft.authorId, draft.bodyImages.length, article.faq)
+      const verified = await verifyArticle(article.slug, article.title, article.author.id, draft.bodyImages.length, article.faq)
       verificationWarning.value = verified
         ? ''
         : 'Artikel tersimpan, tetapi public read belum dapat diverifikasi. Jangan publish ulang sebelum memeriksa slug ini.'
@@ -240,6 +242,7 @@ export function useCreateArticle() {
   async function remove(id: string) {
     deleteMutation.reset()
     await deleteMutation.mutateAsync(id)
+    invalidateArticle()
   }
 
   return {

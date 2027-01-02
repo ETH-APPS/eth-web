@@ -6,6 +6,7 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CargoRequestModule } from './cargo-requests/cargo-request.module.js';
 import { ArticleModule } from './articles/article.module.js';
+import { CmsDashboardModule } from './cms-dashboard/cms-dashboard.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { apiLogging } from './logging/logger.js';
 import { ApiResponseInterceptor } from './http/api-response.interceptor.js';
@@ -28,6 +29,7 @@ import { RemittancePaymentModule } from './remittance-payments/remittance-paymen
     AuthModule,
     CargoRequestModule,
     ArticleModule,
+    CmsDashboardModule,
     RmbRateModule,
     GlossaryModule,
     ImportGuideModule,

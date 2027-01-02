@@ -24,7 +24,6 @@ import type {
 } from './remittance-refund.dto.js';
 import {
   canRefund,
-  ensureRefundEnabled,
   refundDocument,
   refundProofSelect,
   refundSelect,
@@ -81,7 +80,6 @@ export class RemittanceRefundService {
     });
     if (!location) throw new NotFoundException('Bill not found');
     await lockRemittanceBill(db, location.requestId, id);
-    ensureRefundEnabled();
     return this.bill(db, id, version, location.requestId);
   }
 
@@ -108,7 +106,6 @@ export class RemittanceRefundService {
         ...Object.values(snapshot),
       ],
       prepare: async () => {
-        ensureRefundEnabled();
         const bill = await this.bill(this.db, billId, input.expectedVersion);
         if (!canRefund(bill.request.status, bill.status))
           throw new ConflictException('Bill is not eligible for refund');
@@ -263,7 +260,6 @@ export class RemittanceRefundService {
         ...Object.values(snapshot),
       ],
       prepare: async () => {
-        ensureRefundEnabled();
         eligible(
           await this.bill(this.db, billId, input.expectedVersion),
           (await account(this.db)).isActive,

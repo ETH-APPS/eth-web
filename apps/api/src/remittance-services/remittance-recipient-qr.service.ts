@@ -13,7 +13,6 @@ import {
   RemittanceProofStorage,
   remittanceStoragePrefix,
 } from '../remittance-payments/remittance-proof-storage.js';
-import { requireRecipientV2 } from './remittance-recipient.js';
 
 @Injectable()
 export class RemittanceRecipientQrService {
@@ -29,7 +28,6 @@ export class RemittanceRecipientQrService {
     uploadedById: string,
     file: Express.Multer.File | undefined,
   ) {
-    requireRecipientV2();
     if (
       !(await this.db.user.findUnique({
         where: { id: customerId, role: 'CUSTOMER' },

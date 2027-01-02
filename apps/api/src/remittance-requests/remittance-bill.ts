@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { RemittanceBillStatus } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { fieldValidationException } from '../http/validation-exception.js';
@@ -17,17 +17,6 @@ export class RemittanceClock {
 export const pendingPayment = { status: 'PENDING_REVIEW' } as const;
 export const liveBillStatuses = ['AWAITING_PAYMENT', 'PAID'] as const;
 export const maxBillVerifiedTotal = '999999999999999999999999';
-
-export function paymentLifecycleEnabled() {
-  return process.env.REMITTANCE_PAYMENT_LIFECYCLE_ENABLED === 'true';
-}
-
-export function ensurePaymentLifecycleEnabled() {
-  if (!paymentLifecycleEnabled())
-    throw new ServiceUnavailableException(
-      'Payment lifecycle actions are disabled',
-    );
-}
 
 export function newTransferDeadline(bill: {
   expiresAt: Date;

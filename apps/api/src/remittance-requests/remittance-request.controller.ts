@@ -41,10 +41,12 @@ import {
   CrmRemittanceRequestDetailDto,
   CrmRemittanceRequestListDto,
   CrmRemittanceRequestQueryDto,
+  CrmRemittanceRequestReadDetailDto,
   idempotencyKeyPattern,
   RemittanceRequestDetailDto,
   RemittanceRequestListDto,
   RemittanceRequestQueryDto,
+  RemittanceRequestReadDetailDto,
   RemittanceReviewVersionDto,
   RemittanceSubmitResultDto,
   UpdateRemittanceRequestDto,
@@ -93,15 +95,6 @@ function RequestReview() {
         },
       },
     }),
-    ApiErrorResponse(503, {
-      description: 'REMITTANCE_REVIEW_DISABLED',
-      cases: {
-        reviewDisabled: {
-          code: 'REMITTANCE_REVIEW_DISABLED',
-          message: 'Internal Server Error',
-        },
-      },
-    }),
   );
 }
 
@@ -127,7 +120,6 @@ function RequestLifecycle(crm = false) {
         },
       },
     }),
-    ApiErrorResponse(503),
   );
 }
 
@@ -181,8 +173,7 @@ export class RemittanceRequestController {
     },
   })
   @ApiErrorResponse(503, {
-    description:
-      'RMB_RATE_UNAVAILABLE, RMB_RATE_EXPIRED or REMITTANCE_RECIPIENT_V2_DISABLED',
+    description: 'RMB_RATE_UNAVAILABLE or RMB_RATE_EXPIRED',
     cases: {
       missingRate: {
         code: 'RMB_RATE_UNAVAILABLE',
@@ -191,10 +182,6 @@ export class RemittanceRequestController {
       expiredRate: {
         code: 'RMB_RATE_EXPIRED',
         message: 'RMB estimate rate has expired',
-      },
-      recipientWritesDisabled: {
-        code: 'REMITTANCE_RECIPIENT_V2_DISABLED',
-        message: 'Internal Server Error',
       },
     },
   })
@@ -234,8 +221,9 @@ export class RemittanceRequestController {
   @RequestDetailErrors()
   @ApiOperation({
     summary: 'Read my remittance request and final Bill, if issued',
+    description: 'Read provider display data at data.recipientData.provider.',
   })
-  @ApiDataResponse(200, RemittanceRequestDetailDto)
+  @ApiDataResponse(200, RemittanceRequestReadDetailDto)
   detailCustomer(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -262,8 +250,9 @@ export class RemittanceRequestController {
   @RequestDetailErrors()
   @ApiOperation({
     summary: 'Read a CRM remittance request including its activity timeline',
+    description: 'Read provider display data at data.recipientData.provider.',
   })
-  @ApiDataResponse(200, CrmRemittanceRequestDetailDto)
+  @ApiDataResponse(200, CrmRemittanceRequestReadDetailDto)
   detailCrm(@Param('id', ParseUUIDPipe) id: string) {
     return this.requests.detailCrm(id);
   }
@@ -272,6 +261,7 @@ export class RemittanceRequestController {
   @RequestReview()
   @ApiOperation({
     summary: 'Save CRM corrections without approving or issuing a Bill',
+    description: 'Optional if no corrections are needed before approval.',
   })
   update(
     @CurrentUser() user: AuthUser,
@@ -286,6 +276,8 @@ export class RemittanceRequestController {
   @RequestReview()
   @ApiOperation({
     summary: 'Approve a complete pending Request and issue a new Bill',
+    description:
+      'Uses the Request’s confirmedRate if set; otherwise uses its stored estimatedRate, with no prior PATCH required for a complete recipient. Approval does not fetch a current quote or check quote expiry. The final rate is saved on the Request and Bill.',
   })
   approve(
     @CurrentUser() user: AuthUser,
@@ -304,10 +296,10 @@ export class RemittanceRequestController {
   })
   @ApiHeader({
     name: 'Idempotency-Key',
-    required: true,
+    required: false,
     schema: { type: 'string', pattern: idempotencyKeyPattern.source },
     description:
-      'Required for Phase 10 cancellation. Legacy pending-only cancellation without a key is retained while the Phase 10 flag is off.',
+      'Required except for legacy cancellation of a PENDING_REVIEW Request. The legacy path does not store a replay receipt.',
   })
   cancel(
     @CurrentUser() user: AuthUser,

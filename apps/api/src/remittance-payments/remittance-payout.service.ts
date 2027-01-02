@@ -12,7 +12,6 @@ import {
 import { remittanceMutation } from '../remittance-requests/remittance-mutation.js';
 import { RemittancePaymentService } from './remittance-payment.service.js';
 import {
-  ensurePayoutEnabled,
   payoutBlocking,
   payoutDocument,
   payoutProofSelect,
@@ -114,7 +113,6 @@ export class RemittancePayoutService {
         });
         return { ...payoutState(attempt, true, true), proofs: [] };
       },
-      ensurePayoutEnabled,
     );
   }
 
@@ -228,7 +226,6 @@ export class RemittancePayoutService {
         });
         return { ...payoutState(row, true, true), proofs: [] };
       },
-      ensurePayoutEnabled,
     );
   }
 
@@ -249,11 +246,9 @@ export class RemittancePayoutService {
       receiptFields: [input.expectedVersion, input.transferReference],
       resourceType: 'RemittancePayoutAttempt',
       prepare: async () => {
-        ensurePayoutEnabled();
         await this.eligible(this.prisma, id, input.expectedVersion);
       },
       finalize: async (db, proofs) => {
-        ensurePayoutEnabled();
         const previous = await this.lock(
           db,
           id,

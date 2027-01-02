@@ -86,7 +86,7 @@ export class CreateRemittanceServiceDto {
 
   @ApiPropertyOptional({
     enum: RemittanceRecipientMethod,
-    description: 'Required for scoped providers with recipient v2 enabled.',
+    description: 'Required for providers with configured recipient methods.',
   })
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsEnum(RemittanceRecipientMethod)

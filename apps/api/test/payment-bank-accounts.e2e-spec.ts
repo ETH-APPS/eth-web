@@ -73,12 +73,7 @@ describe('Payment bank account API', () => {
     }
   });
 
-  beforeEach(() => {
-    vi.stubEnv('REMITTANCE_REVIEW_ENABLED', 'false');
-  });
-
   afterEach(async () => {
-    vi.unstubAllEnvs();
     await db?.paymentBankAccount.deleteMany({
       where: {
         accountHolderName: {

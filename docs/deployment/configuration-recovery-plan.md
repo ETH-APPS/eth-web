@@ -142,20 +142,45 @@ privat menjadi pekerjaan berikutnya sebelum pemakaian jangka panjang.
 
 ## Credential dan rotasi
 
+**Transisi CRM placeholder → login (perubahan source, belum diterapkan):**
+tidak ada approval generik untuk rotasi credential. Helper hanya menerima
+penambahan pertama `NUXT_APP_SECRET` dari baseline legacy terverifikasi (satu
+jaringan gateway, tidak ada tiga key login) ke model login yang tervalidasi,
+jika recovery aktif dan file privat `/etc/eth-crm/<scope>/login-transition.approved`
+cocok persis dengan `<release-source-sha> <exact-legacy-image-id>` diikuti newline.
+Approval dibaca dari direktori root-owned dan diperiksa lagi sebelum swap. Ini
+bukan flag yang menonaktifkan guard: marker tidak berlaku pada login → login,
+tidak berlaku pada scope/SHA/image berbeda, dan tidak mengizinkan key tambahan
+atau perubahan credential CMS/API/web. Rotasi secret membutuhkan rencana
+maintenance tersendiri. Untuk rilis CRM tanpa recovery, upgrade hanya boleh
+dari model efektif login yang sama; transisi legacy ditolak.
+
+Snapshot legacy mempertahankan image ID, gateway, alias, env efektif dan nama
+container yang lama. Snapshot login mempertahankan juga jaringan egress scope
+dan secret efektif di berkas privat; replay tidak membuka ulang `crm.env` dan
+tidak mengganti file operator. Sesudah replay, probe legacy tidak meminta API;
+probe login memeriksa halaman, penolakan identitas anonim, dan `GET /health`
+pada API yang alamatnya cocok dengan endpoint project CMS environment tersebut.
+Lihat [langkah operator CRM](crm.md#operator-sebelum-staging).
+
 Image rollback tidak menjamin credential lama masih berlaku. Implementasi
 pertama tidak merotasi, mencabut atau memulihkan credential otomatis.
 
 - Buat klasifikasi eksplisit konfigurasi non-secret dan credential penting
   dari source; key tidak dikenal diperlakukan konservatif dan dilaporkan
   tanpa nilai. Perubahan nama key juga harus diperiksa, bukan hanya nilai.
-- `SPACES_AVATAR_PREFIX` adalah namespace objek non-secret khusus service API,
-  bukan pengecualian untuk seluruh `SPACES_*`. Saat membandingkan baseline dan
-  kandidat, nilai yang ada di keduanya harus persis `avatars/staging` untuk
-  staging atau `avatars/production` untuk production. Absennya key didukung
-  untuk versi lama, termasuk transisi penambahan/penghapusan; snapshot tetap
-  menyimpan konfigurasi runtime lama secara utuh. Prefix environment lain,
-  path tambahan/tidak valid, perubahan key ini pada service lain, credential
-  Spaces dan key tak dikenal tetap ditolak. Log hanya menyebut nama key.
+- Allowlist khusus API: `SPACES_AVATAR_PREFIX=avatars/<scope>`,
+  `SPACES_REMITTANCE_PREFIX=remittance/<scope>`,
+  `SPACES_REMITTANCE_LOGO_PREFIX=remittance-provider-logos/<scope>`, dan
+  `GOOGLE_WEB_CLIENT_ID` berupa satu ID Web OAuth Google (`[A-Za-z0-9_-]+`
+  diikuti `.apps.googleusercontent.com`). Ini namespace dan audience publik,
+  bukan credential dan bukan pengecualian untuk seluruh `SPACES_*`. Job
+  migration tetap memakai model env API yang identik. Nilai yang hadir pada
+  baseline atau kandidat harus valid, tanpa normalisasi. Key yang belum ada
+  pada versi lama didukung; snapshot mempertahankan nilai asli atau absennya
+  key, dan replay tidak membaca ulang `api.env`. Nilai kosong/salah scope,
+  credential Spaces/JWT, dan perubahan key tak dikenal tetap ditolak. Log tidak
+  mencetak nilai. Lihat [runbook operator API](cms-production.md#konfigurasi-api-remittance-dan-google-sebelum-rilis).
 - Jika credential kandidat berbeda dari runtime lama atau status rotasi tidak
   diketahui, tolak rilis dengan recovery aktif sebelum migration/swap. Jalankan
   rotasi melalui rencana maintenance tersendiri yang mendefinisikan credential
@@ -212,6 +237,12 @@ resource disposable lokal yang terisolasi dan bernama milik run.
   Penghapusan key juga diuji dengan rollback yang mengembalikan prefix lama.
   Prefix salah scope/path, penambahan di CMS, perubahan secret Spaces dan key
   Spaces tak dikenal ditolak sebelum migration/swap, tanpa mencetak nilainya.
+- Penambahan dua prefix remittance dan audience Google lulus untuk baseline
+  tanpa key. Replay diuji untuk baseline tanpa key dan untuk baseline dengan
+  audience lama yang berbeda dari kandidat. Prefix remittance lintas scope
+  atau salah bentuk, audience kosong atau berupa URL, dan audience di CMS
+  ditolak tanpa mutasi. Allowlist baru tidak mengizinkan perubahan JWT atau
+  credential Spaces.
 - API gagal, CMS gagal sesudah API baru hidup, web gagal sesudah CMS sukses,
   CRM gagal, bootstrap pertama, rerun SHA sama, dan kegagalan rollback sendiri.
 - Rotasi secret ditolak sebelum mutasi; password DB/provider tidak diubah.

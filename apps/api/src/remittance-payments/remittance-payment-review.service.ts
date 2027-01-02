@@ -3,7 +3,6 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -14,15 +13,11 @@ import {
   lockRemittanceBill,
   lockRemittancePayment,
   maxBillVerifiedTotal,
-  paymentLifecycleEnabled,
   RemittanceClock,
   sumVerifiedAmounts,
   topUpWindow,
 } from '../remittance-requests/remittance-bill.js';
-import {
-  canReviewCancelledPayment,
-  refundEnabled,
-} from './remittance-refund-state.js';
+import { canReviewCancelledPayment } from './remittance-refund-state.js';
 
 export const paymentVerified = 'PAYMENT_VERIFIED';
 export const paymentRejected = 'PAYMENT_REJECTED';
@@ -101,8 +96,6 @@ export class RemittancePaymentReviewService {
             });
           return replay.response;
         }
-        if (process.env.REMITTANCE_PAYMENT_REVIEW_ENABLED !== 'true')
-          throw new ServiceUnavailableException('Payment review is disabled');
         const location = await db.remittancePayment.findUnique({
           where: { id },
           select: { billId: true, bill: { select: { requestId: true } } },
@@ -184,7 +177,7 @@ export class RemittancePaymentReviewService {
         const topUpOpenedAt =
           cancelled || paid
             ? null
-            : verify && (paymentLifecycleEnabled() || bill.topUpOpenedAt)
+            : verify
               ? extendPaymentWindow(topUpWindow(bill), reviewedAt).openedAt
               : bill.topUpOpenedAt;
         const resubmissionDueAt =
@@ -203,12 +196,7 @@ export class RemittancePaymentReviewService {
           },
           select: paymentReviewSelect,
         });
-        if (
-          cancelled ||
-          bill.status !== billStatus ||
-          !paid ||
-          (verify && refundEnabled())
-        )
+        if (cancelled || bill.status !== billStatus || !paid || verify)
           await db.remittanceBill.update({
             where: { id: bill.id },
             data: {

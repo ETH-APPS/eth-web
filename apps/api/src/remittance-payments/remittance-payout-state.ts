@@ -1,4 +1,3 @@
-import { ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { RemittancePayoutStatus } from '../generated/prisma/enums.js';
 
@@ -6,17 +5,6 @@ export const payoutSuccess = { status: 'SUCCEEDED' } as const;
 export const payoutBlocking = {
   status: { in: ['PROCESSING', 'UNKNOWN', 'SUCCEEDED'] },
 } satisfies Prisma.RemittancePayoutAttemptWhereInput;
-
-export function payoutEnabled() {
-  return process.env.REMITTANCE_PAYOUT_ENABLED === 'true';
-}
-
-export function ensurePayoutEnabled() {
-  if (!payoutEnabled())
-    throw new ServiceUnavailableException(
-      'Manual payout recording is disabled',
-    );
-}
 
 export const payoutSelect = {
   id: true,
@@ -44,7 +32,7 @@ export function payoutState(
 ) {
   const { bill, processedById, failureReason, ...attempt } = row;
   const availableActions: string[] = [];
-  if (crm && actionable && payoutEnabled()) {
+  if (crm && actionable) {
     if (row.status === 'PROCESSING' || row.status === 'UNKNOWN')
       availableActions.push('SUCCEED_PAYOUT', 'FAIL_PAYOUT');
     if (row.status === 'PROCESSING')

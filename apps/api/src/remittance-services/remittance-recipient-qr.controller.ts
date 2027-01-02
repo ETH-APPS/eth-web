@@ -73,10 +73,6 @@ function QrUpload() {
           code: 'INTERNAL_ERROR',
           message: 'Internal Server Error',
         },
-        disabled: {
-          code: 'REMITTANCE_RECIPIENT_V2_DISABLED',
-          message: 'Internal Server Error',
-        },
       },
     }),
     ApiErrorResponse(400, {

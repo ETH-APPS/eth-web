@@ -740,7 +740,7 @@ export class ArticleController {
   @ApiTags('Articles')
   @ApiOperation({
     summary:
-      'Replace an article you authored (full payload, same rules as create; the published slug is immutable)',
+      'Replace an article as a CMS team member (full payload; original author and published slug are preserved)',
     description:
       'Omit faq to preserve it or send null to clear it. Omit scheduledAt to keep the publication time; a future scheduledAt is only accepted before publication (409 ARTICLE_ALREADY_PUBLISHED otherwise).',
   })
@@ -780,7 +780,7 @@ export class ArticleController {
   @ApiTags('Articles')
   @ApiOperation({
     summary:
-      'Read the full detail of your own scheduled or published article by ID',
+      'Read the full detail of any scheduled or published article as a CMS team member',
   })
   @ApiDataResponse(200, CmsArticleDetailResponseDto)
   @ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
@@ -796,9 +796,11 @@ export class ArticleController {
 
   @Get('cms/articles')
   @CmsAccess()
+  @Header('Cache-Control', 'private, no-store')
   @ApiTags('Articles')
   @ApiOperation({
-    summary: 'List your published articles, scheduled articles and drafts',
+    summary:
+      "List all authors' published articles, scheduled articles and drafts for the CMS team",
     description:
       'Search title or tag name literally, ignoring case. Category, tag and author slug filters combine with AND. Ordered by updatedAt DESC, id DESC, status DESC. Statistics use the same filters as items; all reads use one database snapshot.',
   })
@@ -817,7 +819,8 @@ export class ArticleController {
   @CmsAccess()
   @ApiTags('Articles')
   @ApiOperation({
-    summary: 'Delete an article you authored; uploaded media files are kept',
+    summary:
+      'Delete any article as a CMS team member; uploaded media files are kept',
     description:
       'An article referenced by glossary entries cannot be deleted (409 ARTICLE_USED_BY_GLOSSARY). Detach or move their target, or delete those entries first.',
   })
@@ -863,9 +866,11 @@ export class ArticleController {
 
   @Get('cms/article-drafts')
   @CmsAccess()
+  @Header('Cache-Control', 'private, no-store')
   @ApiTags('Article drafts')
   @ApiOperation({
-    summary: 'List your drafts, most recently edited first (without payload)',
+    summary:
+      'List all team drafts, most recently edited first (without payload)',
   })
   @ApiDataResponse(200, ArticleDraftSummaryResponseDto, true)
   listDrafts(@CurrentUser() user: AuthUser) {
@@ -874,8 +879,9 @@ export class ArticleController {
 
   @Get('cms/article-drafts/:id')
   @CmsAccess()
+  @Header('Cache-Control', 'private, no-store')
   @ApiTags('Article drafts')
-  @ApiOperation({ summary: 'Open one of your drafts with its full payload' })
+  @ApiOperation({ summary: 'Open any team draft with its full payload' })
   @ApiDataResponse(200, ArticleDraftResponseDto)
   @ApiErrorResponse(404, {
     cases: { notFound: notFoundExample('Draft not found') },
@@ -978,7 +984,7 @@ export class ArticleController {
   @ApiTags('Article drafts')
   @ApiOperation({
     summary:
-      'Start a revision draft from a published article you authored. Returns the existing revision draft if there already is one. The live article is untouched until the draft is published',
+      'Start or continue a shared revision draft while preserving the article author. The live article is untouched until the draft is published',
   })
   @ApiDataResponse(200, ArticleDraftResponseDto)
   @ApiErrorResponse(404, {

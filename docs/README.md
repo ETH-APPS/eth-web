@@ -70,6 +70,7 @@ batas bukti dan backlog; dokumen fase/audit lama tetap catatan pada waktunya.
 | [cms/00-phases.md](cms/00-phases.md) | Fase UI, sesi, create, dan rilis dashboard CMS; beberapa catatan branch lama bersifat riwayat. |
 | [cms/01-frontend-plan.md](cms/01-frontend-plan.md) | Struktur halaman CMS, integrasi form, HTTP, dan sesi. |
 | [cms/02-deployment-plan.md](cms/02-deployment-plan.md) | Checklist serta catatan rinci bootstrap CMS/API/database. Baca status terbaru di bagian atas. |
+| [cms/06-dashboard-api-handoff.md](cms/06-dashboard-api-handoff.md) | Kontrak dashboard lintas penulis, definisi hitungan/perubahan terbaru, akses kolaboratif artikel, dan handoff consumer CMS. |
 
 ## Glosarium
 

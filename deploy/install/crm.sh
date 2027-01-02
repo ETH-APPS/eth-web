@@ -62,7 +62,7 @@ for scope in staging production; do
   install -d -o root -g root -m 0755 "/etc/eth-crm/$scope"
   env -i HOME=/root PATH="$PATH" IMAGE_TAG="$revision" docker compose \
     --profile "crm-$scope" --project-name "eth-crm-$scope" --env-file /dev/null \
-    --file "$candidate/crm-$scope.compose.yaml" config --quiet
+    --file "$candidate/crm-$scope.compose.yaml" config --no-env-resolution --quiet
 done
 backup="/var/lib/eth-release/crm-bootstrap-backups/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 install -d -o root -g root -m 0700 "$backup"

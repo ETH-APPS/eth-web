@@ -67,15 +67,6 @@ export class RemittanceServiceController {
   }
 
   @Post()
-  @ApiErrorResponse(503, {
-    description: 'REMITTANCE_RECIPIENT_V2_DISABLED',
-    cases: {
-      recipientWritesDisabled: {
-        code: 'REMITTANCE_RECIPIENT_V2_DISABLED',
-        message: 'Internal Server Error',
-      },
-    },
-  })
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: 'Save a recipient on an active provider',
@@ -101,15 +92,6 @@ export class RemittanceServiceController {
   }
 
   @Patch(':id')
-  @ApiErrorResponse(503, {
-    description: 'REMITTANCE_RECIPIENT_V2_DISABLED',
-    cases: {
-      recipientWritesDisabled: {
-        code: 'REMITTANCE_RECIPIENT_V2_DISABLED',
-        message: 'Internal Server Error',
-      },
-    },
-  })
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: 'Edit my saved recipient',

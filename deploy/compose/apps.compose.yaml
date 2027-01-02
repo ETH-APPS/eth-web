@@ -153,10 +153,14 @@ services:
     profiles: [crm-staging]
     container_name: eth-staging-crm-1
     image: eth-crm:${IMAGE_TAG:?IMAGE_TAG must be set}
+    env_file:
+      - path: ${CRM_STAGING_ENV_FILE:-/etc/eth-crm/staging/crm.env}
+        required: true
     restart: unless-stopped
     networks:
       gateway:
         aliases: [crm-staging]
+      crm-staging-api: {}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -172,10 +176,14 @@ services:
     profiles: [crm-production]
     container_name: eth-prod-crm-1
     image: eth-crm:${IMAGE_TAG:?IMAGE_TAG must be set}
+    env_file:
+      - path: ${CRM_PRODUCTION_ENV_FILE:-/etc/eth-crm/production/crm.env}
+        required: true
     restart: unless-stopped
     networks:
       gateway:
         aliases: [crm-production]
+      crm-production-api: {}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -192,6 +200,12 @@ volumes:
   postgres_data:
 
 networks:
+  crm-staging-api:
+    external: true
+    name: eth-cms-staging_egress
+  crm-production-api:
+    external: true
+    name: eth-cms-production_egress
   internal:
     internal: true
   egress:

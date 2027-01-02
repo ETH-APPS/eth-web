@@ -16,8 +16,6 @@ import type {
 import {
   mergeRecipient,
   recipientFields,
-  recipientV2Enabled,
-  requireRecipientV2,
   validateRecipient,
 } from './remittance-recipient.js';
 
@@ -84,10 +82,9 @@ export class RemittanceServiceService {
     const saved = await this.prisma.$transaction(async (db) => {
       const provider = await requireActiveProvider(db, input.providerId);
       const recipient = mergeRecipient(input, {}, false);
-      if (recipient.recipientMethod) requireRecipientV2();
       await validateRecipient(db, customerId, recipient, {
         supportedMethods: provider.supportedRecipientMethods,
-        requireMethod: recipientV2Enabled(),
+        requireMethod: true,
       });
       return db.remittanceService.create({
         data: {
@@ -126,11 +123,9 @@ export class RemittanceServiceService {
         Boolean(newProviderId),
       );
       const recipient = mergeRecipient(input, previous, Boolean(newProviderId));
-      if (recipient.recipientMethod || previous.recipientMethod)
-        requireRecipientV2();
       await validateRecipient(db, customerId, recipient, {
         supportedMethods: provider.supportedRecipientMethods,
-        requireMethod: recipientV2Enabled(),
+        requireMethod: true,
       });
 
       return db.remittanceService.update({

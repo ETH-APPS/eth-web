@@ -15,7 +15,6 @@ import { Prisma } from '../generated/prisma/client.js';
 import { fieldValidationException } from '../http/validation-exception.js';
 import { MAX_IMAGE_BYTES, validateImage } from '../media/validate-image.js';
 import {
-  ensurePaymentLifecycleEnabled,
   lockRemittanceBill,
   lockRemittancePayment,
   replacementWindow,
@@ -111,12 +110,11 @@ export class RemittancePaymentService {
 
   async beforeUpload(actorId: string, billId: string, key: string) {
     const bill = await this.ownedBill(this.db, actorId, billId);
-    // Replays must not be gated by the current Bill state or the write flag.
+    // Replays must not be gated by the current Bill state.
     if (
       await this.idempotency(this.db, actorId, `payment-submit:${billId}`, key)
     )
       return;
-    this.ensureSubmitEnabled();
     ensurePayable(bill);
   }
 
@@ -141,13 +139,6 @@ export class RemittancePaymentService {
         message: 'Idempotency-Key is already used with a different payload',
       });
     return existing.response;
-  }
-
-  private ensureSubmitEnabled() {
-    if (process.env.REMITTANCE_PAYMENT_SUBMIT_ENABLED !== 'true')
-      throw new ServiceUnavailableException(
-        'Payment proof submission is disabled',
-      );
   }
 
   private async activeAccount(db: Prisma.TransactionClient, id: string) {
@@ -178,7 +169,6 @@ export class RemittancePaymentService {
       files,
       receiptFields: [accountId],
       prepare: async () => {
-        this.ensureSubmitEnabled();
         ensurePayable(bill);
         ensureReceiptInPaymentWindow(bill, receivedAt);
         await this.activeAccount(this.db, accountId);
@@ -189,7 +179,6 @@ export class RemittancePaymentService {
         if (current.requestId !== bill.requestId)
           throw new ConflictException('Bill changed during submission');
         // Do not recalculate receipt eligibility after a concurrent window extension.
-        this.ensureSubmitEnabled();
         ensurePayable(current);
         await db.$queryRaw`SELECT id FROM "PaymentBankAccount" WHERE id = ${accountId}::uuid FOR SHARE`;
         const snapshot = await this.activeAccount(db, accountId);
@@ -252,8 +241,6 @@ export class RemittancePaymentService {
     const payment = await this.ownedPayment(this.db, actorId, id);
     if (await this.idempotency(this.db, actorId, `payment-resubmit:${id}`, key))
       return;
-    ensurePaymentLifecycleEnabled();
-    this.ensureSubmitEnabled();
     ensurePayable(payment.bill);
     if (payment.status !== 'REJECTED')
       throw new ConflictException(
@@ -271,8 +258,6 @@ export class RemittancePaymentService {
   ) {
     const payment = await this.ownedPayment(this.db, actorId, id);
     const ensureReplaceable = (row: typeof payment) => {
-      ensurePaymentLifecycleEnabled();
-      this.ensureSubmitEnabled();
       ensurePayable(row.bill);
       if (
         row.status !== 'REJECTED' ||

@@ -15,7 +15,129 @@ terbaru. File VM bernama `named-tunnel.http2.compose.yaml` kini berisi override 
 Transport source juga sudah QUIC; nama container dan image template tetap
 berbeda dari runtime VM, sesuai batas keselarasan dalam runbook tersebut.
 
-## Status akses — 4 Desember 2026
+## Login CRM — perubahan source, belum diterapkan
+
+| Environment | `crm.env` (root:root `0600`) | `NUXT_CRM_ORIGIN` | Jaringan API |
+| --- | --- | --- | --- |
+| Staging | `/etc/eth-crm/staging/crm.env` | `https://crm-staging.ethcargoindo.com` | `eth-cms-staging_egress` |
+| Production | `/etc/eth-crm/production/crm.env` | `https://crm.ethcargoindo.com` | `eth-cms-production_egress` |
+
+Kedua file wajib berisi tepat tiga key: `NUXT_API_BASE_URL=http://api:3001`,
+`NUXT_CRM_ORIGIN` sesuai tabel, dan `NUXT_APP_SECRET` acak minimal 32 karakter.
+Pakai secret berbeda untuk CRM staging, CRM production, dan CMS. Tidak ada
+fallback localhost pada release: file dan konfigurasi efektif diperiksa sebelum
+swap. CRM juga tetap di `eth-web_default` dengan alias existing, tanpa port host,
+mount database, atau jaringan internal PostgreSQL. Installer hanya memvalidasi
+struktur Compose tanpa membaca/membuat env atau mengganti container.
+
+### Review independen lokal
+
+Source Compose, preflight, probe, isolasi network, approval secret pertama,
+snapshot privat dan replay legacy/login diperiksa tanpa temuan revisi.
+Reviewer mengulang tes: 23 skenario CRM legacy, 10 installer, suite recovery
+(84 skenario deployment/recovery, 12 tes paket dan round-trip Compose nyata
+v5.8.1), regresi CMS/stack termasuk dump/restore PostgreSQL 17 disposable,
+Compose parity, runtime nama container, serta 71 tes storage lifecycle.
+Seluruhnya lulus. CRM typecheck, build, dan 13 tes HTTP auth juga lulus;
+tes browser tidak diulang pada review deployment ini. Sintaks Bash/Node,
+diff staged/unstaged dan tautan dokumentasi diperiksa.
+
+Semua pengujian memakai resource lokal disposable dan fixture sintetis, tanpa
+akses VM, env/secret operasional atau deployment. Kondisi baseline, snapshot,
+approval dan network VM tetap harus diverifikasi operator. Review ini tidak
+memprovision env atau menyetujui promosi staging/production secara otomatis.
+
+### Operator sebelum staging
+
+1. Jeda pemicu rilis, tunggu pekerjaan aktif selesai, dan siapkan window review.
+   Gunakan launcher v2 dan recovery yang sudah diterima; jangan mematikan guard.
+   Periksa marker `ready`, opsi `docker compose config --no-env-resolution`,
+   `/usr/bin/python3`, baseline healthy, dan tidak ada `in-flight.json`. Jangan
+   menghapus journal atau menimpa Compose lama. Pastikan paket recovery `current`
+   cocok dengan runtime lama. Jika pointer belum ada, pertahankan Compose lokal
+   atau bundle lama yang tepercaya; helper harus bisa mencocokkannya dengan
+   runtime. Pertahankan juga exact image ID lama. Metadata/paket bersifat privat:
+   jangan menempelkan resolved Compose atau `.Config.Env` ke log review.
+2. Setelah source SHA staging diketahui dan disetujui, provision env dan approval
+   di bawah sebagai operator root, bukan sebagai runner. Gunakan lock rilis yang
+   sama; input `release_sha` harus persis SHA HEAD staging yang akan dipakai
+   launcher (bukan SHA `dev`). Contoh berikut **hanya untuk file pertama dan
+   baseline placeholder yang sudah diperiksa**, tidak menimpa file existing:
+
+   ```bash
+   sudo flock -n /run/lock/eth-release-deploy.lock /bin/bash
+   set -euo pipefail
+   umask 077
+   scope=staging
+   origin=https://crm-staging.ethcargoindo.com
+   dir="/etc/eth-crm/$scope"
+   read -r -p 'Reviewed release branch SHA: ' release_sha
+   [[ "$release_sha" =~ ^[0-9a-f]{40}$ ]]
+   baseline=$(docker ps --filter "label=com.docker.compose.project=eth-crm-$scope" \
+     --filter "label=com.docker.compose.service=crm-$scope" --format '{{.ID}}')
+   [[ "$baseline" =~ ^[0-9a-f]+$ ]]
+   docker inspect --format '{{.State.Health.Status}} {{json .NetworkSettings.Networks}}' "$baseline"
+   [[ "$(docker inspect --format '{{.State.Health.Status}}' "$baseline")" == healthy ]]
+   [[ "$(docker inspect --format '{{len .NetworkSettings.Networks}}' "$baseline")" == 1 ]]
+   old_image=$(docker inspect --format '{{.Image}}' "$baseline")
+   [[ "$old_image" =~ ^sha256:[0-9a-f]{64}$ ]]
+   docker image inspect --format '{{.Id}}' "$old_image"
+   docker network inspect --format '{{.Name}}' "eth-cms-${scope}_egress"
+   stat -c '%U:%G %a %n' "$dir" "$dir/ready"
+   set -o noclobber
+   secret=$(openssl rand -base64 48)
+   printf 'NUXT_API_BASE_URL=http://api:3001\nNUXT_CRM_ORIGIN=%s\nNUXT_APP_SECRET=%s\n' \
+     "$origin" "$secret" > "$dir/crm.env"
+   unset secret
+   printf '%s %s\n' "$release_sha" "$old_image" > "$dir/login-transition.approved"
+   stat -c '%U:%G %a %n' "$dir/crm.env" "$dir/login-transition.approved"
+   exit
+   ```
+
+   Keluar dari shell tersebut untuk melepas lock sebelum menjalankan workflow.
+   Jangan menyalakan tracing shell. Jika file sudah ada, hentikan dan minta review;
+   jangan mengganti secret untuk memenuhi command. Pada instalasi kosong yang
+   benar-benar tidak memiliki predecessor, hanya `crm.env` yang diperlukan.
+3. Setelah merge, tetap tahan job rilis otomatis sampai approval untuk SHA merge
+   aktual terpasang. Lanjutkan workflow staging normal setelah preflight seluruh
+   komponen siap. Jangan menjalankan installer pada instalasi existing untuk
+   transisi. Helper v2 menyimpan snapshot baseline **sebelum** mengganti service;
+   bila model, image, approval, atau env tidak dapat dibuktikan, rilis berhenti.
+
+### Setelah staging
+
+Jalankan pemeriksaan berikut tanpa menyertakan cookie atau akun operasional:
+
+```bash
+base=https://crm-staging.ethcargoindo.com
+curl -fsS "$base/api/health"
+for path in / /login /api/auth/me; do
+  curl -sS -o /dev/null -w '%{http_code}\n' "$base$path"
+done
+```
+
+Harapkan `200`, `200`, `401` untuk tiga rute terakhir. Browser anonim pada `/`
+harus diarahkan ke `/login`; HTML `200` bukan bukti autentikasi (SSR off).
+Periksa metadata `accepted`, image ID, tidak ada journal tertinggal, dan API
+probe scope yang benar. Setelah penerimaan, operator mengarsipkan atau menghapus
+file approval di bawah lock; jangan menghapus paket recovery. Jika rilis gagal,
+ikuti [runbook recovery](configuration-recovery-plan.md); jangan retry bila
+journal belum selesai. Rollback placeholder yang sukses tetap menghasilkan
+status rilis gagal.
+
+### Persiapan production setelah staging diterima
+
+Ulangi review baseline, provisioning pertama, dan approval dengan
+`scope=production`, `origin=https://crm.ethcargoindo.com`, secret baru yang
+berbeda, dan SHA HEAD `main` yang telah disetujui. Production harus memakai
+**image ID staging yang sudah diterima** untuk source tree yang sama, tanpa
+rebuild. Ulangi probe HTTPS pada hostname production. Review/provisioning prefix
+remittance dan Google mengikuti [runbook API](cms-production.md#konfigurasi-api-remittance-dan-google-sebelum-rilis).
+Site origin CMS (jika ada pada paket CMS yang
+dipromosikan) adalah pekerjaan konfigurasi terpisah. Jangan memasukkannya ke env
+CRM atau melewati guard API/CMS untuk meloloskan stack.
+
+## Riwayat akses placeholder — 4 Desember 2026
 
 Source CI/CD sudah tersedia di repository. **CRM staging dan production sudah
 dapat diakses melalui HTTPS. Gangguan Cloudflare sesekali sedang didiagnosis.**
@@ -26,9 +148,9 @@ Hostname yang disetujui pengguna:
 | Staging | `crm-staging.ethcargoindo.com` | `eth-crm-staging` / `crm-staging` |
 | Production | `crm.ethcargoindo.com` | `eth-crm-production` / `crm-production` |
 
-CRM masih menampilkan **Segera hadir** pada `/` dan `/login`. Tidak memerlukan
-secret, API, database, atau migration. Nantinya CRM memakai API/database CMS
-pada environment yang sama; database staging dan production tetap terpisah.
+Pada checkpoint tersebut CRM menampilkan **Segera hadir** pada `/` dan `/login`
+tanpa env atau jaringan API. Ini konfigurasi historis yang didukung sebagai
+target rollback, bukan konfigurasi kandidat login.
 
 ### Progres VM yang sudah terverifikasi
 
@@ -154,13 +276,13 @@ Browser membuka crm-staging.ethcargoindo.com atau crm.ethcargoindo.com
   → Named Tunnel existing dari VM kantor
   → cloudflared pada eth-web_default
   → http://crm-staging:3000 atau http://crm-production:3000
-  → halaman Segera hadir
+  → shell Nuxt; browser anonim diarahkan ke /login
 ```
 
 Domain sendiri tetap bisa memakai Named Tunnel. Jalur ini tidak memerlukan A
-record ke IP publik VM atau pembukaan port inbound 80/443. CRM hanya terhubung ke
-network Docker existing `eth-web_default`, tanpa published port host atau network
-database/API. HTTPS publik ditangani Cloudflare; HTTP origin langsung ke CRM.
+record ke IP publik VM atau pembukaan port inbound 80/443. CRM terhubung ke
+`eth-web_default` dan jaringan API sesuai environment, tanpa published port host
+atau jaringan database. HTTPS publik ditangani Cloudflare; HTTP origin langsung ke CRM.
 Sejak 6 Desember 2026 kedua route sudah dipindah dan diuji tanpa Caddy.
 Noindex untuk halaman, health, dan aset berasal dari aplikasi; lihat
 [catatan cutover](direct-tunnel-cutover-plan.md).

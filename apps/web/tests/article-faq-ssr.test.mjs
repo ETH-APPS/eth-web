@@ -14,6 +14,11 @@ const authorArticle = (author, slug) => ({
 })
 const nofollowLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer nofollow">Referensi pilihan</a>'
 const ordinaryLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Referensi biasa</a>'
+const sponsoredLink = '<a href="https://example.test/paid" target="_blank" rel="noopener noreferrer sponsored">Referensi sponsor</a>'
+const qualifiedLink = '<a href="/artikel/kedua" target="_blank" rel="noopener noreferrer nofollow sponsored">Referensi sponsor nofollow</a>'
+const adjustableLinks = ['', 'noopener', 'noreferrer', 'sponsored', 'nofollow sponsored']
+  .map(rel => `<a href="/artikel/kedua" target="_blank" rel="${rel}">Pilihan atribut ${rel || 'kosong'}</a>`)
+const bodyLinks = [nofollowLink, ordinaryLink, sponsoredLink, qualifiedLink, ...adjustableLinks].join(' ')
 const mobileMedia = { id: 'mobile', kind: 'BANNER_ILLUSTRATION', url: '/banner-mobile.webp', mimeType: 'image/webp', sizeBytes: 1024, width: 480, height: 280 }
 const answer = '<p><strong>Tebal</strong> dan <em>miring</em> — 中文 📦<br>Baris kedua</p>'
   + '<ul><li><a href="/artikel/kedua" target="_blank" rel="noopener noreferrer">Internal</a></li></ul>'
@@ -53,7 +58,7 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
       seoTitle: `SEO ${slug}`, seoDescription: 'Deskripsi fixture', seoKeywords: ['logistik'],
       publishedAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-02T00:00:00Z',
       cover, coverImageAlt: 'Sampul fixture', tags: [], keyPoints: [],
-      bodyHtml: `<h2>Bagian isi fixture</h2><p>Isi artikel tetap tampil. ${nofollowLink} ${ordinaryLink}</p><h3>Subbagian isi fixture</h3>`,
+      bodyHtml: `<h2>Bagian isi fixture</h2><p>Isi artikel tetap tampil. ${bodyLinks}</p><h3>Subbagian isi fixture</h3>`,
       author: slug === 'kedua' ? baariq : widya,
       banner: { id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover },
     }
@@ -113,7 +118,7 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   const section = html => html.match(/<section id="article-faq"[^>]*>[\s\S]*?<\/section>/)?.[0]
   const html = await read('pertama')
   assert.match(html, /<img[^>]*src="https:\/\/media\.example\.test\/widya\.webp"[^>]*alt="Foto profil Widya Nuraini"/)
-  assert.ok(html.includes(`<h2 id="article-section-1">Bagian isi fixture</h2><p>Isi artikel tetap tampil. ${nofollowLink} ${ordinaryLink}</p>`))
+  assert.ok(html.includes(`<h2 id="article-section-1">Bagian isi fixture</h2><p>Isi artikel tetap tampil. ${bodyLinks}</p>`))
   const faq = section(html)
   assert.ok(faq)
   assert.match(faq, /<section\b[^>]*aria-labelledby="article-faq-title"/)
@@ -220,7 +225,9 @@ test('published FAQ renders in raw article HTML with existing metadata and HTTP 
   const bff = await fetch(`${origin}/api/articles/pertama`)
   assert.equal(bff.status, 200)
   assert.equal(bff.headers.get('cache-control'), 'no-store')
-  assert.equal((await bff.json()).data.faq.subtitle, subtitle)
+  const bffArticle = (await bff.json()).data
+  assert.equal(bffArticle.faq.subtitle, subtitle)
+  assert.ok(bffArticle.bodyHtml.includes(bodyLinks))
 
   await t.test('legacy author URLs redirect in one hop to canonical profiles and search', async () => {
     const get = path => fetch(origin + path, { redirect: 'manual' })

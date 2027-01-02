@@ -4,7 +4,6 @@ import type { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { fieldValidationException } from '../http/validation-exception.js';
 import { idempotencyKeyPattern } from './remittance-request.dto.js';
-import { ensurePaymentLifecycleEnabled } from './remittance-bill.js';
 
 export function requireRemittanceKey(key: unknown) {
   if (typeof key !== 'string' || !idempotencyKeyPattern.test(key))
@@ -16,15 +15,12 @@ export function requireRemittanceKey(key: unknown) {
   return key;
 }
 
-export { remittanceMutation as lifecycleMutation };
-
 export function remittanceMutation(
   prisma: PrismaService,
   key: { actorId: string; scope: string; key: string },
   resource: { resourceType: string; resourceId: string },
   payload: Prisma.InputJsonValue,
   apply: (db: Prisma.TransactionClient) => Promise<Prisma.InputJsonObject>,
-  ensureEnabled = ensurePaymentLifecycleEnabled,
 ) {
   const requestFingerprint = createHash('sha256')
     .update(JSON.stringify(payload))
@@ -43,7 +39,6 @@ export function remittanceMutation(
           });
         return replay.response;
       }
-      ensureEnabled();
       const response = await apply(db);
       await db.remittanceIdempotency.create({
         data: { ...key, ...resource, requestFingerprint, response },

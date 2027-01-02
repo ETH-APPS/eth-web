@@ -2,6 +2,7 @@ import {
   ApiProperty,
   ApiPropertyOptional,
   IntersectionType,
+  OmitType,
 } from '@nestjs/swagger';
 import { Transform, Type, type TransformFnParams } from 'class-transformer';
 import {
@@ -43,6 +44,7 @@ export const idempotencyKeyPattern = /^[A-Za-z0-9._~-]{1,128}$/;
 export const RemittanceCustomerStatus = {
   PENDING_REVIEW: 'PENDING_REVIEW',
   WAITING_PAYMENT: 'WAITING_PAYMENT',
+  WAITING_PAYMENT_REVIEW: 'WAITING_PAYMENT_REVIEW',
   PROCESSING: 'PROCESSING',
   NEEDS_ACTION: 'NEEDS_ACTION',
   SUCCESS: 'SUCCESS',
@@ -50,6 +52,12 @@ export const RemittanceCustomerStatus = {
   CANCELLED: 'CANCELLED',
 } as const;
 export type RemittanceCustomerStatus = keyof typeof RemittanceCustomerStatus;
+const customerStatusProperty = {
+  enum: RemittanceCustomerStatus,
+  example: RemittanceCustomerStatus.WAITING_PAYMENT_REVIEW,
+  description:
+    'Effective customer status at serverTime. WAITING_PAYMENT_REVIEW means an unpaid active Bill has proof awaiting CS verification, even after the deadline. PROCESSING means the Bill is paid but payout has not succeeded. PENDING_REVIEW means the Request itself is under review.',
+};
 
 export class RemittanceReviewVersionDto {
   @ApiProperty({ type: 'integer', minimum: 1, maximum: 2147483647 })
@@ -158,11 +166,7 @@ export class RemittanceRequestQueryDto {
   @IsEnum(RemittanceRequestStatus)
   status?: RemittanceRequestStatus;
 
-  @ApiPropertyOptional({
-    enum: RemittanceCustomerStatus,
-    description:
-      'Effective customer status at serverTime; an unpaid Bill expires at expiresAt.',
-  })
+  @ApiPropertyOptional(customerStatusProperty)
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsEnum(RemittanceCustomerStatus)
   customerStatus?: RemittanceCustomerStatus;
@@ -321,7 +325,7 @@ class RemittanceBillDetailDto extends RemittanceBillCardDto {
 }
 
 export class RemittanceRequestCardDto extends RemittanceRequestFieldsDto {
-  @ApiProperty({ enum: RemittanceCustomerStatus })
+  @ApiProperty(customerStatusProperty)
   customerStatus!: RemittanceCustomerStatus;
   @ApiProperty({ type: () => RemittanceBillCardDto, nullable: true })
   bill!: RemittanceBillCardDto | null;
@@ -338,7 +342,7 @@ class RecreateRemitDto {
 export class RemittanceRequestDetailDto extends RemittanceRequestDetailsDto {
   @ApiProperty({ type: RecreateRemitDto, nullable: true })
   recreateRemit!: RecreateRemitDto | null;
-  @ApiProperty({ enum: RemittanceCustomerStatus })
+  @ApiProperty(customerStatusProperty)
   customerStatus!: RemittanceCustomerStatus;
   @ApiProperty({ type: () => RemittanceBillDetailDto, nullable: true })
   bill!: RemittanceBillDetailDto | null;
@@ -352,7 +356,7 @@ export class RemittanceRequestDetailDto extends RemittanceRequestDetailsDto {
     type: [String],
     example: [],
     description:
-      'Lifecycle actions available to this reader at serverTime. Mutations recheck eligibility.',
+      'Actions based on transaction state, serverTime, and customer or CRM access. Mutations recheck eligibility.',
   })
   availableActions!: string[];
 }
@@ -384,6 +388,46 @@ export class CrmRemittanceRequestDetailDto extends RemittanceRequestDetailDto {
   previewTotalPayableIdr!: string | null;
   @ApiProperty({ type: () => [RemittanceActivityDto] })
   activities!: RemittanceActivityDto[];
+}
+
+class RemittanceRequestReadProviderDto extends RemittanceProviderSnapshotDto {
+  @ApiProperty({
+    type: String,
+    format: 'uri',
+    nullable: true,
+    example: 'https://cdn.example.test/remittance-providers/example.webp',
+    description: 'Current public master logo, or null when unavailable.',
+  })
+  logoUrl!: string | null;
+}
+
+class RemittanceRequestReadRecipientDto extends OmitType(
+  RemittanceRecipientSnapshotDto,
+  ['provider'],
+) {
+  @ApiProperty({
+    type: () => RemittanceRequestReadProviderDto,
+    nullable: true,
+    description:
+      'Transaction snapshot identity; null if not captured in legacy data.',
+  })
+  provider!: RemittanceRequestReadProviderDto | null;
+}
+
+export class RemittanceRequestReadDetailDto extends OmitType(
+  RemittanceRequestDetailDto,
+  ['recipientData'],
+) {
+  @ApiProperty({ type: () => RemittanceRequestReadRecipientDto })
+  recipientData!: RemittanceRequestReadRecipientDto;
+}
+
+export class CrmRemittanceRequestReadDetailDto extends OmitType(
+  CrmRemittanceRequestDetailDto,
+  ['recipientData'],
+) {
+  @ApiProperty({ type: () => RemittanceRequestReadRecipientDto })
+  recipientData!: RemittanceRequestReadRecipientDto;
 }
 
 class RemittanceRequestPaginationDto {

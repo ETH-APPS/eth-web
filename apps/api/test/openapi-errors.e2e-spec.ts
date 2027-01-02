@@ -100,7 +100,6 @@ const compatibleCodes: Record<string, readonly string[]> = {
     'RMB_RATE_UNAVAILABLE',
     'RMB_RATE_EXPIRED',
     'AVATAR_STORAGE_UNAVAILABLE',
-    'REMITTANCE_RECIPIENT_V2_DISABLED',
   ],
 };
 
@@ -125,6 +124,7 @@ describe('OpenAPI error examples', () => {
     const doc = (
       await request(app.getHttpServer()).get('/docs-json').expect(200)
     ).body as OpenAPIObject;
+    expect(JSON.stringify(doc)).not.toMatch(/REMITTANCE_[A-Z_]+_DISABLED/);
     const failures: string[] = [];
     let operationCount = 0;
     const statuses = new Set<string>();
@@ -197,13 +197,8 @@ describe('OpenAPI error examples', () => {
               const domainConflict =
                 status === '409' &&
                 /^(?:ARTICLE_|REMITTANCE_)[A-Z_]+$/.test(error.code);
-              const remittanceUnavailable =
-                status === '503' &&
-                /^REMITTANCE_[A-Z_]+_DISABLED$/.test(error.code);
               expect(
-                compatibleCodes[status]?.includes(error.code) ||
-                  domainConflict ||
-                  remittanceUnavailable,
+                compatibleCodes[status]?.includes(error.code) || domainConflict,
                 `unexpected code ${error.code}`,
               ).toBe(true);
               if (status !== '400')

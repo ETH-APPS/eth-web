@@ -36,6 +36,7 @@ const optionalEmptyToOmit = new Set(['seoTitle', 'seoDescription', 'bannerId']);
 
 const draftSummarySelect = {
   id: true,
+  authorId: true,
   articleId: true,
   title: true,
   version: true,
@@ -95,16 +96,15 @@ export class ArticleDraftService {
     return toDraftResponse(draft);
   }
 
-  async listDrafts(authorId: string) {
+  async listDrafts(_actorId: string) {
     return this.prisma.articleDraft.findMany({
-      where: { authorId },
       select: draftSummarySelect,
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
     });
   }
 
-  async getDraft(authorId: string, draftId: string) {
-    const draft = await this.findOwnedDraftOrThrow(authorId, draftId);
+  async getDraft(_actorId: string, draftId: string) {
+    const draft = await this.findDraftOrThrow(draftId);
     const payload = draftPayloadObject(draft.payload);
     const bodyHtml =
       typeof payload.bodyHtml === 'string' ? payload.bodyHtml : '';
@@ -118,7 +118,7 @@ export class ArticleDraftService {
       if (isUUID(match[1], '4')) mediaIds.add(match[1]);
     const media = mediaIds.size
       ? await this.prisma.mediaAsset.findMany({
-          where: { id: { in: [...mediaIds] }, uploadedById: authorId },
+          where: { id: { in: [...mediaIds] } },
         })
       : [];
     const mediaById = new Map(media.map((item) => [item.id, item]));
@@ -170,7 +170,7 @@ export class ArticleDraftService {
 
   /** Autosave / simpan: replace payload penuh dengan optimistic locking. */
   async updateDraft(
-    authorId: string,
+    _actorId: string,
     draftId: string,
     input: UpdateArticleDraftDto,
   ) {
@@ -180,7 +180,7 @@ export class ArticleDraftService {
         await lockArticleMediaReferences(db, 'write-reference');
         if (input.faq === undefined) {
           const existing = await db.articleDraft.findUniqueOrThrow({
-            where: { id: draftId, authorId, version: input.version },
+            where: { id: draftId, version: input.version },
             select: { payload: true },
           });
           const previous = existing.payload;
@@ -194,7 +194,7 @@ export class ArticleDraftService {
           }
         }
         return db.articleDraft.update({
-          where: { id: draftId, authorId, version: input.version },
+          where: { id: draftId, version: input.version },
           data: {
             title: draftTitleOf(payload),
             payload,
@@ -208,17 +208,17 @@ export class ArticleDraftService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2025'
       ) {
-        // 404 kalau draft tidak ada / bukan milik user, selain itu 409.
-        await this.findOwnedDraftOrThrow(authorId, draftId);
+        // A missing draft is 404; an existing stale version is 409.
+        await this.findDraftOrThrow(draftId);
         throw this.draftVersionConflict();
       }
       throw error;
     }
   }
 
-  async deleteDraft(authorId: string, draftId: string) {
+  async deleteDraft(_actorId: string, draftId: string) {
     const result = await this.prisma.articleDraft.deleteMany({
-      where: { id: draftId, authorId },
+      where: { id: draftId },
     });
     if (result.count === 0) throw new NotFoundException('Draft not found');
   }
@@ -227,12 +227,12 @@ export class ArticleDraftService {
    * Buat draft revisi dari artikel yang sudah publish. Idempoten: kalau draft
    * revisinya sudah ada, draft itu yang dikembalikan.
    */
-  async createDraftFromArticle(authorId: string, articleId: string) {
+  async createDraftFromArticle(_actorId: string, articleId: string) {
     try {
       return await this.prisma.$transaction(async (db) => {
         await lockArticleMediaReferences(db, 'write-reference');
         const article = await db.article.findFirst({
-          where: { id: articleId, authorId },
+          where: { id: articleId },
           include: { tags: { select: { tagId: true } }, draft: true },
         });
         if (!article) throw new NotFoundException('Article not found');
@@ -256,7 +256,7 @@ export class ArticleDraftService {
         };
         const draft = await db.articleDraft.create({
           data: {
-            authorId,
+            authorId: article.authorId,
             articleId,
             baseArticleRevision: article.revision,
             title: article.title,
@@ -289,7 +289,7 @@ export class ArticleDraftService {
     draftId: string,
     { version, scheduledAt }: PublishArticleDraftDto,
   ) {
-    const draft = await this.findOwnedDraftOrThrow(authorId, draftId);
+    const draft = await this.findDraftOrThrow(draftId);
     if (draft.version !== version) throw this.draftVersionConflict();
 
     if (draft.articleId && scheduledAt !== undefined) {
@@ -303,7 +303,7 @@ export class ArticleDraftService {
     return this.prisma.$transaction(async (transaction) => {
       await lockArticleMediaReferences(transaction, 'write-reference');
       const removed = await transaction.articleDraft.deleteMany({
-        where: { id: draftId, authorId, version },
+        where: { id: draftId, version },
       });
       // Draft berubah di antara baca dan hapus: batalkan seluruh publish.
       if (removed.count !== 1) throw this.draftVersionConflict();
@@ -316,7 +316,7 @@ export class ArticleDraftService {
             draft.baseArticleRevision ?? undefined,
           )
         : await this.articles.createArticle(
-            authorId,
+            draft.authorId,
             input,
             scheduledAt,
             transaction,
@@ -325,9 +325,9 @@ export class ArticleDraftService {
     });
   }
 
-  private async findOwnedDraftOrThrow(authorId: string, draftId: string) {
+  private async findDraftOrThrow(draftId: string) {
     const draft = await this.prisma.articleDraft.findFirst({
-      where: { id: draftId, authorId },
+      where: { id: draftId },
     });
     if (!draft) throw new NotFoundException('Draft not found');
     return draft;

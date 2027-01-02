@@ -12,6 +12,12 @@ di `apps/cms`. Urutan rilis mengikuti [fase CMS](../cms/00-phases.md) dan
 dahulu melalui staging dan `main`; konsumsi API oleh website publik menyusul.
 Dokumen ini tetap menjadi sumber kontrak backend, bukan lokasi duplikasi rencana UI.
 
+> Pembaruan kolaborasi tim SEO: semua anggota dengan `CMS_ACCESS` dapat mengelola
+> artikel dan draft lintas penulis; identitas penulis asli dipertahankan.
+> Pembatasan pemilik pada bagian historis di dokumen ini tidak lagi menjadi
+> kontrak aktif. Dashboard, respons draft, dan handoff consumer mengikuti
+> [kontrak dashboard dan kolaborasi CMS](../cms/06-dashboard-api-handoff.md).
+
 ## CTA sidebar artikel global
 
 Satu konfigurasi per environment untuk gambar di bawah daftar isi. Kontrak
@@ -66,10 +72,31 @@ melakukan validasi ketat. Belum ada perubahan CMS, web, atau deployment FAQ.
 
 ## Tanggal perubahan konten
 
-Anchor di `bodyHtml` dapat menyertakan token `nofollow` per tautan. API
-menyimpan `rel="noopener noreferrer nofollow"` saat token itu ada, atau
-`rel="noopener noreferrer"` jika tidak, dengan `target="_blank"` pada keduanya.
-Perubahan token yang tersimpan mengikuti aturan perubahan konten di bawah.
+Anchor di `bodyHtml` dapat menyertakan token `noopener`, `noreferrer`,
+`nofollow`, dan `sponsored` per tautan. Keempat checkbox dapat diatur secara
+independen sesuai brief SEO; Noopener/Noreferrer tidak lagi dikunci otomatis.
+Tautan baru di CMS memakai Noopener/Noreferrer sebagai nilai awal yang bisa
+diubah. API mempertahankan hanya token yang dikirim dalam urutan di atas,
+dengan `target="_blank"`. Tanpa atribut `rel`, API mempertahankan default lama
+`noopener noreferrer`; `rel=""` berarti melepas semua token dan tetap kosong
+setelah sanitasi ulang. `follow` tidak diteruskan. Perubahan token yang tersimpan
+mengikuti aturan perubahan konten di bawah. Kontrak aktif dan batas rollback ke
+sanitizer lama ada di [README API](../../apps/api/README.md#artikel-cms-dan-pembaca-publik).
+
+**Verifikasi awal Sponsored, 1 Januari 2027 (sebelum koreksi checkbox independen):** 124 tes API artikel pada tiga
+suite lulus dengan PostgreSQL 17 UTF-8 disposable dan storage fake. Chrome CMS
+memeriksa pilihan per tautan, simpan/buka ulang draft, publish revisi, dan
+pelepasan Sponsored tanpa melepas Nofollow. Tes BFF/SSR serta navigasi Chrome
+web memeriksa atribut HTML. Matriks CMS/web mencakup 320, 390, 768, 1023, 1024,
+1280, 1440 px dan layar pendek; screenshot dialog 390/1440 berada di
+`/tmp/eth-sponsored-cms-artifacts/link-{390,1440}.png`. Tidak ada frame Figma;
+dialog mengikuti komponen existing dan referensi screenshot pengguna.
+
+Smoke lokal tambahan mengirim HTML hasil editor Chrome melalui BFF CMS bersesi
+ke NestJS/PostgreSQL, membaca kembali melalui API publik dan BFF web, lalu
+memeriksa HTML awal SSR. Sponsored tetap tersimpan sampai revisi yang melepasnya
+diterbitkan; web menampilkan hasil baru tanpa rebuild. Ini bukti lokal, bukan
+verifikasi staging/production atau kompatibilitas image rollback runtime.
 
 **Aturan tanggal perubahan konten, 3 Desember 2026:** `Article.updatedAt` hanya
 berubah ketika judul, ringkasan, metadata SEO, cover/alt, body, key points, atau

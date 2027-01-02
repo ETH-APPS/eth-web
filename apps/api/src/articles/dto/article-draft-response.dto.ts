@@ -7,6 +7,13 @@ export class ArticleDraftSummaryResponseDto {
   id!: string;
 
   @ApiProperty({
+    format: 'uuid',
+    description:
+      'Original author, preserved when another CMS team member edits or publishes.',
+  })
+  authorId!: string;
+
+  @ApiProperty({
     type: String,
     format: 'uuid',
     nullable: true,

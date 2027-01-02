@@ -1,6 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'dashboard' })
 useHead({ title: 'Kategori & Tag | ETH Cargo CMS' })
+const route = useRoute()
 </script>
 
 <template>
@@ -13,11 +14,14 @@ useHead({ title: 'Kategori & Tag | ETH Cargo CMS' })
 
     <div class="grid items-start gap-5 lg:grid-cols-2">
       <CmsArticleTaxonomyPanel
+        id="kategori-artikel"
+        class="scroll-mt-24"
         resource="categories"
         label="kategori"
         description="Kelompok utama untuk mengatur artikel."
         placeholder="Contoh: Panduan Impor"
         show-form-initially
+        :focus-create="route.query.add === 'category'"
       />
       <CmsArticleTaxonomyPanel
         id="tag-artikel"
@@ -26,6 +30,7 @@ useHead({ title: 'Kategori & Tag | ETH Cargo CMS' })
         label="tag"
         description="Label topik yang dapat dipakai lintas kategori."
         placeholder="Contoh: Dokumen Pengiriman"
+        :focus-create="route.query.add === 'tag'"
       />
     </div>
   </div>

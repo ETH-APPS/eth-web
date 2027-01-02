@@ -4,7 +4,7 @@ Status: **recap keputusan produk dan rancangan teknis**. Fase 1–11 lolos revie
 lokal, termasuk review ulang dokumentasi Fase 11. Handoff integrasi tersedia;
 aktivasi production masih memerlukan verifikasi dan persetujuan terpisah.
 [Handoff API](02-api-handoff.md) mendokumentasikan visibilitas snapshot tujuan
-refund untuk pemilik dan prasyarat flag smoke sandbox sesuai kontrak aktual.
+refund untuk pemilik dan setup smoke sandbox tanpa feature flag remittance.
 Revisi ini tidak mengubah perilaku API atau status kesiapan aktivasi production.
 Dokumen ini menggantikan usulan/alternatif sebelumnya dalam percakapan. Tidak ada
 schema Prisma, migration, endpoint, UI, commit, atau push yang dibuat melalui
@@ -48,13 +48,15 @@ mengimplementasikan seluruh recap sekaligus.
   asal. Request lain tetap memakai salinan tujuan masing-masing; Bill historis
   tidak berubah. Perubahan nominal/kurs tidak menjadi atribut service tersimpan.
 - Simpan Perubahan dan Approve adalah aksi berbeda. Approve membuat Bill final;
-  tidak perlu tombol persetujuan harga tambahan dari customer.
+  PATCH hanya diperlukan jika ada koreksi. Tidak perlu persetujuan harga tambahan
+  dari customer.
 - Waiting Payment menampilkan Bill; tombol Payment membuka Complete Payment.
 - Customer memilih rekening perusahaan dan submit bukti di Complete Payment.
   Membuka form/memilih rekening belum membuat Payment.
 - Banyak rekening perusahaan dapat aktif **bersamaan**. Tidak ada aturan hanya
   satu rekening utama aktif atau kewajiban menggunakan BCA saja.
-- Submit bukti diterima BE membuat Payment PENDING_REVIEW dan tampilan Processing.
+- Submit bukti diterima BE membuat Payment PENDING_REVIEW dan status customer
+  WAITING_PAYMENT_REVIEW selama Bill belum lunas.
 - CS memverifikasi nominal aktual diterima. Payout hanya setelah Bill lunas.
 - CS menekan Mulai Payout, mentransfer manual, lalu memasukkan referensi dan bukti
   transfer keluar sebelum menandai berhasil.
@@ -67,16 +69,20 @@ mengimplementasikan seluruh recap sekaligus.
 
 ## 2. Flow utama
 
+Diagram per kasus, termasuk kurang/lebih bayar, replacement, expired, payout,
+pembatalan, refund, serta retry tersedia di
+[activity diagram remittance](03-activity-diagrams.md).
+
 ```mermaid
 flowchart TD
   A[Pilih atau tambah service tersimpan] --> B[Isi nominal IDR atau CNY\nEstimasi kurs BE + admin + total]
   B --> C[Request Remit\nRequest PENDING_REVIEW]
-  C --> D[CS review dan koreksi\nSimpan Perubahan]
+  C --> D[CS review\nKoreksi opsional lewat PATCH]
   D -->|Tidak dapat diproses + alasan| X[Request CANCELLED]
   D -->|Approve| E[Request APPROVED\nBill AWAITING_PAYMENT\n24 jam]
   E --> F[Waiting Payment: rincian final]
   F --> G[Complete Payment\nPilih rekening + transfer + bukti]
-  G --> H[Payment PENDING_REVIEW\nCustomer Processing]
+  G --> H[Payment PENDING_REVIEW\nCustomer WAITING_PAYMENT_REVIEW]
   H --> I[CS memeriksa dana aktual]
   I -->|Bukti ditolak| J[Payment REJECTED\nUpload pengganti pada Payment sama]
   J --> H
@@ -178,7 +184,7 @@ yang sudah ada tetap dapat ditangani. Lihat [kontrak provider CRM](02-api-handof
 | estimatedRateVersion | snapshotVersion kurs estimasi untuk trace |
 | adminFeeCny | 50.00 untuk MVP |
 | estimatedTotalPayableIdr | Total estimasi awal termasuk admin |
-| confirmedRate? | Kurs kerja yang dipilih/dikonfirmasi CS, wajib valid saat approve |
+| confirmedRate? | Kurs koreksi opsional dari CS; saat approve diisi dengan kurs final (kurs koreksi jika ada, jika tidak `estimatedRate` tersimpan) |
 | version | Integer kontrol edit bersamaan, bukan nomor revisi bisnis |
 | cancelledById?, cancelledAt?, cancellationReason? | Pembatalan; alasan wajib untuk aksi CS |
 | createdAt, updatedAt | Waktu pencatatan |
@@ -349,20 +355,25 @@ bukti saat submit; Payout saat Mulai Payout; Refund hanya bila benar-benar terja
 
 ## 5. customerStatus dan response detail
 
-Enum wire rancangan: PENDING_REVIEW, WAITING_PAYMENT, PROCESSING, NEEDS_ACTION,
-SUCCESS, EXPIRED, CANCELLED. Tidak ada NEEDS_REVISION atau COMPLETED terpisah.
+Enum wire: PENDING_REVIEW, WAITING_PAYMENT, WAITING_PAYMENT_REVIEW, PROCESSING,
+NEEDS_ACTION, SUCCESS, EXPIRED, CANCELLED. Tidak ada NEEDS_REVISION atau COMPLETED terpisah.
 
 Urutan penentuan utama:
 
 1. Request CANCELLED -> CANCELLED; info refund terpisah.
 2. Ada payout SUCCEEDED -> SUCCESS; refund kelebihan tidak mengubah Success.
-3. Payout PROCESSING/UNKNOWN, Bill PAID menunggu payout, atau bukti sedang review
-   -> PROCESSING. Pending review bukti diprioritaskan sebelum pesan kekurangan.
-4. Bukti ditolak/dana kurang yang sudah dikonfirmasi CS -> NEEDS_ACTION.
+3. Bill aktif PAID -> PROCESSING, walaupun ada Payment pending tambahan atau
+   payout PROCESSING/UNKNOWN/FAILED.
+4. Request APPROVED, Bill aktif belum lunas, ada Payment PENDING_REVIEW ->
+   WAITING_PAYMENT_REVIEW. Berlaku juga untuk replacement dan top-up yang
+   diterima tepat waktu setelah deadline kemudian terlewati.
+5. Tanpa Payment pending, bukti ditolak/dana kurang -> NEEDS_ACTION.
    Deadline habis berarti tindak lanjut CS, bukan tagihan awal baru otomatis.
-5. Request PENDING_REVIEW -> PENDING_REVIEW, termasuk proses ulang Bill expired.
-6. Bill EXPIRED tanpa bukti -> EXPIRED.
-7. Bill AWAITING_PAYMENT yang masih bisa dibayar -> WAITING_PAYMENT.
+6. Tanpa Payment pada Bill aktif -> WAITING_PAYMENT atau EXPIRED sesuai deadline.
+7. Request PENDING_REVIEW -> PENDING_REVIEW, termasuk proses ulang Bill expired.
+
+Mobile memakai `data.customerStatus`. Payment PENDING_REVIEW berbeda dari Request
+PENDING_REVIEW; Payment pada Bill historis tidak menentukan status Bill aktif.
 
 Payout FAILED tanpa hasil sukses tetap tahap penanganan CS/PROCESSING; tampilkan
 pesan operasional yang sesuai tanpa menjanjikan dana sudah terkirim. Request
@@ -380,7 +391,8 @@ COMPANY_TO_RECIPIENT / COMPANY_TO_CUSTOMER_REFUND, ID sumber, waktu, submissionN
 bila relevan, status review/attempt yang benar, label lama/diganti/ditolak/gagal,
 dan metadata akses privat. Jumlah dokumen adalah jumlah file, bukan jumlah Payment.
 
-Recreate Remit tersedia di Processing dan Success sesuai gambar; mengisi draft
+Recreate Remit tetap tersedia saat `WAITING_PAYMENT_REVIEW`, `PROCESSING`, dan
+`SUCCESS`; mengisi draft
 baru dari penerima/nominal sebelumnya, kurs terbaru, submit/reference dan approval
 baru. Jangan mengirim request baru otomatis hanya karena tombol dibuka. Tidak
 mendaur ulang bukti/pembayaran/approval. New Remit memulai draft biasa.
@@ -392,7 +404,8 @@ mendaur ulang bukti/pembayaran/approval. New Remit memulai draft biasa.
 - Awal pembayaran: 24 jam sejak issuedAt/approval; batas bukti diterima BE, bukan
   batas CS menyelesaikan review. Submit tepat waktu tidak expired saat menunggu CS.
 - Expired tanpa submit: customer meminta proses ulang pada Request sama, status
-  PENDING_REVIEW; CS konfirmasi harga lagi dan approve -> Bill baru + 24 jam.
+  PENDING_REVIEW; CS boleh mengoreksi harga sebelum approve ulang -> Bill baru +
+  24 jam.
   Bill lama tetap EXPIRED, tidak dapat digunakan untuk bukti/bayar baru.
 - Reject bukti: Payment sama, Bill/kurs/admin sama, 24 jam baru sejak reject.
   Deadline otoritatif `payments[].replacementDueAt`; `resubmissionDueAt` pada
@@ -477,8 +490,8 @@ terverifikasi dari client. Top-up endpoint sama menghasilkan Payment baru.
 | --- | --- |
 | GET /crm/remittance/requests | Antrean dan riwayat semua remit |
 | GET /crm/remittance/requests/:id | Detail termasuk timeline/review/payout/refund |
-| PATCH /crm/remittance/requests/:id | Simpan koreksi + sinkron service asal; expectedVersion |
-| POST /crm/remittance/requests/:id/approve | Validasi final + Bill atomik; expectedVersion |
+| PATCH /crm/remittance/requests/:id | Opsional jika tidak ada koreksi; simpan koreksi + sinkron service asal; expectedVersion |
+| POST /crm/remittance/requests/:id/approve | Validasi final + Bill atomik; expectedVersion; tanpa lookup kurs global atau cek expiry quote |
 | POST /crm/remittance/requests/:id/cancel | Tutup request tidak layak/batal melalui CS; alasan wajib |
 | POST /crm/remittance/requests/:id/reopen-review | Cabut Bill belum dibayar untuk review ulang; provisional |
 | POST /crm/remittance/payments/:id/verify | Nominal aktual diterima wajib; expectedVersion/submissionNo |
@@ -589,7 +602,7 @@ live, atau rekening sungguhan; ganti boundary eksternal dengan fake deterministi
 | Deadline | Submit tepat waktu, pending review lewat expiry tetap aman, expired tanpa submit, reject/reopen 24 jam, race submit/expiry, stale Bill ditolak |
 | Verification | Nominal aktual wajib, alasan reject wajib, total verified konsisten, underpay/top-up, overpay, concurrent/repeated review tidak double credit |
 | Payout | Belum lunas ditolak, mulai terpisah, referensi dan bukti wajib, failed retry, unknown block retry, race/repeated succeed, Success hanya setelah hasil sukses |
-| Status/read | Pending, waiting, processing sebelum/sesudah lunas, needs action, success/cancel/expiry, receipt memakai Bill, Rates Record issuedAt |
+| Status/read | Review Request, tunggu bayar, tunggu verifikasi bukti, processing setelah lunas, needs action, success/cancel/expiry, receipt memakai Bill, Rates Record issuedAt |
 | Documents | Bukti masuk/keluar/refund, arah/status lama yang benar, count file konsisten, privacy customer/CRM |
 | Cancellation | Customer sebelum bayar, CS setelah dana masuk tanpa payout, block PROCESSING/UNKNOWN, fakta pembayaran tidak dihapus |
 | Refund | Record hanya dengan transfer lengkap, sisa refund turun, full cancellation incl admin, overpay, cegah over-refund/concurrent duplicate |

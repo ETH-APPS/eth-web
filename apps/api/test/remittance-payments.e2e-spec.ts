@@ -68,8 +68,9 @@ describe('Remittance payment proof API', () => {
     key: string | null = randomUUID(),
     actor = 0,
     account = accountId,
+    targetBillId = billId,
   ) => {
-    const upload = http().post(payments());
+    const upload = http().post(`/remittance/bills/${targetBillId}/payments`);
     if (actor >= 0) upload.auth(tokens[actor], { type: 'bearer' });
     if (key !== null) upload.set('Idempotency-Key', key);
     return upload.field('paymentBankAccountId', account);
@@ -125,6 +126,48 @@ describe('Remittance payment proof API', () => {
     ).body.data;
   const submit = async (key?: string, account?: string) =>
     (await attach(post(key, 0, account), png).expect(201)).body.data;
+  const readScopes = [
+    [requests, 0],
+    [`/crm${requests}`, 2],
+  ] as const;
+
+  const createApprovedRequest = (createdAt: Date) =>
+    db.remittanceRequest.create({
+      data: {
+        createdAt,
+        reference: randomUUID(),
+        customerId: users[0],
+        providerId,
+        recipientData: {
+          fullName: 'Private fixture',
+          accountIdentifier: 'fixture',
+          phone: '123',
+          provider: { id: providerId },
+        },
+        status: 'APPROVED',
+        receiveAmountCny: '10',
+        estimatedRate: '20',
+        estimatedRateSourceAt: issuedAt,
+        estimatedRateVersion: 'fixture',
+        adminFeeCny: '50',
+        estimatedTotalPayableIdr: '1200',
+        confirmedRate: '20',
+        bills: {
+          create: {
+            billNumber: randomUUID(),
+            recipientSnapshot: { fullName: 'Private fixture' },
+            receiveAmountCny: '10',
+            confirmedRate: '20',
+            adminFeeCny: '50',
+            totalPayableIdr: '1200',
+            issuedById: users[2],
+            issuedAt,
+            expiresAt,
+          },
+        },
+      },
+      include: { bills: true },
+    });
 
   beforeAll(async () => {
     if (
@@ -193,12 +236,6 @@ describe('Remittance payment proof API', () => {
 
   beforeEach(async () => {
     vi.stubEnv('SPACES_REMITTANCE_PREFIX', 'remittance/development');
-    vi.stubEnv('REMITTANCE_PAYMENT_SUBMIT_ENABLED', 'true');
-    vi.stubEnv('REMITTANCE_REVIEW_ENABLED', 'false');
-    vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'false');
-    vi.stubEnv('REMITTANCE_PAYMENT_LIFECYCLE_ENABLED', 'false');
-    vi.stubEnv('REMITTANCE_PAYOUT_ENABLED', 'false');
-    vi.stubEnv('REMITTANCE_REFUND_ENABLED', 'false');
     clock.now.mockReturnValue(beforeDeadline);
     storage.put.mockClear();
     storage.read.mockClear();
@@ -211,41 +248,7 @@ describe('Remittance payment proof API', () => {
         data: { ...snapshot, accountNumber: '00005555' },
       })
     ).id;
-    const row = await db.remittanceRequest.create({
-      data: {
-        reference: randomUUID(),
-        customerId: users[0],
-        providerId,
-        recipientData: {
-          fullName: 'Private fixture',
-          accountIdentifier: 'fixture',
-          phone: '123',
-          provider: { id: providerId },
-        },
-        status: 'APPROVED',
-        receiveAmountCny: '10',
-        estimatedRate: '20',
-        estimatedRateSourceAt: issuedAt,
-        estimatedRateVersion: 'fixture',
-        adminFeeCny: '50',
-        estimatedTotalPayableIdr: '1200',
-        confirmedRate: '20',
-        bills: {
-          create: {
-            billNumber: randomUUID(),
-            recipientSnapshot: { fullName: 'Private fixture' },
-            receiveAmountCny: '10',
-            confirmedRate: '20',
-            adminFeeCny: '50',
-            totalPayableIdr: '1200',
-            issuedById: users[2],
-            issuedAt,
-            expiresAt,
-          },
-        },
-      },
-      include: { bills: true },
-    });
+    const row = await createApprovedRequest(issuedAt);
     billId = row.bills[0].id;
     requestId = row.id;
   });
@@ -304,6 +307,11 @@ describe('Remittance payment proof API', () => {
     } = await attach(post(), png)
       .expect(201)
       .expect('cache-control', 'no-store');
+    expect(await detail()).toMatchObject({
+      status: 'APPROVED',
+      customerStatus: 'WAITING_PAYMENT_REVIEW',
+      bill: { status: 'AWAITING_PAYMENT' },
+    });
     expect(data).toMatchObject({
       billId,
       paymentBankAccountId: accountId,
@@ -452,7 +460,7 @@ describe('Remittance payment proof API', () => {
     expect(await counts()).toEqual([1, 5, 1, 1]);
   });
 
-  it('rejects unapproved, missing/inactive destination, and new writes with submit disabled', async () => {
+  it('rejects unapproved Bills and missing or inactive destinations', async () => {
     await db.remittanceRequest.update({
       where: { id: requestId },
       data: { status: 'PENDING_REVIEW' },
@@ -468,8 +476,6 @@ describe('Remittance payment proof API', () => {
       data: { isActive: false },
     });
     await attach(post(), png).expect(400);
-    vi.stubEnv('REMITTANCE_PAYMENT_SUBMIT_ENABLED', 'false');
-    await attach(post(), png).expect(503);
     expect(await counts()).toEqual([0, 0, 0, 0]);
     expect(storage.put).not.toHaveBeenCalled();
   });
@@ -496,7 +502,7 @@ describe('Remittance payment proof API', () => {
     },
   );
 
-  it('replays the immutable result after deadline/master/flag changes and conflicts on changed ordered bytes or account', async () => {
+  it('replays the immutable result after deadline and master changes and conflicts on changed ordered bytes or account', async () => {
     const key = randomUUID();
     const original = await attach(
       attach(post(key), png),
@@ -511,7 +517,6 @@ describe('Remittance payment proof API', () => {
       where: { id: accountId },
       data: { accountNumber: '999', isActive: false },
     });
-    vi.stubEnv('REMITTANCE_PAYMENT_SUBMIT_ENABLED', 'false');
     vi.stubEnv('SPACES_REMITTANCE_PREFIX', 'remittance/staging');
     const replay = await attach(
       attach(post(key), png, 'renamed.png'),
@@ -655,7 +660,7 @@ describe('Remittance payment proof API', () => {
     expect(await counts()).toEqual([0, 0, 0, 0]);
   });
 
-  it('uses an exclusive deadline at full receipt and keeps on-time submissions PROCESSING in customer/CRM reads and filters', async () => {
+  it('uses an exclusive deadline and keeps on-time proof WAITING_PAYMENT_REVIEW after expiry', async () => {
     clock.now.mockReturnValue(expiresAt);
     await attach(post(), png).expect(409);
     expect(storage.put).not.toHaveBeenCalled();
@@ -671,18 +676,16 @@ describe('Remittance payment proof API', () => {
     const result = await attach(post(), png).expect(201);
     expect(result.body.data.receivedAt).toBe(beforeDeadline.toISOString());
     await attach(post(), png).expect(409);
-    for (const [path, actor] of [
-      [requests, 0],
-      [`/crm${requests}`, 2],
-    ] as const) {
+    for (const [path, actor] of readScopes) {
       const detail = await get(`${path}/${requestId}`, actor).expect(200);
       expect(detail.body.data).toMatchObject({
         status: 'APPROVED',
-        customerStatus: 'PROCESSING',
+        customerStatus: 'WAITING_PAYMENT_REVIEW',
         bill: { status: 'AWAITING_PAYMENT' },
       });
       for (const filter of [
         '',
+        '?customerStatus=WAITING_PAYMENT_REVIEW',
         '?customerStatus=PROCESSING',
         '?customerStatus=EXPIRED',
         '?customerStatus=WAITING_PAYMENT',
@@ -691,18 +694,114 @@ describe('Remittance payment proof API', () => {
         const entry = list.body.data.items.find(
           (item: { id: string }) => item.id === requestId,
         );
-        if (filter === '' || filter.includes('PROCESSING'))
-          expect(entry.customerStatus).toBe('PROCESSING');
+        if (filter === '' || filter.includes('WAITING_PAYMENT_REVIEW'))
+          expect(entry.customerStatus).toBe('WAITING_PAYMENT_REVIEW');
         else expect(entry).toBeUndefined();
       }
+    }
+    await get(`${requests}/${requestId}`, 1).expect(404);
+    expect(
+      (
+        await get(
+          `${requests}?customerStatus=WAITING_PAYMENT_REVIEW`,
+          1,
+        ).expect(200)
+      ).body.data,
+    ).toMatchObject({ items: [], pagination: { total: 0, totalPages: 0 } });
+  });
+
+  it('paginates matching customer and CRM items for pending proof versus paid Bills', async () => {
+    const first = await submit();
+    const second = await submit();
+    await reject(first.id).expect(200);
+    expect(await detail()).toMatchObject({
+      customerStatus: 'WAITING_PAYMENT_REVIEW',
+      bill: {
+        payments: expect.arrayContaining([
+          expect.objectContaining({ id: first.id, status: 'REJECTED' }),
+          expect.objectContaining({ id: second.id, status: 'PENDING_REVIEW' }),
+        ]),
+      },
+    });
+    const extraIds: string[] = [];
+    try {
+      const waiting = await createApprovedRequest(
+        new Date(issuedAt.getTime() + 1),
+      );
+      extraIds.push(waiting.id);
+      await attach(
+        post(undefined, 0, accountId, waiting.bills[0].id),
+        png,
+      ).expect(201);
+      const paidIds = [];
+      for (const offset of [3, 2]) {
+        const paid = await createApprovedRequest(
+          new Date(issuedAt.getTime() + offset),
+        );
+        extraIds.push(paid.id);
+        paidIds.push(paid.id);
+        const proof = (
+          await attach(
+            post(undefined, 0, accountId, paid.bills[0].id),
+            png,
+          ).expect(201)
+        ).body.data;
+        await verify(proof.id, '1200').expect(200);
+      }
+      for (const [path, actor] of readScopes) {
+        for (const [customerStatus, ids] of [
+          ['WAITING_PAYMENT_REVIEW', [waiting.id, requestId]],
+          ['PROCESSING', paidIds],
+        ] as const) {
+          for (const page of [1, 2, 3]) {
+            const id = ids[page - 1];
+            const { body } = await get(path, actor)
+              .query({
+                customerStatus,
+                status: 'APPROVED',
+                createdFrom: issuedAt.toISOString(),
+                createdBefore: new Date(issuedAt.getTime() + 4).toISOString(),
+                ...(actor === 2 ? { customerId: users[0], providerId } : {}),
+                page,
+                limit: 1,
+              })
+              .expect(200);
+            expect(body.data.pagination).toEqual({
+              page,
+              limit: 1,
+              total: 2,
+              totalPages: 2,
+            });
+            expect(body.data.items).toEqual(
+              id ? [expect.objectContaining({ id, customerStatus })] : [],
+            );
+            if (id) {
+              const response = await get(`${path}/${id}`, actor).expect(200);
+              expect(response.body.data.customerStatus).toBe(customerStatus);
+            }
+          }
+        }
+      }
+    } finally {
+      await db.remittanceActivityLog.deleteMany({
+        where: { requestId: { in: extraIds } },
+      });
+      await db.remittancePaymentProof.deleteMany({
+        where: { payment: { bill: { requestId: { in: extraIds } } } },
+      });
+      await db.remittancePayment.deleteMany({
+        where: { bill: { requestId: { in: extraIds } } },
+      });
+      await db.remittanceBill.deleteMany({
+        where: { requestId: { in: extraIds } },
+      });
+      await db.remittanceRequest.deleteMany({
+        where: { id: { in: extraIds } },
+      });
     }
   });
 
   describe('CRM payment review', () => {
-    beforeEach(() => {
-      vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'true');
-    });
-
     it('validates actual amount, reason, revision and permission before any decision', async () => {
       const { id } = await submit();
       const input = { ...firstSubmission, verifiedAmountIdr: '1200' };
@@ -739,8 +838,6 @@ describe('Remittance payment proof API', () => {
       }).expect(400);
       await review(id, 'verify', { ...input, expectedVersion: 2 }).expect(409);
       await review(id, 'verify', { ...input, submissionNo: 2 }).expect(409);
-      vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'false');
-      await review(id, 'verify', input).expect(503);
       expect((await detail()).bill.payments[0]).toMatchObject({
         status: 'PENDING_REVIEW',
         version: 1,
@@ -796,7 +893,7 @@ describe('Remittance payment proof API', () => {
         paymentBankAccountId: otherAccountId,
       });
       clock.now.mockReturnValue(nextDeadline);
-      expect((await detail()).customerStatus).toBe('PROCESSING');
+      expect((await detail()).customerStatus).toBe('WAITING_PAYMENT_REVIEW');
       const result = (await verify(topUp.id, '450').expect(200)).body.data;
       expect(result.paymentSummary).toEqual({
         verifiedTotalIdr: '1250',
@@ -941,6 +1038,7 @@ describe('Remittance payment proof API', () => {
         });
         for (const filter of [
           'NEEDS_ACTION',
+          'WAITING_PAYMENT_REVIEW',
           'PROCESSING',
           'WAITING_PAYMENT',
           'EXPIRED',
@@ -996,7 +1094,6 @@ describe('Remittance payment proof API', () => {
         verify(second.id, '1200', nextKey).expect(200),
       ]);
       expect(replayed[0].body.data).toEqual(replayed[1].body.data);
-      vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'false');
       expect(
         (await verify(second.id, '1200', nextKey).expect(200)).body.data,
       ).toEqual(replayed[0].body.data);
@@ -1031,8 +1128,38 @@ describe('Remittance payment proof API', () => {
       });
       expect(await detail()).toMatchObject({
         customerStatus: 'PROCESSING',
-        bill: { status: 'PAID', paymentSummary: result.paymentSummary },
+        bill: {
+          status: 'PAID',
+          paymentSummary: result.paymentSummary,
+          payments: expect.arrayContaining([
+            expect.objectContaining({
+              id: fourth.id,
+              status: 'PENDING_REVIEW',
+            }),
+          ]),
+        },
       });
+      for (const [path, actor] of readScopes) {
+        const { reference } = await detail(actor);
+        for (const status of ['PROCESSING', 'WAITING_PAYMENT_REVIEW']) {
+          const { body } = await get(path, actor)
+            .query({ customerStatus: status, reference, limit: 1 })
+            .expect(200);
+          expect(body.data.pagination.total).toBe(
+            Number(status === 'PROCESSING'),
+          );
+          expect(body.data.items).toEqual(
+            status === 'PROCESSING'
+              ? [
+                  expect.objectContaining({
+                    id: requestId,
+                    customerStatus: status,
+                  }),
+                ]
+              : [],
+          );
+        }
+      }
       expect(
         (await verify(fourth.id, '75').expect(200)).body.data,
       ).toMatchObject({
@@ -1142,7 +1269,7 @@ describe('Remittance payment proof API', () => {
         submissionNo: 1,
         verifiedAmountIdr: '1200',
       }).expect(409);
-      expect((await detail()).customerStatus).toBe('PROCESSING');
+      expect((await detail()).customerStatus).toBe('WAITING_PAYMENT_REVIEW');
       await review(id, 'verify', {
         expectedVersion: 3,
         submissionNo: 2,
@@ -1238,83 +1365,84 @@ describe('Remittance payment proof API', () => {
       return first;
     };
 
-    beforeEach(() => {
-      vi.stubEnv('REMITTANCE_PAYMENT_LIFECYCLE_ENABLED', 'true');
-      vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'true');
-      vi.stubEnv('REMITTANCE_REVIEW_ENABLED', 'true');
-    });
-
-    it('replaces a rejected submission on the same transfer and retains its private proof history', async () => {
-      const first = await rejectOne();
-      const key = randomUUID();
-      const before = await db.remittanceBill.findUniqueOrThrow({
-        where: { id: billId },
-      });
-      await replace(first.id, key, 1).expect(404);
-      await replace(first.id, key, 2).expect(403);
-      await replace(first.id, key, 0, '2.0').expect(400);
-      await replace(first.id, key, 0, '1').expect(409);
-      await db.paymentBankAccount.update({
-        where: { id: accountId },
-        data: { isActive: false },
-      });
-      clock.now.mockReturnValue(new Date(due - 1));
-      expect((await detail()).bill.payments[0]).toMatchObject({
-        replacementDueAt: new Date(due).toISOString(),
-        availableActions: ['RESUBMIT_PROOF'],
-      });
-      const result = (await replace(first.id, key).expect(201)).body.data;
-      expect(result).toMatchObject({
-        id: first.id,
-        billId,
-        paymentBankAccountId: accountId,
-        bankAccountSnapshot: snapshot,
-        status: 'PENDING_REVIEW',
-        submissionNo: 2,
-        version: 3,
-      });
-      expect(
-        await db.remittanceBill.findUniqueOrThrow({ where: { id: billId } }),
-      ).toEqual(before);
-      expect((await detail()).bill).toMatchObject({
-        payments: [
-          { status: 'PENDING_REVIEW', reviewedAt: null, rejectionReason: null },
-        ],
-        paymentSummary: { verifiedTotalIdr: '0' },
-      });
-      await review(first.id, 'verify', {
-        expectedVersion: 3,
-        submissionNo: 1,
-        verifiedAmountIdr: '1200',
-      }).expect(409);
-      clock.now.mockReturnValue(new Date(due + 1));
-      expect((await detail()).customerStatus).toBe('PROCESSING');
-      const verified = (
+    it.each([undefined, 'false'] as const)(
+      'replaces a rejected submission and retains its private proof history with obsolete lifecycle flag %s',
+      async (flagValue) => {
+        vi.stubEnv('REMITTANCE_PAYMENT_LIFECYCLE_ENABLED', flagValue);
+        const first = await rejectOne();
+        const key = randomUUID();
+        const before = await db.remittanceBill.findUniqueOrThrow({
+          where: { id: billId },
+        });
+        await replace(first.id, key, 1).expect(404);
+        await replace(first.id, key, 2).expect(403);
+        await replace(first.id, key, 0, '2.0').expect(400);
+        await replace(first.id, key, 0, '1').expect(409);
+        await db.paymentBankAccount.update({
+          where: { id: accountId },
+          data: { isActive: false },
+        });
+        clock.now.mockReturnValue(new Date(due - 1));
+        expect((await detail()).bill.payments[0]).toMatchObject({
+          replacementDueAt: new Date(due).toISOString(),
+          availableActions: ['RESUBMIT_PROOF'],
+        });
+        const result = (await replace(first.id, key).expect(201)).body.data;
+        expect(result).toMatchObject({
+          id: first.id,
+          billId,
+          paymentBankAccountId: accountId,
+          bankAccountSnapshot: snapshot,
+          status: 'PENDING_REVIEW',
+          submissionNo: 2,
+          version: 3,
+        });
+        expect(
+          await db.remittanceBill.findUniqueOrThrow({ where: { id: billId } }),
+        ).toEqual(before);
+        expect((await detail()).bill).toMatchObject({
+          payments: [
+            {
+              status: 'PENDING_REVIEW',
+              reviewedAt: null,
+              rejectionReason: null,
+            },
+          ],
+          paymentSummary: { verifiedTotalIdr: '0' },
+        });
         await review(first.id, 'verify', {
           expectedVersion: 3,
-          submissionNo: 2,
+          submissionNo: 1,
           verifiedAmountIdr: '1200',
-        }).expect(200)
-      ).body.data;
-      expect(verified).toMatchObject({
-        billStatus: 'PAID',
-        paymentSummary: { verifiedTotalIdr: '1200' },
-      });
-      vi.stubEnv('REMITTANCE_PAYMENT_LIFECYCLE_ENABLED', 'false');
-      expect((await replace(first.id, key).expect(201)).body.data).toEqual(
-        result,
-      );
-      await replace(first.id, key, 0, '3').expect(409);
-      const docs = (await get(documents()).expect(200)).body.data;
-      expect(docs).toMatchObject([
-        { submissionNo: 1, reviewStatus: 'REJECTED' },
-        { submissionNo: 2, reviewStatus: 'VERIFIED' },
-      ]);
-      await get(docs[0].contentPath).expect(200);
-      await get(docs[0].contentPath, 1).expect(404);
-      expect(objects.size).toBe(2);
-      expect((await counts()).slice(0, 2)).toEqual([1, 2]);
-    });
+        }).expect(409);
+        clock.now.mockReturnValue(new Date(due + 1));
+        expect((await detail()).customerStatus).toBe('WAITING_PAYMENT_REVIEW');
+        const verified = (
+          await review(first.id, 'verify', {
+            expectedVersion: 3,
+            submissionNo: 2,
+            verifiedAmountIdr: '1200',
+          }).expect(200)
+        ).body.data;
+        expect(verified).toMatchObject({
+          billStatus: 'PAID',
+          paymentSummary: { verifiedTotalIdr: '1200' },
+        });
+        expect((await replace(first.id, key).expect(201)).body.data).toEqual(
+          result,
+        );
+        await replace(first.id, key, 0, '3').expect(409);
+        const docs = (await get(documents()).expect(200)).body.data;
+        expect(docs).toMatchObject([
+          { submissionNo: 1, reviewStatus: 'REJECTED' },
+          { submissionNo: 2, reviewStatus: 'VERIFIED' },
+        ]);
+        await get(docs[0].contentPath).expect(200);
+        await get(docs[0].contentPath, 1).expect(404);
+        expect(objects.size).toBe(2);
+        expect((await counts()).slice(0, 2)).toEqual([1, 2]);
+      },
+    );
 
     it('keeps replacement targeted, checks both endpoints of the window and rejects receipts in the gap', async () => {
       const first = await rejectOne();
@@ -1481,7 +1609,7 @@ describe('Remittance payment proof API', () => {
       expect((await counts()).slice(0, 2)).toEqual([2, 2]);
     });
 
-    it('expires an empty Bill, requires fresh CS pricing, and issues only one new live Bill', async () => {
+    it('expires an empty Bill and issues only one new live Bill with optional CS repricing', async () => {
       const before = await detail();
       await reopenRequest().expect(409);
       clock.now.mockReturnValue(expiresAt);
@@ -1501,18 +1629,30 @@ describe('Remittance payment proof API', () => {
         id: requestId,
         reference: before.reference,
         status: 'PENDING_REVIEW',
+        customerStatus: 'PENDING_REVIEW',
         bill: null,
         historicalBills: [
           { id: billId, status: 'EXPIRED', confirmedRate: '20.00' },
         ],
       });
       expect(reopenResult[1].body.data).toEqual(reopenResult[0].body.data);
+      const receiptWhere = {
+        actorId_scope_key: {
+          actorId: users[0],
+          scope: `request-expired:${requestId}`,
+          key,
+        },
+      };
+      const receipt = await db.remittanceIdempotency.findUniqueOrThrow({
+        where: receiptWhere,
+      });
+      expect(receipt.response).toEqual(reopenResult[0].body.data);
       expect(await db.remittanceBill.count({ where: { requestId } })).toBe(1);
-      await action(
-        `/crm${requests}/${requestId}/approve`,
-        { expectedVersion: 2 },
-        2,
-      ).expect(400);
+      expect(
+        await db.remittanceRequest.findUniqueOrThrow({
+          where: { id: requestId },
+        }),
+      ).toMatchObject({ confirmedRate: null, version: 2 });
       await http()
         .patch(`/crm${requests}/${requestId}`)
         .auth(tokens[2], { type: 'bearer' })
@@ -1542,10 +1682,56 @@ describe('Remittance payment proof API', () => {
         totalPayableIdr: '1200',
         recipientSnapshot: before.bill.recipientSnapshot,
       });
+      // Historical data imported with proof must not affect the new live Bill.
+      const storageKey = randomUUID();
+      await put(storageKey, png);
+      await db.remittancePayment.create({
+        data: {
+          billId,
+          paymentBankAccountId: accountId,
+          bankAccountSnapshot: snapshot,
+          proofs: {
+            create: {
+              submissionNo: 1,
+              storageKey,
+              mimeType: 'image/png',
+              sizeBytes: png.length,
+              uploadedAt: beforeDeadline,
+              uploadedById: users[0],
+            },
+          },
+        },
+      });
+      for (const [path, actor] of readScopes) {
+        expect(await detail(actor)).toMatchObject({
+          customerStatus: 'WAITING_PAYMENT',
+          bill: { id: after.bill.id, payments: [] },
+          historicalBills: [
+            {
+              id: billId,
+              payments: [expect.objectContaining({ status: 'PENDING_REVIEW' })],
+            },
+          ],
+        });
+        for (const customerStatus of ['WAITING_PAYMENT_REVIEW', 'PROCESSING']) {
+          const { body } = await get(path, actor)
+            .query({ reference: before.reference, customerStatus })
+            .expect(200);
+          expect(body.data).toMatchObject({
+            items: [],
+            pagination: { total: 0 },
+          });
+        }
+      }
       await attach(post(), png).expect(409);
       expect((await reopenRequest(0, key).expect(200)).body.data).toEqual(
-        reopenResult[0].body.data,
+        receipt.response,
       );
+      expect(
+        await db.remittanceIdempotency.findUniqueOrThrow({
+          where: receiptWhere,
+        }),
+      ).toEqual(receipt);
       for (const [prefix, actor] of [
         ['', 0],
         ['/crm', 2],
@@ -1711,11 +1897,6 @@ describe('Remittance payment proof API', () => {
         reason: 'Cannot reissue',
       }).expect(409);
     };
-    beforeEach(() => {
-      vi.stubEnv('REMITTANCE_PAYOUT_ENABLED', 'true');
-      vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'true');
-      vi.stubEnv('REMITTANCE_PAYMENT_LIFECYCLE_ENABLED', 'true');
-    });
 
     it('requires an approved paid live Bill with verified funds and uses the final snapshot', async () => {
       await start(1).expect(409);
@@ -1793,7 +1974,7 @@ describe('Remittance payment proof API', () => {
       expect((await detail()).customerStatus).toBe('PROCESSING');
     });
 
-    it('keeps a single attempt for concurrent starts; replays with the flag off', async () => {
+    it('keeps a single attempt for concurrent starts and replays the winning receipt', async () => {
       await paid();
       const key = randomUUID();
       const otherKey = randomUUID();
@@ -1812,14 +1993,13 @@ describe('Remittance payment proof API', () => {
       const winner = responses[0].status === 201 ? responses[0] : responses[2];
       expect((await detail(2)).availableActions).not.toContain('START_PAYOUT');
       await blockedRequestActions();
-      vi.stubEnv('REMITTANCE_PAYOUT_ENABLED', 'false');
       const [winningKey, actor] =
         winner === responses[0] ? [key, 2] : [otherKey, 4];
       expect((await start(2, winningKey, actor).expect(201)).body.data).toEqual(
         winner.body.data,
       );
       await start(3, winningKey, actor).expect(409);
-      await start(3).expect(503);
+      await start(3).expect(409);
     });
 
     it('requires confirmed failure, blocks retry while unknown and permits retry after reconciliation', async () => {
@@ -1955,7 +2135,6 @@ describe('Remittance payment proof API', () => {
       await get(path, 1).expect(404);
       await get(path, 3).expect(403);
       expect(JSON.stringify(documentsResult)).not.toContain('storageKey');
-      vi.stubEnv('REMITTANCE_PAYOUT_ENABLED', 'false');
       expect((await upload().expect(200)).body.data).toEqual(success);
       await succeed(id, 2, key, 'CHANGED').expect(409);
       await attach(
@@ -2146,14 +2325,7 @@ describe('Remittance payment proof API', () => {
         .auth(tokens[2], { type: 'bearer' })
         .set('Idempotency-Key', randomUUID());
 
-    beforeEach(() => {
-      vi.stubEnv('REMITTANCE_REFUND_ENABLED', 'true');
-      vi.stubEnv('REMITTANCE_PAYMENT_REVIEW_ENABLED', 'true');
-      vi.stubEnv('REMITTANCE_PAYMENT_LIFECYCLE_ENABLED', 'true');
-      vi.stubEnv('REMITTANCE_PAYOUT_ENABLED', 'true');
-    });
-
-    it('records partial overpayment refunds without changing Success; protects proofs and replays with flag off', async () => {
+    it('records partial overpayment refunds without changing Success; protects proofs and replays the original receipt', async () => {
       await paid();
       const { id } = (await start(await version()).expect(201)).body.data;
       await attach(
@@ -2223,7 +2395,6 @@ describe('Remittance payment proof API', () => {
       );
       expect(JSON.stringify(docs)).not.toContain('storageKey');
       expect(logs.join('\n')).not.toContain('0000987');
-      vi.stubEnv('REMITTANCE_REFUND_ENABLED', 'false');
       expect((await refund(v, '80', 'R1', key).expect(201)).body.data).toEqual(
         first,
       );
@@ -2236,60 +2407,76 @@ describe('Remittance payment proof API', () => {
       ).expect(409);
     });
 
-    it('refunds all verified funds including admin after cancellation and reviews late pending evidence with flag off', async () => {
-      const extra = await submit();
-      const rejected = await submit();
-      await paid('1200');
-      const key = randomUUID();
-      await cancel(undefined, 0).expect(403);
-      await http()
-        .post(`/crm${requests}/${requestId}/cancel`)
-        .auth(tokens[2], { type: 'bearer' })
-        .send({ expectedVersion: 1, reason: 'Missing key' })
-        .expect(400);
-      const result = (await cancel(key).expect(200)).body.data;
-      expect(result).toMatchObject({
-        customerStatus: 'CANCELLED',
-        bill: {
-          status: 'PAID',
-          refundSummary: {
-            dueIdr: '1200',
-            refundedIdr: '0',
-            remainingIdr: '1200',
+    it.each([undefined, 'false'] as const)(
+      'refunds all verified funds and reviews late evidence with obsolete refund flag %s',
+      async (flagValue) => {
+        vi.stubEnv('REMITTANCE_REFUND_ENABLED', flagValue);
+        const extra = await submit();
+        const rejected = await submit();
+        await paid('1200');
+        const key = randomUUID();
+        await cancel(undefined, 0).expect(403);
+        await http()
+          .post(`/crm${requests}/${requestId}/cancel`)
+          .auth(tokens[2], { type: 'bearer' })
+          .send({ expectedVersion: 1, reason: 'Missing key' })
+          .expect(409)
+          .expect(({ body }) =>
+            expect(body.error.code).toBe('REMITTANCE_REQUEST_NOT_PENDING'),
+          );
+        const result = (await cancel(key).expect(200)).body.data;
+        expect(result).toMatchObject({
+          customerStatus: 'CANCELLED',
+          bill: {
+            status: 'PAID',
+            refundSummary: {
+              dueIdr: '1200',
+              refundedIdr: '0',
+              remainingIdr: '1200',
+            },
           },
-        },
-      });
-      await start(await version()).expect(409);
-      await refund(await version(), '1200').expect(201);
-      vi.stubEnv('REMITTANCE_REFUND_ENABLED', 'false');
-      expect((await cancel(key).expect(200)).body.data).toEqual(result);
-      expect((await detail(2)).bill.payments).toContainEqual(
-        expect.objectContaining({
-          id: extra.id,
-          availableActions: ['VERIFY_PAYMENT', 'REJECT_PAYMENT'],
-        }),
-      );
-      await verify(extra.id, '75').expect(200);
-      await reject(rejected.id).expect(200);
-      expect(await detail()).toMatchObject({
-        customerStatus: 'CANCELLED',
-        bill: {
-          status: 'PAID',
-          topUpDueAt: null,
-          refundSummary: {
-            dueIdr: '1275',
-            refundedIdr: '1200',
-            remainingIdr: '75',
+        });
+        await start(await version()).expect(409);
+        await refund(await version(), '1200').expect(201);
+        expect((await cancel(key).expect(200)).body.data).toEqual(result);
+        expect((await detail(2)).bill.payments).toContainEqual(
+          expect.objectContaining({
+            id: extra.id,
+            availableActions: ['VERIFY_PAYMENT', 'REJECT_PAYMENT'],
+          }),
+        );
+        await verify(extra.id, '75').expect(200);
+        await reject(rejected.id).expect(200);
+        expect(await detail()).toMatchObject({
+          customerStatus: 'CANCELLED',
+          bill: {
+            status: 'PAID',
+            topUpDueAt: null,
+            refundSummary: {
+              dueIdr: '1275',
+              refundedIdr: '1200',
+              remainingIdr: '75',
+            },
           },
-        },
-      });
-      vi.stubEnv('REMITTANCE_REFUND_ENABLED', 'true');
-      await refund(await version(), '75', 'R-LATE').expect(201);
-    });
+        });
+        await refund(await version(), '75', 'R-LATE').expect(201);
+      },
+    );
 
     it('closes an unpaid Bill and verifies pending payment without reviving it', async () => {
       const post = await submit();
-      await cancel().expect(200);
+      expect((await cancel().expect(200)).body.data.customerStatus).toBe(
+        'CANCELLED',
+      );
+      expect(await detail(2)).toMatchObject({
+        customerStatus: 'CANCELLED',
+        bill: {
+          payments: [
+            expect.objectContaining({ id: post.id, status: 'PENDING_REVIEW' }),
+          ],
+        },
+      });
+      expect((await detail()).customerStatus).toBe('CANCELLED');
       await verify(post.id, '1300').expect(200);
       expect(await detail()).toMatchObject({
         customerStatus: 'CANCELLED',

@@ -26,7 +26,7 @@ class ComposeParity(unittest.TestCase):
             for name in ('postgres', 'api', 'cms'):
                 (folder / f'{name}.env').write_text(f'DUMMY={name}\n')
 
-            def resolved(project, env, files, profile=None, quiet=False):
+            def resolved(project, env, files, profile=None, quiet=False, unresolved=False):
                 standalone = shutil.which('docker-compose')
                 args = ([standalone] if standalone else ['docker', 'compose']) + [
                     '--project-name', project, '--env-file', '/dev/null']
@@ -34,7 +34,7 @@ class ComposeParity(unittest.TestCase):
                     args += ['--profile', profile]
                 for file in files:
                     args += ['--file', str(file)]
-                result = subprocess.check_output(args + ['config', '--format', 'json'], cwd=folder,
+                result = subprocess.check_output(args + ['config'] + (['--no-env-resolution'] if unresolved else []) + ['--format', 'json'], cwd=folder,
                                                  env={'PATH': os.environ['PATH'], 'HOME': os.environ['HOME'], **env},
                                                  stderr=subprocess.DEVNULL if quiet else None)
                 return json.loads(result)
@@ -76,6 +76,16 @@ class ComposeParity(unittest.TestCase):
                             else:
                                 env.update(NUXT_PUBLIC_SITE_URL='https://fixture.example', NUXT_DUCKING_SIGNING_SECRET='dummy')
                                 env['WEB_PRODUCTION_CAPTCHA_ENV_FILE'] = str(folder / 'recaptcha-production.env')
+                        if app == 'crm':
+                            host = 'crm' if scope == 'production' else profile
+                            crm_env = {'NUXT_API_BASE_URL': 'http://api:3001',
+                                       'NUXT_CRM_ORIGIN': f'https://{host}.ethcargoindo.com',
+                                       'NUXT_APP_SECRET': f'synthetic-{scope}-' + 'x' * 32}
+                            path = folder / f'{profile}.env'
+                            default = resolved(project, env, [config], profile, unresolved=True)
+                            self.assertEqual(default['services'][profile]['env_file'][0]['path'], f'/etc/eth-crm/{scope}/crm.env')
+                            path.write_text(''.join(f'{key}={value}\n' for key, value in crm_env.items()))
+                            env[f'CRM_{scope.upper()}_ENV_FILE'] = str(path)
                         expected = resolved(project, env, [legacy])
                         actual = resolved(project, env, [config], profile)
                         self.assertEqual(actual['name'], project)
@@ -84,6 +94,16 @@ class ComposeParity(unittest.TestCase):
                         self.assertEqual({name: svc.pop('container_name') for name, svc in actual['services'].items()
                                           if 'container_name' in svc},
                                          {service: f'{prefix}-{suffix}-1' for service, suffix in names.items()})
+                        if app == 'crm':
+                            self.assertEqual(actual['services'][profile].pop('environment'), crm_env)
+                            net = f'{profile}-api'
+                            self.assertEqual(set(actual['services'][profile]['networks']), {'gateway', net})
+                            self.assertEqual(actual['networks'][net]['name'], f'eth-cms-{scope}_egress')
+                            self.assertTrue(actual['networks'].pop(net)['external'])
+                            actual['services'][profile]['networks'].pop(net)
+                            path.unlink()
+                            with self.assertRaises(subprocess.CalledProcessError):
+                                resolved(project, env, [config], profile, quiet=True)
                         self.assertEqual(actual, resolved(project, env, [before], profile))
                         if app == 'web' and scope == 'production':
                             production = actual['services']['web']

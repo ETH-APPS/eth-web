@@ -1,17 +1,5 @@
-import { ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { sumVerifiedAmounts } from '../remittance-requests/remittance-bill.js';
-
-export function refundEnabled() {
-  return process.env.REMITTANCE_REFUND_ENABLED === 'true';
-}
-
-export function ensureRefundEnabled() {
-  if (!refundEnabled())
-    throw new ServiceUnavailableException(
-      'Remittance refund and CS handling are disabled',
-    );
-}
 
 export function canRefund(requestStatus: string, billStatus: string) {
   return (
@@ -20,7 +8,7 @@ export function canRefund(requestStatus: string, billStatus: string) {
   );
 }
 
-// Reading and completing prior reviews must remain safe even with new writes disabled.
+// Pending evidence can still be reviewed after cancellation to reconcile funds.
 export function canReviewCancelledPayment(
   requestStatus: string,
   billStatus: string,

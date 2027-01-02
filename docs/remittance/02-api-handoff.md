@@ -5,6 +5,10 @@ ke customer **semuanya manual**. Endpoint hanya menyimpan bukti dan hasil yang
 sudah diperiksa; tidak mengirim uang, mengakses mutasi bank, atau menjamin tidak
 ada transfer ganda di luar sistem.
 
+Untuk melihat urutan aktivitas dan percabangan kasus secara visual, gunakan
+[activity diagram remittance](03-activity-diagrams.md). Diagram juga menjelaskan
+resource yang dipakai ulang, pembuatan data baru, dan sumber versi tiap aksi.
+
 ## Endpoint dan akses
 
 Gunakan `/docs` atau `/docs-json` pada instance target untuk schema lengkap.
@@ -12,6 +16,8 @@ Path berikut relatif terhadap base API. `GET /rmb-rate` publik. Endpoint custome
 memerlukan Bearer `CUSTOMER` aktif dan data sendiri; endpoint `/crm` memerlukan
 Bearer dengan `CRM_ACCESS`. Dokumen memakai path bersama, pemilik atau
 `CRM_ACCESS`; tidak ada endpoint public-media untuk bukti.
+Seluruh fitur remittance yang telah diimplementasikan tersedia tanpa feature
+flag env. Mutasi tetap tunduk pada izin dan kelayakan transaksi.
 
 | Method dan path customer | Input/hasil utama |
 | --- | --- |
@@ -35,9 +41,9 @@ Bearer dengan `CRM_ACCESS`. Dokumen memakai path bersama, pemilik atau
 | `POST /crm/remittance/customers/:customerId/recipient-qrs` | Upload `file` untuk customer target; CS dicatat sebagai pengunggah |
 | `GET, POST /crm/remittance/payment-bank-accounts`; `PATCH /crm/remittance/payment-bank-accounts/:id` | Kelola `bankName`, `accountNumber`, `accountHolderName`, `isActive` |
 | `GET /crm/remittance/requests[/:id]` | Koleksi/detail lintas customer, detail termasuk aktivitas internal |
-| `PATCH /crm/remittance/requests/:id` | Versi Request; koreksi tujuan, `receiveAmountCny`, `confirmedRate`; belum terbit Bill |
-| `POST /crm/remittance/requests/:id/approve` | Versi Request; terbitkan Bill final |
-| `POST /crm/remittance/requests/:id/cancel` | Key dan versi Request + `reason`; aturan tanpa key legacy hanya saat flag refund off untuk review awal |
+| `PATCH /crm/remittance/requests/:id` | Opsional jika tidak ada koreksi; versi Request; koreksi tujuan, `receiveAmountCny`, `confirmedRate`; belum terbit Bill |
+| `POST /crm/remittance/requests/:id/approve` | `expectedVersion`; terbitkan Bill final memakai `confirmedRate` jika sudah diisi CS, atau `estimatedRate` tersimpan jika belum |
+| `POST /crm/remittance/requests/:id/cancel` | Key dan versi Request + `reason`. Pengecualian legacy: tanpa header hanya untuk `PENDING_REVIEW`, dengan guard review yang sama dan tanpa receipt replay. Header yang dikirim tetap divalidasi. |
 | `POST /crm/remittance/requests/:id/reopen-review` | Key; versi Request, `reason`, `confirmedNoTransfer: true`; Bill kosong saja |
 | `POST /crm/remittance/payments/:id/verify` atau `/reject` | Key; versi Payment, `submissionNo`; `verifiedAmountIdr` atau `reason` |
 | `POST /crm/remittance/bills/:id/reopen-proof-upload` | Key; versi Bill, `reason`, `mode` (`TOP_UP` atau `REPLACEMENT` dengan `paymentId`) |
@@ -46,6 +52,20 @@ Bearer dengan `CRM_ACCESS`. Dokumen memakai path bersama, pemilik atau
 | `POST /crm/remittance/payout-attempts/:id/mark-unknown` atau `/fail` | Key; versi attempt, `reason`; `/fail` juga `confirmedFailed: true` |
 | `POST /crm/remittance/payout-attempts/:id/succeed` | Key; multipart versi attempt, `transferReference`, `proofs`; hanya setelah nyata sukses |
 | `POST /crm/remittance/bills/:id/refunds` | Key; multipart versi Bill, `amountIdr`, `reason`, `refundReference`, `bankName`, `accountNumber`, `accountHolderName`, `proofs`; `201` mencatat transfer selesai |
+
+## Approval CRM
+
+- **Tanpa koreksi:** untuk Request `PENDING_REVIEW` versi 1 dengan data
+  penerima lengkap, langsung `POST /crm/remittance/requests/:id/approve`
+  dengan `{"expectedVersion":1}`.
+- **Dengan koreksi:** `PATCH /crm/remittance/requests/:id` dengan
+  `{"expectedVersion":1,"confirmedRate":"20.00"}`, lalu approve dengan
+  `{"expectedVersion":2}`. Gunakan versi terbaru dari respons PATCH.
+
+Approve tidak mengambil kurs global/provider dan tidak memeriksa expiry quote
+submit. Kurs final disimpan pada Request dan Bill tanpa mengubah estimasi awal.
+Audit `REQUEST_APPROVED` mencatat `confirmedRate` final dan `rateSource`
+(`estimatedRate` atau `confirmedRate`).
 
 ## Konfigurasi provider dan logo CRM
 
@@ -91,21 +111,19 @@ pada bucket nonoperasional. Jangan ubah policy live dalam rehearsal.
 
 **Rollout/rollback:** terapkan migration additive, lalu ganti semua reader dan
 writer sebelum mengedit metode atau upload logo. Tahan mutasi provider saat
-versi tercampur; pertahankan flag existing, khususnya `REMITTANCE_RECIPIENT_V2_ENABLED`.
+versi tercampur; gunakan routing atau maintenance untuk menahan write bila diperlukan.
 Baseline lama tidak bisa menegakkan konfigurasi database. Setelah write baru,
 jangan rollback ke baseline tersebut: tahan write lewat routing/maintenance
-atau perbaiki ke depan dengan reader/writer kompatibel. Mematikan flag v2 tidak
-menyembunyikan metadata atau membatalkan upload dan dapat menghentikan operasi
-typed yang memang digate; jangan drop kolom atau hapus logo sebagai rollback.
+atau perbaiki ke depan dengan reader/writer kompatibel. Jangan drop kolom atau
+hapus logo sebagai rollback.
 
 ## Penerima bermetode dan QR privat
 
 `GET /remittance/providers` (dan respons provider CRM) menyediakan
-`supportedRecipientMethods`; `[]` berarti kontrak legacy. Metadata menunjukkan
-kemampuan provider, **bukan** bahwa fitur write telah diaktifkan. Gunakan ID dari
+`supportedRecipientMethods`; `[]` berarti kontrak legacy. Gunakan ID dari
 list provider; WePay menunjuk code existing `wechat-pay`, bukan provider baru.
 
-Contoh `POST /remittance/services` setelah aktivasi (ganti placeholder dengan UUID):
+Contoh `POST /remittance/services` (ganti placeholder dengan UUID):
 
 ```json
 {"providerId":"<alipay>","recipientMethod":"QR","fullName":"Penerima A","qrAssetId":"<asset-A>"}
@@ -116,14 +134,14 @@ Contoh `POST /remittance/services` setelah aktivasi (ganti placeholder dengan UU
 
 - Untuk QR, upload dulu: `curl -H "Authorization: Bearer $TOKEN" -F 'file=@qr.png;type=image/png' "$BASE/remittance/recipient-qrs"`. Respons `201` berisi `qrAssetId`, `mimeType`, `sizeBytes`, `uploadedAt`, `contentPath`; bukan object key atau URL CDN. CRM memakai route untuk customer target dan dapat mengunduh lewat path yang sama. Hanya satu gambar JPEG/PNG/WebP nonanimasi, maksimal 5 MiB; payload terlalu besar → `413`. Tidak ada decode QR atau validasi akun ke provider.
 - `PATCH` memvalidasi gabungan perubahan dan tujuan saat ini. Saat berganti provider/metode typed, kirim metode dan seluruh field tujuan yang diwajibkan; tujuan lama tidak diwariskan. Jangan sertakan field yang tidak relevan. `accountIdentifier` hanya untuk legacy dan nullable untuk tujuan baru. `recipientMethod: null` di respons menandai legacy; API tidak menebak metode.
-- Submit Request tetap dengan `serviceId`, quote dan Idempotency-Key. Setelah aktivasi, service legacy pada provider dengan daftar nonempty menghasilkan `409 REMITTANCE_RECIPIENT_UPDATE_REQUIRED`: lengkapi service lalu submit kembali. Jika metode service sudah dihapus, submit baru ditolak `400 VALIDATION_ERROR` dengan `fields.recipientMethod: ["UNSUPPORTED_METHOD"]`. Saved service dan snapshot lama tetap terbaca. Replay sukses tetap mengembalikan receipt asli.
+- Submit Request tetap dengan `serviceId`, quote dan Idempotency-Key. Service legacy pada provider dengan daftar nonempty menghasilkan `409 REMITTANCE_RECIPIENT_UPDATE_REQUIRED`: lengkapi service lalu submit kembali. Jika metode service sudah dihapus, submit baru ditolak `400 VALIDATION_ERROR` dengan `fields.recipientMethod: ["UNSUPPORTED_METHOD"]`. Saved service dan snapshot lama tetap terbaca. Replay sukses tetap mengembalikan receipt asli.
 - Approval memakai kelengkapan snapshot historis, bukan daftar metode saat ini. CS dapat melengkapi tujuan lama tanpa mengaktifkan kembali metode pada saved service. Jika CS memilih provider atau metode lain, pilihan baru wajib aktif dan didukung serta memenuhi field tujuan metodenya.
 - CS dapat mengirim field tujuan yang sama pada PATCH Request, bersama `expectedVersion`. Bila tujuan asal typed, koreksi tetap sinkron bila metodenya cocok atau melakukan penggantian tujuan lengkap, tanpa mengubah Request lain. Koreksi legacy tidak menurunkan saved service yang sudah dimutakhirkan ke typed.
 - `recipientData` dan `recipientSnapshot` baru memakai `schemaVersion: 2` (bukan `snapshotVersion` kurs) dengan `provider`, `recipientMethod`, `fullName`, `phone`, `bankName`, `accountNumber`, dan `qrAssetId`. Field yang tidak relevan null. Bentuk legacy tidak memiliki `schemaVersion` dan masih memuat `accountIdentifier`.
 - Contoh ganti QR: approve Bill dengan `<asset-A>`, upload gambar baru untuk memperoleh `<asset-B>`, lalu `PATCH /remittance/services/<service-id>` dengan `{"qrAssetId":"<asset-B>"}`. Submit baru mengambil B; Bill/payout lama tetap mengambil A, yang masih bisa diunduh. `recreateRemit` membawa snapshot A; bila saved service typed sudah berbeda, `serviceId` pada draft menjadi `null`. Simpan tujuan draft itu sebagai service yang valid sebelum quote/submit/approval baru; jangan otomatis memakai ID service yang kini menunjuk B.
 - QR bukan bukti transfer dan tidak muncul di daftar/hitungan dokumen transfer. Tidak ada endpoint hapus, penggantian objek in-place, atau GC. Jangan pasang TTL pada `recipient-qrs`; retensi berlaku juga setelah QR tidak lagi dirujuk saved service. Bila commit upload belum pasti, pertahankan objek; rekonsiliasi manual terhadap `RemittanceRecipientQr` setelah aktivitas in-flight selesai.
 
-**Rollout reader dahulu.** Terapkan migration additive, jalankan reader kompatibel dengan `REMITTANCE_RECIPIENT_V2_ENABLED=false` (default), dan pastikan semua instance serta artifact rollback memahami QR dan snapshot baru. Baru aktifkan setelah approval dan verifikasi policy bucket. Kalau perlu menghentikan write baru, matikan flag pada reader kompatibel: baca QR dan replay tetap tersedia; data v2 tidak kembali menjadi legacy. Jangan rollback ke reader sebelum fitur ini setelah write v2. Tidak ada perubahan default enam flag existing.
+**Kompatibilitas:** pastikan semua instance serta artifact rollback memahami QR dan snapshot baru sebelum kandidat menerima trafik. Verifikasi policy bucket dan dapatkan approval sebelum rilis. Jangan rollback ke reader sebelum fitur ini setelah write v2; membatasi write tidak mengubah data v2 menjadi legacy.
 
 ## Kontrak baca, harga, waktu, dan retry
 
@@ -132,18 +150,30 @@ Contoh `POST /remittance/services` setelah aktivasi (ganti placeholder dengan UU
   `400 VALIDATION_ERROR` dapat memuat `fields`, misalnya
   `{"inputAmount":["INVALID_PRECISION"]}`. `401` token tidak sah, `403` izin
   tidak cukup, `404` objek tidak ada/tidak terlihat, `409` konflik versi, state,
-  deadline, estimasi atau payload key, `503` fitur/rate/storage tidak tersedia.
+  deadline, estimasi atau payload key, `503` jika kurs atau storage tidak tersedia.
   Jangan parsing teks message sebagai kode.
 - Filter Request `status` (domain), `customerStatus` (tampilan), `reference`
   (exact, case-sensitive), `createdFrom` inklusif / `createdBefore` eksklusif
   (ISO UTC); CRM juga `customerId`, `providerId`. Filter digabung AND. Default
   `page=1&limit=12`, maksimal `limit=100`, urut `createdAt DESC, id DESC`.
-- `customerStatus`: `CANCELLED` menang; payout sukses → `SUCCESS`; Bill lunas
-  atau bukti pending → `PROCESSING`; bukti ditolak/dana kurang → `NEEDS_ACTION`;
-  sisanya review awal/ulang, `WAITING_PAYMENT` atau `EXPIRED`. Payout gagal/belum
-  pasti bukan `SUCCESS`. Refund kelebihan tidak mengubah `SUCCESS`.
+- Mobile membaca `data.customerStatus` dari GET detail (atau `items[].customerStatus`
+  pada list). Prioritas: Request batal → `CANCELLED`; payout sukses → `SUCCESS`;
+  Bill aktif `PAID` → `PROCESSING`, walaupun ada bukti pending tambahan atau payout
+  gagal/belum pasti; Request `APPROVED` dengan Bill aktif belum lunas dan Payment
+  `PENDING_REVIEW` → `WAITING_PAYMENT_REVIEW`. Bukti awal, replacement, dan top-up
+  yang diterima tepat waktu tetap menunggu verifikasi CS walaupun deadline lewat.
+  Tanpa Payment pending, bukti ditolak/dana terverifikasi kurang → `NEEDS_ACTION`.
+  Tanpa Payment pada Bill aktif, statusnya `WAITING_PAYMENT` atau `EXPIRED`.
+  Payment dari Bill historis tidak menentukan status Bill aktif. Request
+  `PENDING_REVIEW` berarti review awal/ulang Request, bukan review bukti Payment.
+- Contoh kedua list: `?status=APPROVED&customerStatus=WAITING_PAYMENT_REVIEW`.
+  `?customerStatus=PROCESSING` tidak lagi mencakup Bill belum lunas dengan bukti
+  pending. Perbarui enum client dan tangani nilai yang belum dikenal sebelum
+  mengandalkan filter atau percabangan status. Receipt idempotency lama tidak
+  diubah saat replay; gunakan GET detail untuk status terkini.
 - Baca ulang detail sebelum mutasi. `availableActions` adalah petunjuk pada
-  `serverTime`, bukan daftar seluruh endpoint atau jaminan berhasil. Lihat juga
+  `serverTime`, berdasarkan state, waktu, dan akses customer/CRM, bukan env,
+  daftar seluruh endpoint, atau jaminan berhasil. Lihat juga
   aksi per Payment/attempt. `expectedVersion` menunjuk resource di kolom input
   di atas, bukan selalu Request (misalnya start payout memakai Bill, sukses
   memakai attempt); pakai angka JSON atau field teks multipart. Review bukti
@@ -153,6 +183,17 @@ Contoh `POST /remittance/services` setelah aktivasi (ganti placeholder dengan UU
   perubahan master/quote. `ratesRecordAt` adalah waktu approve. Snapshot rekening
   Payment berasal dari master atau tujuan aktual yang direkonsiliasi CRM, bukan
   input rekening bebas dari customer.
+- Untuk halaman detail dan pembayaran, mobile membaca
+  `data.recipientData.provider` dari `GET /remittance/requests/:id`, sebelum
+  maupun sesudah approval. Detail CRM memakai lokasi yang sama. Objek berisi
+  `id`, `code`, `name`, `category` dari snapshot Request (fallback ke snapshot
+  Bill yang ditampilkan bila perlu), dan `logoUrl` publik dari master dengan ID
+  yang sama, termasuk master nonaktif. Tampilkan placeholder bila `logoUrl`
+  bernilai `null` (tanpa logo atau master tidak ditemukan) atau `provider`
+  bernilai `null` (identitas tidak tersimpan pada data legacy). Jangan ambil logo
+  dari `bill.recipientSnapshot` atau dari respons mutasi. Hanya logo provider
+  yang publik; QR penerima dan bukti transfer tetap privat. Untuk Postman,
+  impor ulang `/docs-json` agar skema GET detail memuat field ini.
 - Detail Request menampilkan `destinationAccountSnapshot` pada setiap catatan
   refund untuk customer pemilik transaksi dan pembaca dengan `CRM_ACCESS` di
   detail CRM. `processedById` bernilai `null` pada respons customer; detail CRM
@@ -182,34 +223,15 @@ Contoh `POST /remittance/services` setelah aktivasi (ganti placeholder dengan UU
 - Untuk operasi ber-key, buat satu key per niat (`[A-Za-z0-9._~-]`, 1–128 karakter).
   Jika respons hilang, ulang **aktor, endpoint, key, payload dan versi asli**;
   multipart memakai byte/urutan file yang sama. Receipt sukses mengembalikan
-  hasil asli, bukan state terbaru, bahkan setelah flag write off; key sama
-  dan payload berbeda → `409`. Setelah replay baca ulang detail. Untuk koreksi
-  dan approve tanpa key, baca detail/timeline dulu dan cocokkan hasil; jangan
-  mengirim ulang dengan versi baru tanpa keputusan operator.
+  hasil asli, bukan state terbaru, bahkan setelah state atau deadline berubah.
+  Key sama dan payload berbeda → `409`. Setelah replay baca ulang detail. Untuk
+  koreksi, approve atau pembatalan legacy tanpa key, baca detail/timeline dulu
+  dan cocokkan hasil; jangan mengirim ulang dengan versi baru tanpa keputusan operator.
 
 ## Smoke manual tanpa mobile (hanya sandbox)
 
-Sebelum memulai, set enam flag berikut pada **environment proses API sandbox**
-yang melayani `BASE`, bukan pada shell yang hanya menjalankan `curl`:
-
-```dotenv
-REMITTANCE_REVIEW_ENABLED=true
-REMITTANCE_PAYMENT_SUBMIT_ENABLED=true
-REMITTANCE_PAYMENT_REVIEW_ENABLED=true
-REMITTANCE_PAYMENT_LIFECYCLE_ENABLED=true
-REMITTANCE_PAYOUT_ENABLED=true
-REMITTANCE_REFUND_ENABLED=true
-```
-
-Flag tersebut masing-masing membuka koreksi/approve, submit bukti dan top-up,
-verify/reject, aksi lifecycle (cancel sebelum bayar, reopen, replacement),
-payout, serta refund dan penanganan CS terkait. Replacement memerlukan flag
-lifecycle **dan** submit. Jika proses sudah berjalan, hentikan dan jalankan ulang
-proses API sandbox dengan environment yang diperbarui; mengedit file env atau
-mengekspor variabel di terminal lain tidak mengubah environment proses lama.
-Lakukan hal yang sama ketika mematikan flag untuk menguji replay. Gunakan
-instance dan data sandbox yang sama. Ini setup pengujian, bukan prosedur
-aktivasi production; default flag dan konfigurasi operasional tidak diubah.
+Arahkan `BASE` ke proses API sandbox dengan konfigurasi di bawah. Tidak ada flag
+remittance yang perlu disetel. Ini setup pengujian, bukan prosedur rilis production.
 
 1. Gunakan PostgreSQL disposable, kredensial sintetis dan storage fake untuk
    suite, atau bucket nonoperasional yang policy-nya melindungi bukti khusus
@@ -224,14 +246,16 @@ aktivasi production; default flag dan konfigurasi operasional tidak diubah.
    `RmbRateSnapshot` (bca/CNH/tt-counter, timestamp sekarang, kurs sintetis),
    tautkan `RmbRateSettings.currentSnapshotId` singleton `bca-cnh-tt-counter`.
    Migration seed settings bukan seed quote. Jangan pakai kredensial live.
-2. Dengan Bearer customer, list provider, buat service, ambil `/rmb-rate`,
+2. Dengan Bearer customer, list provider, buat service sesuai metode provider
+   (misalnya Alipay `PHONE`), ambil `/rmb-rate`,
    lalu `POST /remittance/requests`, `Idempotency-Key: smoke-request-1`, JSON
    `{"serviceId":"<service UUID>","inputCurrency":"CNY","inputAmount":"10.00","snapshotVersion":"<quote snapshotVersion>"}`.
    Simpan `data.id`, `data.version` dan cek `data.customerStatus=PENDING_REVIEW`.
-3. Dengan token CRM, PATCH Request pakai
-   `{"expectedVersion":1,"fullName":"Penerima Sandbox","confirmedRate":"20.00"}`;
-   approve pakai versi hasil PATCH. Simpan ID/versi Bill, lihat tagihan `1200`
-   dan `WAITING_PAYMENT` pada detail customer.
+3. Dengan token CRM, approve langsung pakai `{"expectedVersion":1}` jika
+   penerima lengkap dan quote sintetis `20.00` sudah sesuai. Jika perlu koreksi,
+   PATCH (mis. `{"expectedVersion":1,"confirmedRate":"20.00"}`), lalu approve
+   pakai versi hasil PATCH. Simpan ID/versi Bill, lihat tagihan `1200` dan
+   `WAITING_PAYMENT` pada detail customer.
 4. Unggah PNG sintetis; isi `BASE`, `BILL`, `CUSTOMER` dan `ACCOUNT` dari sandbox:
 
    ```sh
@@ -240,7 +264,8 @@ aktivasi production; default flag dan konfigurasi operasional tidak diubah.
      -F "paymentBankAccountId=$ACCOUNT" -F 'proofs=@sandbox.png;type=image/png'
    ```
 
-   Dengan token CRM verify Payment:
+   Submit mengembalikan Payment `PENDING_REVIEW`; GET detail Request menunjukkan
+   `data.customerStatus: "WAITING_PAYMENT_REVIEW"`. Dengan token CRM verify Payment:
    `{"expectedVersion":1,"submissionNo":1,"verifiedAmountIdr":"1200"}`
    dan key baru. Detail menunjukkan Bill `PAID`, remit `PROCESSING`. Start payout
    dengan versi Bill terbaru, lalu succeed multipart dengan versi attempt,
@@ -250,8 +275,9 @@ aktivasi production; default flag dan konfigurasi operasional tidak diubah.
    verify kurang → top-up (ID Bill tetap), expiry → reopen/approve (ID Bill baru),
    `UNKNOWN` → rekonsiliasi attempt sama → hanya jika gagal terkonfirmasi buat
    attempt baru. Coba lebih bayar dan refund sebagian/sisanya, serta cancel
-   sebelum payout dan review bukti pending → refund penuh. Setelah flag write
-   dimatikan cek detail, dokumen, replay exact dan penolakan write baru terkait.
+   sebelum payout dan review bukti pending → refund penuh. Cek detail dan dokumen,
+   lalu uji replay exact setelah state berubah dan pastikan aksi baru yang tidak
+   lagi memenuhi syarat ditolak.
 
 ## Storage privat
 
@@ -273,8 +299,7 @@ aktivasi production; default flag dan konfigurasi operasional tidak diubah.
   Prefix wajib saat upload baru, maksimal 972 karakter setelah trim, dengan
   segmen ASCII huruf/angka/`_`/`-` dipisah satu `/`; tanpa slash awal/akhir,
   segmen kosong, traversal atau escape. Jika invalid, upload baru mendapat
-  `503` sebelum PUT. Flag `REMITTANCE_*_ENABLED` tetap default `false` dan
-  mengatur fitur, bukan koneksi storage.
+  `503` sebelum PUT.
 - Perbarui environment proses API lalu restart; untuk Compose `env_file`,
   buat ulang container API dengan konfigurasi baru (restart container saja
   tidak memuat env baru). Ikuti prosedur perubahan konfigurasi deployment
@@ -313,15 +338,10 @@ aktivasi production; default flag dan konfigurasi operasional tidak diubah.
 
 ## Aktivasi production (bukan langkah smoke)
 
-- Default enam flag `false`. Setelah migration dan **seluruh** reader serta
-  target rollback kompatibel, aktifkan bertahap setelah approval:
-  `REMITTANCE_REVIEW_ENABLED` → `REMITTANCE_PAYMENT_SUBMIT_ENABLED` →
-  `REMITTANCE_PAYMENT_REVIEW_ENABLED` → `REMITTANCE_PAYMENT_LIFECYCLE_ENABLED` →
-  `REMITTANCE_PAYOUT_ENABLED` → `REMITTANCE_REFUND_ENABLED`. Config backend
-  memisahkan flag; urutan ini prosedur rollout, bukan enforcement dependency.
-  Submit Request/master dan read existing bukan sakelar global. Replay sukses
-  tidak membuka write baru; saat refund off dan review tetap aktif, bukti pending
-  pada Request yang sudah dibatalkan masih dapat direview.
+- Kandidat tidak memiliki sakelar remittance per fitur. Sebelum menerima trafik,
+  pastikan migration prasyarat terpasang, reader/writer dan target rollback
+  kompatibel, serta rollout disetujui. Jika perlu membatasi write, gunakan
+  routing/maintenance yang disetujui, bukan env flag yang sudah dihapus.
 - Provisional: CRM koreksi setelah approve hanya jika memastikan belum transfer
   dan belum ada bukti; CRM catat bukti rekening nonaktif/terlambat/lunas hanya
   pada Bill terkait yang live dan setelah cocokkan tujuan aktual. Bill historis
@@ -331,9 +351,9 @@ aktivasi production; default flag dan konfigurasi operasional tidak diubah.
   settlement/reversal otomatis, workflow refund, realtime, UI, atau integrasi mobile.
 - Sebelum aktivasi, cocokkan SHA dan digest image yang benar-benar akan berjalan
   (kandidat dan rollback), ulang rehearsal disposable antarartifact, dan validasi
-   policy bucket bersama nonoperasional termasuk penolakan akses anonim ke
-   key lama dan semua subprefix baru, termasuk `recipient-qrs`, serta akses aplikasi. Selesaikan transisi
-   bila bucket asal berbeda. **Jangan rollback ke reader sebelum Fase 10 setelah write Fase 10.**
-  Matikan flag pada reader kompatibel bila perlu. Lihat
+  policy bucket bersama nonoperasional termasuk penolakan akses anonim ke key
+  lama dan semua subprefix baru, termasuk `recipient-qrs`, serta akses aplikasi.
+  Selesaikan transisi bila bucket asal berbeda. **Jangan rollback ke reader
+  sebelum Fase 10 setelah write Fase 10.** Lihat
   [checkpoint Fase 11](01-implementation-phases.md#fase-11--pemeriksaan-menyeluruh-dan-handoff-api)
   untuk batas bukti lokal; ini bukan approval production.

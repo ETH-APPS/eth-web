@@ -38,6 +38,19 @@ const nofollowLink = ordinaryLink.replace(
 );
 const ordinaryBody = `<p>${ordinaryLink} ${ordinaryLink}</p>`;
 const nofollowBody = `<p>${nofollowLink} ${ordinaryLink}</p>`;
+const sponsoredLink = ordinaryLink.replace(
+  'noreferrer"',
+  'noreferrer sponsored"',
+);
+const qualifiedLink = ordinaryLink.replace(
+  'noreferrer"',
+  'noreferrer nofollow sponsored"',
+);
+const qualifiedBody = `<p>${qualifiedLink} ${sponsoredLink} ${nofollowLink} ${ordinaryLink}</p>`;
+const bodyRelTokens = ['noopener', 'noreferrer', 'nofollow', 'sponsored'];
+const relVariants = Array.from({ length: 16 }, (_, mask) =>
+  bodyRelTokens.filter((_token, bit) => mask & (1 << bit)).join(' '),
+);
 
 class FakeStorage {
   readonly rejectedDeletes = new Set<string>();
@@ -137,6 +150,10 @@ describe('Article management regressions', () => {
   }
 
   beforeEach(async () => {
+    // The CMS now lists the shared workspace, so previous cases cannot leave
+    // their article cards in the next case's pagination/statistics fixtures.
+    await db.articleDraft.deleteMany({ where: { authorId: { in: userIds } } });
+    await db.article.deleteMany({ where: { authorId: { in: userIds } } });
     const owner = await createUser();
     const other = await createUser();
     const denied = await createUser(false);
@@ -247,6 +264,98 @@ describe('Article management regressions', () => {
     return response.body.data as { id: string; version: number };
   }
 
+  it('lets another CMS member collaborate on articles, drafts and shared media while preserving the original author', async () => {
+    const http = request(app.getHttpServer());
+    const id = await createArticle();
+    const articlePath = `/cms/articles/${id}`;
+    const publicPath = `/articles/${input.slug}`;
+    const teammateMedia = await db.mediaAsset.create({
+      data: {
+        kind: 'ARTICLE_BODY',
+        uploadedById: otherId,
+        objectKey: `shared/${randomUUID()}.png`,
+        publicUrl: 'https://cdn.example.test/team.png',
+        mimeType: 'image/png',
+        sizeBytes: 100,
+        width: 32,
+        height: 24,
+      },
+    });
+    const author = await db.authorProfile.findUniqueOrThrow({
+      where: { userId: ownerId },
+    });
+    const teamList = await http
+      .get('/cms/articles')
+      .set(otherAuth)
+      .query({ author: author.slug })
+      .expect(200);
+    expect(
+      teamList.body.data.items.map((item: { id: string }) => item.id),
+    ).toContain(id);
+    const first = await http
+      .post(`${articlePath}/draft`)
+      .set(otherAuth)
+      .expect(200);
+    const existing = await http
+      .post(`${articlePath}/draft`)
+      .set(auth)
+      .expect(200);
+    expect(existing.body.data.id).toBe(first.body.data.id);
+    expect(first.body.data.authorId).toBe(ownerId);
+    const draftPath = `/cms/article-drafts/${first.body.data.id}`;
+    const bodyHtml = `<p>Shared revision.</p><img data-media-id="${bodyMediaId}" alt="Original image"><img data-media-id="${teammateMedia.id}" alt="Team image">`;
+    const edited = await http
+      .put(draftPath)
+      .set(otherAuth)
+      .send({
+        ...input,
+        title: 'Team revision',
+        bodyHtml,
+        version: first.body.data.version,
+      })
+      .expect(200);
+    expect(edited.body.data.authorId).toBe(ownerId);
+    const opened = await http.get(draftPath).set(otherAuth).expect(200);
+    expect(opened.body.data.payload.bodyHtml).toContain(
+      'https://cdn.example.test/team.png',
+    );
+    expect((await http.get(publicPath).expect(200)).body.data.title).toBe(
+      input.title,
+    );
+    const published = await http
+      .post(`${draftPath}/publish`)
+      .set(otherAuth)
+      .send({ version: edited.body.data.version })
+      .expect(200);
+    expect(published.body.data).toMatchObject({
+      title: 'Team revision',
+      author: { id: ownerId },
+    });
+    expect(
+      (await http.get(articlePath).set(otherAuth).expect(200)).body.data
+        .bodyHtml,
+    ).toContain('Team image');
+    await http.get(draftPath).set(auth).expect(404);
+    await http.delete(articlePath).set(noPermissionAuth).expect(403);
+    await http.delete(articlePath).set(otherAuth).expect(204);
+    await http.get(publicPath).expect(404);
+
+    const draft = await createDraft({
+      ...input,
+      slug: `shared-new-${randomUUID()}`,
+    });
+    const created = await http
+      .post(`/cms/article-drafts/${draft.id}/publish`)
+      .set(otherAuth)
+      .send({ version: draft.version })
+      .expect(200);
+    expect(created.body.data.author.id).toBe(ownerId);
+    const originalAuthor = await db.article.findUniqueOrThrow({
+      where: { id: created.body.data.id },
+    });
+    expect(originalAuthor.authorId).toBe(ownerId);
+  });
+
   it('normalizes body rel tokens per anchor and treats a toggle as a content edit', async () => {
     const http = request(app.getHttpServer());
     const attrs = [
@@ -256,9 +365,18 @@ describe('Article management regressions', () => {
       ' rel="UGC\tNOFOLLOW\n nofollow&#12;opener sponsored follow"',
       ' rel="nofollowed x-nofollow"',
       ' rel="nofollow&#160;ugc"',
+      ' rel="sponsored"',
+      ' rel="SPONSORED\t sponsored\nfollow opener"',
+      ' rel="sponsored-link x-sponsored"',
+      ' rel="sponsored&#160;nofollow"',
+      ' rel="NoOpEnEr"',
+      ' rel="noreferrer"',
+      ' rel="SPONSORED noreferrer NOOPENER noreferrer nofollow"',
     ];
+    const linkWithRel = (rel: string) =>
+      ordinaryLink.replace('noopener noreferrer', rel);
     const raw = `<p>${attrs.map((rel) => `<a href="/panduan" target="_self"${rel}>Referensi</a>`).join(' ')}</p>`;
-    const expected = `<p>${[ordinaryLink, ordinaryLink, nofollowLink, nofollowLink, ordinaryLink, ordinaryLink].join(' ')}</p>`;
+    const expected = `<p>${['noopener noreferrer', '', 'nofollow', 'nofollow sponsored', '', '', 'sponsored', 'sponsored', '', '', 'noopener', 'noreferrer', 'noopener noreferrer nofollow sponsored'].map(linkWithRel).join(' ')}</p>`;
     const created = await http
       .post('/cms/articles')
       .set(auth)
@@ -288,7 +406,10 @@ describe('Article management regressions', () => {
     expect((await http.get(publicPath).expect(200)).body.data.updatedAt).toBe(
       baseline.toISOString(),
     );
-    const toggled = expected.replace(nofollowLink, ordinaryLink);
+    const toggled = expected.replace(
+      linkWithRel('nofollow sponsored'),
+      linkWithRel('nofollow'),
+    );
     await http
       .put(mutPath)
       .set(auth)
@@ -304,69 +425,77 @@ describe('Article management regressions', () => {
     );
   });
 
-  it('publishes nofollow from a reopened new draft and removes it only when a revision publishes', async () => {
-    const http = request(app.getHttpServer());
-    const draft = await createDraft({ ...input, bodyHtml: ordinaryBody });
-    const path = `/cms/article-drafts/${draft.id}`;
-    const saved = await http
-      .put(path)
-      .set(auth)
-      .send({ ...input, bodyHtml: nofollowBody, version: draft.version })
-      .expect(200);
-    expect(
-      (await http.get(path).set(auth).expect(200)).body.data.payload.bodyHtml,
-    ).toBe(nofollowBody);
-    const live = await http
-      .post(`${path}/publish`)
-      .set(auth)
-      .send({ version: saved.body.data.version })
-      .expect(200);
-    const articleId = live.body.data.id as string;
-    const publicPath = `/articles/${input.slug}`;
-    expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
-      nofollowBody,
-    );
-    const revision = await http
-      .post(`/cms/articles/${articleId}/draft`)
-      .set(auth)
-      .expect(200);
-    expect(revision.body.data.payload.bodyHtml).toBe(nofollowBody);
-    const revisionPath = `/cms/article-drafts/${revision.body.data.id}`;
-    const edited = await http
-      .put(revisionPath)
-      .set(auth)
-      .send({
-        ...input,
-        bodyHtml: ordinaryBody,
-        version: revision.body.data.version,
-      })
-      .expect(200);
-    const stale = await http
-      .post(`${revisionPath}/publish`)
-      .set(auth)
-      .send({ version: revision.body.data.version })
-      .expect(409);
-    expect(stale.body.error.code).toBe('ARTICLE_DRAFT_VERSION_CONFLICT');
-    expect(
-      (await http.get(revisionPath).set(auth).expect(200)).body.data.payload
-        .bodyHtml,
-    ).toBe(ordinaryBody);
-    expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
-      nofollowBody,
-    );
-    await http
-      .post(`${revisionPath}/publish`)
-      .set(auth)
-      .send({ version: edited.body.data.version })
-      .expect(200);
-    await http.get(revisionPath).set(auth).expect(404);
-    expect(
-      await db.article.findUniqueOrThrow({ where: { id: articleId } }),
-    ).toMatchObject({ bodyHtml: ordinaryBody });
-    expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
-      ordinaryBody,
-    );
-  });
+  it.each(
+    relVariants.map((rel) => [
+      rel || 'no rel tokens',
+      ordinaryBody.replace('rel="noopener noreferrer"', `rel="${rel}"`),
+    ]),
+  )(
+    'publishes %s from a reopened new draft and removes it only when a revision publishes',
+    async (_label, bodyHtml) => {
+      const http = request(app.getHttpServer());
+      const draft = await createDraft({ ...input, bodyHtml: ordinaryBody });
+      const path = `/cms/article-drafts/${draft.id}`;
+      const saved = await http
+        .put(path)
+        .set(auth)
+        .send({ ...input, bodyHtml, version: draft.version })
+        .expect(200);
+      expect(
+        (await http.get(path).set(auth).expect(200)).body.data.payload.bodyHtml,
+      ).toBe(bodyHtml);
+      const live = await http
+        .post(`${path}/publish`)
+        .set(auth)
+        .send({ version: saved.body.data.version })
+        .expect(200);
+      const articleId = live.body.data.id as string;
+      const publicPath = `/articles/${input.slug}`;
+      expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
+        bodyHtml,
+      );
+      const revision = await http
+        .post(`/cms/articles/${articleId}/draft`)
+        .set(auth)
+        .expect(200);
+      expect(revision.body.data.payload.bodyHtml).toBe(bodyHtml);
+      const revisionPath = `/cms/article-drafts/${revision.body.data.id}`;
+      const edited = await http
+        .put(revisionPath)
+        .set(auth)
+        .send({
+          ...input,
+          bodyHtml: ordinaryBody,
+          version: revision.body.data.version,
+        })
+        .expect(200);
+      const stale = await http
+        .post(`${revisionPath}/publish`)
+        .set(auth)
+        .send({ version: revision.body.data.version })
+        .expect(409);
+      expect(stale.body.error.code).toBe('ARTICLE_DRAFT_VERSION_CONFLICT');
+      expect(
+        (await http.get(revisionPath).set(auth).expect(200)).body.data.payload
+          .bodyHtml,
+      ).toBe(ordinaryBody);
+      expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
+        bodyHtml,
+      );
+      await http
+        .post(`${revisionPath}/publish`)
+        .set(auth)
+        .send({ version: edited.body.data.version })
+        .expect(200);
+      await http.get(revisionPath).set(auth).expect(404);
+      expect(
+        await db.article.findUniqueOrThrow({ where: { id: articleId } }),
+      ).toMatchObject({ bodyHtml: ordinaryBody });
+      expect((await http.get(publicPath).expect(200)).body.data.bodyHtml).toBe(
+        ordinaryBody,
+      );
+    },
+  );
 
   it('preserves the content modification timestamp for taxonomy, banner and unchanged content while advancing revision', async () => {
     const http = request(app.getHttpServer());
@@ -798,12 +927,12 @@ describe('Article management regressions', () => {
     const path = `/cms/article-drafts/${draft.id}`;
     await http.get(path).expect(401);
     await http.get(path).set(noPermissionAuth).expect(403);
-    await http.get(path).set(otherAuth).expect(404);
+    await http.get(path).set(otherAuth).expect(200);
     await http
       .put(path)
-      .set(otherAuth)
+      .set(noPermissionAuth)
       .send({ version: 1, faq: null })
-      .expect(404);
+      .expect(403);
     await http.get(`/articles/${input.slug}`).expect(404);
     const read = await http.get(path).set(auth).expect(200);
     expect(read.body.data.payload.faq).toEqual(incomplete);
@@ -903,11 +1032,7 @@ describe('Article management regressions', () => {
       .set(noPermissionAuth)
       .send({ ...input, faq: null })
       .expect(403);
-    await http
-      .put(articlePath)
-      .set(otherAuth)
-      .send({ ...input, faq: null })
-      .expect(404);
+    await http.get(articlePath).set(otherAuth).expect(200);
     const draftPath = `/cms/article-drafts/${revision.id}`;
     const editedFaq = { subtitle: 'Hasil revisi', items: faq.items };
     await http
@@ -1362,7 +1487,7 @@ describe('Article management regressions', () => {
     await request(server).delete(assetPath).set(auth).expect(404);
   });
 
-  it('saves incomplete drafts, applies version locking, and hides other authors drafts', async () => {
+  it('shares incomplete drafts across the CMS team while retaining version locking and access checks', async () => {
     const draft = await createDraft({ title: 'Incomplete' });
     expect(await db.article.count({ where: { authorId: ownerId } })).toBe(0);
     const updates = await Promise.all(
@@ -1387,15 +1512,20 @@ describe('Article management regressions', () => {
     for (const method of ['get', 'put', 'delete'] as const) {
       await request(app.getHttpServer())
         [method](`/cms/article-drafts/${draft.id}`)
-        .set(otherAuth)
+        .set(noPermissionAuth)
         .send({ version: 2 })
-        .expect(404);
+        .expect(403);
     }
     await request(app.getHttpServer())
       .post(`/cms/article-drafts/${draft.id}/publish`)
       .set(otherAuth)
       .send({ version: 2 })
-      .expect(404);
+      .expect(400);
+    const shared = await request(app.getHttpServer())
+      .get(`/cms/article-drafts/${draft.id}`)
+      .set(otherAuth)
+      .expect(200);
+    expect(shared.body.data.authorId).toBe(ownerId);
     await request(app.getHttpServer())
       .post(`/cms/article-drafts/${draft.id}/publish`)
       .set(auth)
@@ -1408,7 +1538,7 @@ describe('Article management regressions', () => {
       .expect(409);
     await request(app.getHttpServer())
       .delete(`/cms/article-drafts/${draft.id}`)
-      .set(auth)
+      .set(otherAuth)
       .expect(204);
     await request(app.getHttpServer())
       .get(`/cms/article-drafts/${draft.id}`)
@@ -1517,7 +1647,7 @@ describe('Article management regressions', () => {
           .set(otherAuth)
           .query({ category: category.slug })
           .expect(200);
-        expect(other.body.data.items).toEqual([]);
+        expect(other.body.data.items).toEqual(cms.body.data.items);
       }
     } finally {
       vi.useRealTimers();
@@ -1566,7 +1696,7 @@ describe('Article management regressions', () => {
       updatedAt: expect.any(String),
     });
     expect(detail.body.data).toHaveProperty('faq', null);
-    await request(server).get(path).set(otherAuth).expect(404);
+    await request(server).get(path).set(otherAuth).expect(200);
     await request(server).get(path).set(noPermissionAuth).expect(403);
     await request(server).get(path).expect(401);
     await request(server).get('/cms/articles/invalid-id').set(auth).expect(400);
@@ -1586,10 +1716,9 @@ describe('Article management regressions', () => {
     const updated = {
       ...input,
       title: 'Content and schedule',
-      bodyHtml: nofollowBody,
+      bodyHtml: qualifiedBody,
       scheduledAt: wibTime,
     };
-    await request(server).put(path).set(otherAuth).send(updated).expect(404);
     await request(server)
       .put(path)
       .set(noPermissionAuth)
@@ -1597,15 +1726,16 @@ describe('Article management regressions', () => {
       .expect(403);
     const saved = await request(server)
       .put(path)
-      .set(auth)
+      .set(otherAuth)
       .send(updated)
       .expect(200);
+    expect(saved.body.data.author.id).toBe(ownerId);
     expect(saved.body.data).toMatchObject({
       title: updated.title,
       publishedAt: finalTime,
     });
     const reopened = await request(server).get(path).set(auth).expect(200);
-    expect(reopened.body.data.bodyHtml).toBe(nofollowBody);
+    expect(reopened.body.data.bodyHtml).toBe(qualifiedBody);
     try {
       vi.setSystemTime(new Date(original));
       await request(server).get(publicPath).expect(404);
@@ -2072,7 +2202,7 @@ describe('Article management regressions', () => {
     });
     await createDraft({ title: 'Uncategorized' });
     await db.articleDraft.create({
-      data: { authorId: otherId, title: 'Hidden', payload: {} },
+      data: { authorId: otherId, title: 'Shared colleague draft', payload: {} },
     });
     const tied = new Date('2026-01-01');
     await db.article.update({ where: { id }, data: { updatedAt: tied } });
@@ -2155,7 +2285,7 @@ describe('Article management regressions', () => {
       .query({ page: 20 })
       .expect(200);
     expect(beyond.body.data.items).toEqual([]);
-    expect(beyond.body.data.pagination).toMatchObject({ page: 20, total: 3 });
+    expect(beyond.body.data.pagination).toMatchObject({ page: 20, total: 4 });
     await request(app.getHttpServer())
       .get('/cms/articles')
       .set(auth)

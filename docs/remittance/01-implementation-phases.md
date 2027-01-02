@@ -5,6 +5,19 @@ Keputusan bisnis dan rancangan schema mengikuti [recap utama](00-planning.md).
 Dokumen ini membagi pekerjaan untuk agent implementasi, bukan instruksi menjalankan
 seluruh fitur sekaligus. Penulisan dokumen ini tidak memulai Fase 1.
 
+**Catatan historis:** seluruh feature gate remittance telah dihapus. Instruksi
+aktivasi, nilai default, dan cara menghentikan write lewat flag di checkpoint
+lama di bawah ini hanya mencatat perilaku artifact pada saat diuji, bukan
+prosedur setup atau rilis saat ini. Batas kompatibilitas artifact dan persyaratan
+verifikasi policy bucket tetap berlaku; gunakan [handoff API](02-api-handoff.md)
+untuk panduan aktif.
+
+**Kontrak approval saat ini:** PATCH opsional jika data penerima lengkap dan
+tidak perlu koreksi. Approve memakai `confirmedRate` jika sudah diisi CS;
+jika null, approve memakai `estimatedRate` yang tersimpan pada Request, tanpa
+lookup kurs global atau cek expiry quote. Ketentuan PATCH wajib di checkpoint
+historis tidak lagi berlaku.
+
 ## Cara menjalankan fase
 
 1. Mulai dari fase paling awal yang belum selesai, setelah pengguna meminta
@@ -92,6 +105,81 @@ sudah dapat diperiksa. Tidak mengubah aturan bisnis yang sudah disepakati.
   Batas rollout pada checkpoint tetap berlaku: seluruh reader/writer dan target
   rollback harus kompatibel sebelum perubahan konfigurasi/logo dibuka; hasil
   lokal ini bukan persetujuan aktivasi production.
+
+## Hasil review independen — penghapusan feature flag remittance
+
+- Ketujuh gate remittance tidak lagi dibaca runtime. Guard izin, ownership,
+  state, deadline, expectedVersion, locking, dan idempotency tetap diperiksa.
+  Cancel CRM tanpa key tetap khusus `PENDING_REVIEW`; jalur lain menggunakan
+  key. Provider legacy `[]`, snapshot historis, serta replay tetap didukung.
+- Reviewer mengulang full API suite pada PostgreSQL 17 disposable baru:
+  **477 tes / 25 file lulus**, termasuk flag lama tidak disetel atau `false`,
+  QR privat, alur sampai payout, replacement, refund, dan audit OpenAPI.
+  Lint tanpa warning, build, type-check, dan diff staged/unstaged lulus.
+  Prisma validate, seluruh 38 migration, status, serta schema diff lulus
+  tanpa drift; perubahan ini tidak menambah atau mengubah migration.
+- Tidak ditemukan revisi implementasi. Pengujian memakai environment sintetis,
+  fake storage, dan provider live nonaktif. Database disposable dibersihkan;
+  `.env`, index Git, source API, serta sistem operasional tidak diubah reviewer.
+  Artifact rollback dan policy bucket aktual belum diverifikasi; hasil ini
+  merupakan review lokal, bukan persetujuan rilis production.
+
+## Hasil review independen — approval memakai estimasi tersimpan
+
+- Pemilihan `confirmedRate ?? estimatedRate`, penyimpanan kurs final pada
+  Request/Bill, audit sumber kurs, serta transaksi approval diperiksa tanpa
+  temuan revisi. Validasi penerima, permission, status, versi, dan lock tetap ada.
+- Full API suite diulang pada PostgreSQL 17 disposable: **480 tes / 25 file
+  lulus**, termasuk kurs global berubah/kedaluwarsa/tidak tersedia, prioritas
+  koreksi CS, concurrency, dan rollback kurs fallback saat audit gagal.
+  Lint, build, type-check, diff staged/unstaged, Prisma validate, penerapan
+  seluruh 38 migration, status dan schema diff lulus tanpa drift.
+- Recap dan handoff sesuai kontrak baru. OpenAPI dari build kandidat diperiksa:
+  body approve hanya mewajibkan `expectedVersion`; deskripsi menjelaskan PATCH
+  opsional, prioritas kurs koreksi, dan tidak ada lookup/cek expiry quote.
+  Endpoint lokal port 3001 tidak terjangkau saat review; kesesuaian proses API
+  yang dipakai integrator perlu dipastikan setelah menjalankan build terbaru.
+- Environment sintetis, fake storage dan provider live nonaktif digunakan;
+  resource disposable dibersihkan. Source API, `.env`, migration dan index Git
+  tidak diubah reviewer. Verifikasi artifact production/bucket tetap terpisah.
+
+## Hasil review independen — logo provider pada detail Request
+
+- GET detail customer dan CRM melengkapi objek existing
+  `data.recipientData.provider`. Identitas berasal dari snapshot Request,
+  dengan fallback ke snapshot Bill yang ditampilkan; logo memakai master
+  terbaru dengan ID yang sama, termasuk provider nonaktif. Logo/master kosong
+  menghasilkan `logoUrl: null`; identitas legacy yang tidak tersedia tetap null.
+- Mapper URL publik existing digunakan tanpa mengekspos storage key. Snapshot
+  tersimpan, respons mutasi/replay, Bill, harga, status dan availableActions
+  tidak diubah. Ownership diperiksa sebelum lookup master tambahan.
+- Reviewer mengulang full API suite pada PostgreSQL 17 disposable:
+  **482 tes / 25 file lulus**. Lint, build, type-check, diff staged/unstaged,
+  Prisma validate, seluruh 38 migration, status dan schema diff juga lulus.
+  Schema OpenAPI hasil build dan handoff sesuai lokasi field dan nullability
+  respons GET; QR/bukti tetap memakai akses privat.
+- Tidak ditemukan revisi. Environment sintetis, fixture/fake storage, dan
+  provider live nonaktif digunakan; resource disposable dibersihkan. Tidak ada
+  perubahan source API, `.env`, migration atau index Git oleh reviewer.
+  Policy CDN/bucket aktual dan artifact production tidak diuji pada review ini.
+
+## Hasil review independen — WAITING_PAYMENT_REVIEW
+
+- Mapper dan filter customer/CRM sesuai prioritas: CANCELLED, SUCCESS, Bill PAID
+  sebagai PROCESSING, lalu bukti pending pada Bill belum lunas sebagai
+  WAITING_PAYMENT_REVIEW. Bukti pending tepat waktu tetap menunggu review setelah
+  deadline; Payment historis tidak menentukan status Bill aktif. Recreate tetap
+  tersedia pada tahap yang sebelumnya PROCESSING karena bukti pending.
+- Full API suite diulang pada PostgreSQL 17 disposable dengan environment
+  sintetis, fake storage dan provider live nonaktif: **485 tes / 25 file lulus**.
+  Termasuk pagination/filter gabungan, ownership, replacement, top-up, PAID
+  dengan pending tambahan, histori, replay immutable, serta enum OpenAPI.
+- Lint, build, type-check, diff staged/unstaged dan tautan dokumentasi lulus.
+  Prisma validate, seluruh 38 migration, status dan schema diff lulus tanpa
+  drift. Tidak ada migration baru. Handoff dan diagram mengikuti status baru.
+- Tidak ditemukan revisi. Resource disposable dibersihkan; reviewer tidak
+  mengubah source API, `.env`, migration, atau index Git. Client mobile perlu
+  mengenali enum baru; hasil lokal ini bukan verifikasi artifact production.
 
 ## Fase 1 — Master provider
 
@@ -566,8 +654,8 @@ curl -H "Authorization: Bearer $TOKEN" -o bukti.jpg \
   `receivedAt`, dan metadata bukti. Deadline eksklusif: seluruh multipart harus
   selesai diterima server **sebelum** `expiresAt`. Decode, upload storage dan
   finalisasi setelah deadline tidak menggugurkan waktu penerimaan yang sah.
-  Bukti pending membuat `customerStatus=PROCESSING` pada detail/list/filter
-  customer dan CRM. Request tetap `APPROVED`, Bill tetap `AWAITING_PAYMENT`
+  Bukti pending pada Bill belum lunas membuat `customerStatus=WAITING_PAYMENT_REVIEW`
+  pada detail/list/filter customer dan CRM. Request tetap `APPROVED`, Bill tetap `AWAITING_PAYMENT`
   selama review; ini bukan izin untuk submit transfer baru setelah deadline.
 - Pakai key yang sama untuk retry transfer yang sama, dan key baru hanya untuk
   transfer nyata yang berbeda. Scope: actor + operasi submit + Bill. Fingerprint
@@ -715,7 +803,8 @@ curl -H "Authorization: Bearer $CRM_TOKEN" -H 'Content-Type: application/json' \
   Replacement tetap Fase 8. Window tidak mengganti `expiresAt` awal. Deadline
   untuk transfer baru bersifat eksklusif dan `paymentDueAt` null ketika Bill PAID.
 - Detail customer/CRM memuat `bill.paymentSummary`, review Payment dan deadline.
-  Prioritas APPROVED: PAID atau ada bukti pending → `PROCESSING`; jika tidak dan
+  Prioritas APPROVED: PAID → `PROCESSING`; Bill belum lunas dengan bukti pending
+  → `WAITING_PAYMENT_REVIEW`; jika tidak dan
   sudah ada Payment → `NEEDS_ACTION` (juga setelah window habis); tanpa Payment
   → `WAITING_PAYMENT` atau `EXPIRED`. Payout belum ada, jadi tidak ada `SUCCESS`.
   Status dokumen dibaca berdasarkan keputusan untuk `paymentId` + `submissionNo`;
@@ -849,16 +938,17 @@ detail terbaru dan key baru untuk setiap aksi baru:
 | `POST /crm/remittance/requests/:id/reopen-review` | `{"expectedVersion":2,"confirmedNoTransfer":true,"reason":"Konfirmasi ulang harga"}` | `200`, Request sama kembali `PENDING_REVIEW`; Bill lama `CANCELLED` |
 | `POST /remittance/requests/:id/cancel` | `{"expectedVersion":2,"confirmedNoTransfer":true}` | `200`, Request dibatalkan beserta Bill yang masih relevan; adanya Payment status apa pun memblokir aksi |
 
-Reapproval menggunakan PATCH CRM dengan `expectedVersion` terbaru dan
-`confirmedRate` yang dikonfirmasi ulang, lalu approve dengan versi hasil PATCH.
+Setelah reopen, CS dapat PATCH bila perlu koreksi kurs, lalu approve dengan
+versi hasil PATCH. Tanpa koreksi, approve langsung dengan versi terbaru memakai
+`estimatedRate` tersimpan karena reopen mengosongkan `confirmedRate`.
 Kontrak versioning approve existing tidak berubah. Tidak ada Bill baru sebelum
 approve. List menampilkan Bill relevan; detail menambahkan `historicalBills`
 diurutkan `issuedAt DESC, id DESC`. Satu slot live (`AWAITING_PAYMENT`/`PAID`)
 per Request dijaga index parsial PostgreSQL. Expiry waktu untuk Bill tanpa bukti
 ditampilkan di read; penutupan eksplisit di transaksi reopen menyimpan `EXPIRED`
-sebelum slot bebas. Tidak ada job expiry atau reissue otomatis. Bill dengan
-bukti pending tetap `PROCESSING`; underpayment/reject tanpa pending tetap
-`NEEDS_ACTION` setelah window habis.
+sebelum slot bebas. Tidak ada job expiry atau reissue otomatis. Bill belum lunas
+dengan bukti pending tetap `WAITING_PAYMENT_REVIEW`; underpayment/reject tanpa
+bukti pending tetap `NEEDS_ACTION` setelah window habis.
 
 `payments[].replacementDueAt` dan `availableActions` menunjukkan aksi pada
 Payment yang tepat; `resubmissionDueAt` pada Bill hanya petunjuk legacy. Interval

@@ -1,19 +1,7 @@
-import { ServiceUnavailableException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { RemittanceRecipientMethod } from '../generated/prisma/enums.js';
 import { fieldValidationException } from '../http/validation-exception.js';
 import type { ProviderMethods } from '../remittance-providers/remittance-provider-record.js';
-
-export const recipientV2Enabled = () =>
-  process.env.REMITTANCE_RECIPIENT_V2_ENABLED === 'true';
-
-export function requireRecipientV2() {
-  if (!recipientV2Enabled())
-    throw new ServiceUnavailableException({
-      code: 'REMITTANCE_RECIPIENT_V2_DISABLED',
-      message: 'Remittance recipient method writes are disabled',
-    });
-}
 
 export const recipientFields = {
   accountIdentifier: true,

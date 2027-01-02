@@ -200,6 +200,9 @@ const linkDialog = ref<HTMLDialogElement | null>(null)
 const linkUrl = ref('')
 const linkText = ref('')
 const linkNofollow = ref(false)
+const linkNoreferrer = ref(true)
+const linkNoopener = ref(true)
+const linkSponsored = ref(false)
 const linkError = ref('')
 const linkSelection = ref<{ from: number, to: number, editing: boolean } | null>(null)
 
@@ -356,7 +359,11 @@ function openLinkDialog() {
   linkText.value = from === to ? '' : editor.value.state.doc.textBetween(from, to, ' ')
   const attrs = editing ? editor.value.getAttributes('link') : {}
   linkUrl.value = String(attrs.href || '')
-  linkNofollow.value = typeof attrs.rel === 'string' && attrs.rel.toLowerCase().split(/[\t\n\f\r ]+/).includes('nofollow')
+  const tokens = typeof attrs.rel === 'string' ? attrs.rel.toLowerCase().split(/[\t\n\f\r ]+/) : []
+  linkNofollow.value = tokens.includes('nofollow')
+  linkNoreferrer.value = !editing || tokens.includes('noreferrer')
+  linkNoopener.value = !editing || tokens.includes('noopener')
+  linkSponsored.value = tokens.includes('sponsored')
   linkError.value = ''
   linkDialog.value?.showModal()
 }
@@ -380,7 +387,15 @@ function saveLink() {
     return
   }
   const chain = editor.value.chain().focus().setTextSelection({ from, to })
-  const attrs = { href, rel: linkNofollow.value ? 'noopener noreferrer nofollow' : 'noopener noreferrer' }
+  const attrs = {
+    href,
+    rel: [
+      ...(props.guide || linkNoopener.value ? ['noopener'] : []),
+      ...(props.guide || linkNoreferrer.value ? ['noreferrer'] : []),
+      ...(linkNofollow.value ? ['nofollow'] : []),
+      ...(!props.guide && linkSponsored.value ? ['sponsored'] : []),
+    ].join(' '),
+  }
   if (from !== to) chain.setLink(attrs).run()
   else if (editing) chain.extendMarkRange('link').setLink(attrs).run()
   else chain.insertContent({ type: 'text', text: linkText.value.trim(), marks: [{ type: 'link', attrs }] }).run()
@@ -565,6 +580,23 @@ onBeforeUnmount(() => {
           <span class="font-semibold">Nofollow</span>
         </label>
         <p id="body-link-nofollow-help" class="text-[10px] text-text-disable">Tambahkan rel="nofollow" pada tautan ini.</p>
+        <template v-if="!props.guide">
+          <label for="body-link-noreferrer" class="mt-2 flex min-h-11 cursor-pointer items-center gap-2 py-1 text-[12px] text-text-secondary">
+            <input id="body-link-noreferrer" v-model="linkNoreferrer" type="checkbox" aria-describedby="body-link-noreferrer-help" class="size-4 shrink-0 accent-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
+            <span class="font-semibold">Noreferrer</span>
+          </label>
+          <p id="body-link-noreferrer-help" class="text-[10px] text-text-disable">Tambahkan rel="noreferrer" pada tautan ini.</p>
+          <label for="body-link-noopener" class="mt-2 flex min-h-11 cursor-pointer items-center gap-2 py-1 text-[12px] text-text-secondary">
+            <input id="body-link-noopener" v-model="linkNoopener" type="checkbox" aria-describedby="body-link-noopener-help" class="size-4 shrink-0 accent-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
+            <span class="font-semibold">Noopener</span>
+          </label>
+          <p id="body-link-noopener-help" class="text-[10px] text-text-disable">Tambahkan rel="noopener" pada tautan ini.</p>
+          <label for="body-link-sponsored" class="mt-2 flex min-h-11 cursor-pointer items-center gap-2 py-1 text-[12px] text-text-secondary">
+            <input id="body-link-sponsored" v-model="linkSponsored" type="checkbox" aria-describedby="body-link-sponsored-help" class="size-4 shrink-0 accent-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500">
+            <span class="font-semibold">Sponsored</span>
+          </label>
+          <p id="body-link-sponsored-help" class="text-[10px] text-text-disable">Tambahkan rel="sponsored" untuk tautan iklan atau penempatan berbayar.</p>
+        </template>
         <div class="mt-5 flex flex-wrap justify-end gap-2">
           <button v-if="linkSelection?.editing" type="button" class="mr-auto min-h-10 rounded-lg border border-error-600 px-3 text-[12px] text-error-700" @click="removeLink">Hapus tautan</button>
           <button type="button" class="min-h-10 rounded-lg border border-border-200 px-4 text-[12px] text-text-secondary" @click="closeLinkDialog">Batal</button>

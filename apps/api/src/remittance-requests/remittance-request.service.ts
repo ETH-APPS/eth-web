@@ -3,17 +3,18 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
-import type { RemittanceProviderCategory } from '../generated/prisma/enums.js';
-import { lockProviderForSelection } from '../remittance-providers/remittance-provider-record.js';
+import { RemittanceProviderCategory } from '../generated/prisma/enums.js';
+import { SpacesStorage } from '../media/spaces-storage.js';
+import {
+  lockProviderForSelection,
+  providerResponse,
+} from '../remittance-providers/remittance-provider-record.js';
 import {
   mergeRecipient,
   recipientFields,
-  recipientV2Enabled,
-  requireRecipientV2,
   recipientSnapshot,
   validateRecipient,
   type RecipientFields,
@@ -36,7 +37,6 @@ import {
   lockRemittanceRequest,
   newTransferDeadline,
   pendingPayment,
-  paymentLifecycleEnabled,
   RemittanceClock,
   replacementWindow,
   sumVerifiedAmounts,
@@ -44,22 +44,18 @@ import {
   withinPaymentWindow,
 } from './remittance-bill.js';
 import {
-  lifecycleMutation,
   remittanceMutation,
   requireRemittanceKey,
 } from './remittance-mutation.js';
 import {
   canRefund,
   canReviewCancelledPayment,
-  ensureRefundEnabled,
-  refundEnabled,
   refundSelect,
   refundState,
   refundSummary,
 } from '../remittance-payments/remittance-refund-state.js';
 import {
   payoutBlocking,
-  payoutEnabled,
   payoutSelect,
   payoutState,
   payoutSuccess,
@@ -193,9 +189,31 @@ type RecipientSnapshot = Partial<RecipientFields> & {
   };
 };
 
+function jsonRecord(value: Prisma.JsonValue | undefined) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value
+    : undefined;
+}
+
+function snapshotProvider(snapshot: Prisma.JsonValue | undefined) {
+  const provider = jsonRecord(jsonRecord(snapshot)?.provider);
+  if (!provider) return null;
+  const { id, code, name, category } = provider;
+  if (
+    typeof id !== 'string' ||
+    typeof code !== 'string' ||
+    typeof name !== 'string' ||
+    (category !== RemittanceProviderCategory.BANK &&
+      category !== RemittanceProviderCategory.E_WALLET &&
+      category !== RemittanceProviderCategory.PLATFORM)
+  )
+    return null;
+  return { id, code, name, category };
+}
+
 function recreateServiceId(row: ReadDetail, snapshot: RecipientSnapshot) {
-  if (snapshot.schemaVersion !== 2) return row.serviceId;
-  if (!row.service || row.service.providerId !== snapshot.provider.id)
+  if (snapshot?.schemaVersion !== 2) return row.serviceId;
+  if (!row.service || row.service.providerId !== snapshot.provider?.id)
     return null;
   return Object.keys(recipientFields).every((field) => {
     const key = field as keyof RecipientFields;
@@ -235,7 +253,8 @@ function customerStatus(row: ReadCard, now: Date): RemittanceCustomerStatus {
     (item) => item.status === 'AWAITING_PAYMENT' || item.status === 'PAID',
   );
   if (!bill) throw new Error('Approved remittance has no live Bill');
-  if (bill.status === 'PAID' || bill._count.payments) return 'PROCESSING';
+  if (bill.status === 'PAID') return 'PROCESSING';
+  if (bill._count.payments) return 'WAITING_PAYMENT_REVIEW';
   if (bill.payments.length) return 'NEEDS_ACTION';
   return billReadStatus(bill, now) === 'EXPIRED'
     ? 'EXPIRED'
@@ -260,9 +279,6 @@ function toReadDetail(row: ReadDetail, now: Date, crm = false) {
           (item) => item.status === 'CANCELLED' && item.payments.length > 0,
         )
       : undefined);
-  const enabled = paymentLifecycleEnabled();
-  const canUpload = process.env.REMITTANCE_PAYMENT_SUBMIT_ENABLED === 'true';
-  const canReview = process.env.REMITTANCE_PAYMENT_REVIEW_ENABLED === 'true';
   const approved =
     row.status === 'APPROVED' && bill?.status === 'AWAITING_PAYMENT';
   const empty = approved && !bill.payments.length;
@@ -282,14 +298,13 @@ function toReadDetail(row: ReadDetail, now: Date, crm = false) {
   const payoutLocked = row.bills.some((item) =>
     item.payoutAttempts.some(({ status }) => status !== 'FAILED'),
   );
-  const canHandle = crm && refundEnabled();
   if (
-    canHandle &&
+    crm &&
     !payoutLocked &&
     (row.status === 'PENDING_REVIEW' || (row.status === 'APPROVED' && bill))
   )
     availableActions.push('CANCEL_REQUEST');
-  if (canHandle && row.status === 'APPROVED' && bill)
+  if (crm && row.status === 'APPROVED' && bill)
     availableActions.push('RECORD_ACTUAL_PAYMENT');
   const billRefundSummary = (item: ReadDetail['bills'][number]) =>
     refundSummary(
@@ -299,7 +314,7 @@ function toReadDetail(row: ReadDetail, now: Date, crm = false) {
       row.status === 'CANCELLED',
     );
   if (
-    canHandle &&
+    crm &&
     bill &&
     canRefund(row.status, bill.status) &&
     billRefundSummary(bill).remainingIdr !== '0'
@@ -307,7 +322,6 @@ function toReadDetail(row: ReadDetail, now: Date, crm = false) {
     availableActions.push('RECORD_REFUND');
   if (
     crm &&
-    payoutEnabled() &&
     row.status === 'APPROVED' &&
     bill?.status === 'PAID' &&
     !payoutLocked &&
@@ -315,7 +329,11 @@ function toReadDetail(row: ReadDetail, now: Date, crm = false) {
   )
     availableActions.push('START_PAYOUT');
   const recreateRemit =
-    bill && !crm && (status === 'PROCESSING' || status === 'SUCCESS')
+    bill &&
+    !crm &&
+    (status === 'WAITING_PAYMENT_REVIEW' ||
+      status === 'PROCESSING' ||
+      status === 'SUCCESS')
       ? {
           serviceId: recreateServiceId(
             row,
@@ -327,27 +345,24 @@ function toReadDetail(row: ReadDetail, now: Date, crm = false) {
         }
       : null;
   if (recreateRemit) availableActions.push('RECREATE_REMIT');
-  if (enabled) {
-    if (!payoutLocked && !crm && (row.status === 'PENDING_REVIEW' || empty))
-      availableActions.push('CANCEL');
-    if (
-      !payoutLocked &&
-      empty &&
-      (crm || billReadStatus(bill, now) === 'EXPIRED')
-    )
-      availableActions.push('REOPEN_REVIEW');
-    if (approved && crm && hasVerified) availableActions.push('REOPEN_TOP_UP');
-    if (
-      approved &&
-      crm &&
-      bill.payments.some((payment) => payment.status === 'REJECTED')
-    )
-      availableActions.push('REOPEN_REPLACEMENT');
-  }
+  if (!payoutLocked && !crm && (row.status === 'PENDING_REVIEW' || empty))
+    availableActions.push('CANCEL');
+  if (
+    !payoutLocked &&
+    empty &&
+    (crm || billReadStatus(bill, now) === 'EXPIRED')
+  )
+    availableActions.push('REOPEN_REVIEW');
+  if (approved && crm && hasVerified) availableActions.push('REOPEN_TOP_UP');
+  if (
+    approved &&
+    crm &&
+    bill.payments.some((payment) => payment.status === 'REJECTED')
+  )
+    availableActions.push('REOPEN_REPLACEMENT');
   if (
     approved &&
     !crm &&
-    canUpload &&
     (now < bill.expiresAt || withinPaymentWindow(topUpWindow(bill), now))
   )
     availableActions.push('SUBMIT_PAYMENT');
@@ -380,19 +395,13 @@ function toReadDetail(row: ReadDetail, now: Date, crm = false) {
     payments: bill.payments.map((payment) => {
       const window = replacementWindow(payment);
       const actions: string[] = [];
-      if (
-        enabled &&
-        approved &&
-        bill.status === 'AWAITING_PAYMENT' &&
-        payment.status === 'REJECTED'
-      ) {
+      if (approved && payment.status === 'REJECTED') {
         if (crm) actions.push('REOPEN_REPLACEMENT');
-        else if (canUpload && withinPaymentWindow(window, now))
+        else if (withinPaymentWindow(window, now))
           actions.push('RESUBMIT_PROOF');
       }
       if (
         crm &&
-        canReview &&
         ((row.status === 'APPROVED' &&
           (bill.status === 'AWAITING_PAYMENT' || bill.status === 'PAID')) ||
           canReviewCancelledPayment(row.status, bill.status)) &&
@@ -455,28 +464,27 @@ function customerStatusFilter(
   const successful = { payoutAttempts: { some: payoutSuccess } };
   if (status === 'SUCCESS')
     return { status: 'APPROVED', bills: { some: successful } };
-  const deadline = status === 'EXPIRED' ? { lte: now } : { gt: now };
-  const bill: Prisma.RemittanceBillWhereInput =
-    status === 'PROCESSING'
-      ? { OR: [{ status: 'PAID' }, { payments: { some: pendingPayment } }] }
-      : status === 'NEEDS_ACTION'
-        ? {
-            status: 'AWAITING_PAYMENT',
-            payments: { some: {}, none: pendingPayment },
-          }
-        : {
-            status: 'AWAITING_PAYMENT',
-            payments: { none: {} },
-            OR:
-              status === 'EXPIRED'
-                ? [
-                    {
-                      expiresAt: deadline,
-                      OR: [{ topUpDueAt: null }, { topUpDueAt: deadline }],
-                    },
-                  ]
-                : [{ expiresAt: deadline }, { topUpDueAt: deadline }],
-          };
+  let bill: Prisma.RemittanceBillWhereInput = { status: 'AWAITING_PAYMENT' };
+  switch (status) {
+    case 'PROCESSING':
+      bill = { status: 'PAID' };
+      break;
+    case 'WAITING_PAYMENT_REVIEW':
+      bill.payments = { some: pendingPayment };
+      break;
+    case 'NEEDS_ACTION':
+      bill.payments = { some: {}, none: pendingPayment };
+      break;
+    case 'EXPIRED':
+      bill.payments = { none: {} };
+      bill.expiresAt = { lte: now };
+      bill.OR = [{ topUpDueAt: null }, { topUpDueAt: { lte: now } }];
+      break;
+    case 'WAITING_PAYMENT':
+      bill.payments = { none: {} };
+      bill.OR = [{ expiresAt: { gt: now } }, { topUpDueAt: { gt: now } }];
+      break;
+  }
   return {
     status: 'APPROVED',
     bills: { some: bill, none: successful },
@@ -505,6 +513,7 @@ export class RemittanceRequestService {
     private readonly prisma: PrismaService,
     private readonly rates: RmbRateService,
     private readonly clock: RemittanceClock,
+    private readonly storage: SpacesStorage,
   ) {}
 
   create(customerId: string, key: string, input: CreateRemittanceRequestDto) {
@@ -551,12 +560,7 @@ export class RemittanceRequestService {
         const provider = await lockProviderForSelection(db, saved.providerId);
         if (!provider?.isActive)
           throw fieldValidationException({ serviceId: ['PROVIDER_INACTIVE'] });
-        if (saved.recipientMethod) requireRecipientV2();
-        if (
-          recipientV2Enabled() &&
-          !saved.recipientMethod &&
-          provider.supportedRecipientMethods.length
-        )
+        if (!saved.recipientMethod && provider.supportedRecipientMethods.length)
           throw new ConflictException({
             code: 'REMITTANCE_RECIPIENT_UPDATE_REQUIRED',
             message:
@@ -715,7 +719,7 @@ export class RemittanceRequestService {
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
     if (!row) throw new NotFoundException('Remittance request not found');
-    return toReadDetail(row, this.clock.now());
+    return this.withProviderLogo(toReadDetail(row, this.clock.now()));
   }
 
   async detailCrm(id: string) {
@@ -729,7 +733,42 @@ export class RemittanceRequestService {
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
     if (!row) throw new NotFoundException('Remittance request not found');
-    return toCrmDetail(row, this.clock.now());
+    return this.withProviderLogo(toCrmDetail(row, this.clock.now()));
+  }
+
+  private async withProviderLogo<
+    T extends Pick<
+      ReturnType<typeof toReadDetail>,
+      'recipientData' | 'providerId' | 'bill'
+    >,
+  >(detail: T) {
+    const recipient = jsonRecord(detail.recipientData);
+    const identity =
+      snapshotProvider(detail.recipientData) ??
+      snapshotProvider(detail.bill?.recipientSnapshot);
+    // Use an optional lookup, not the required relation: an orphaned Request
+    // can still show its snapshot. Never look up by mutable code or active state.
+    const master =
+      identity?.id === detail.providerId
+        ? await this.prisma.remittanceProvider.findUnique({
+            where: { id: detail.providerId },
+            select: { logoStorageKey: true },
+          })
+        : null;
+    return {
+      ...detail,
+      recipientData: {
+        fullName: null,
+        phone: null,
+        ...recipient,
+        provider: identity
+          ? providerResponse(this.storage, {
+              ...identity,
+              logoStorageKey: master?.logoStorageKey ?? null,
+            })
+          : null,
+      },
+    };
   }
 
   update(actorId: string, id: string, input: UpdateRemittanceRequestDto) {
@@ -773,15 +812,11 @@ export class RemittanceRequestService {
           recipient.recipientMethod !== (previous.recipientMethod ?? null);
         if (newSelection && !isActive)
           throw fieldValidationException({ providerId: ['PROVIDER_INACTIVE'] });
-        if (recipient.recipientMethod || previous.recipientMethod)
-          requireRecipientV2();
         await validateRecipient(db, row.customerId, recipient, {
           supportedMethods: newSelection
             ? supportedRecipientMethods
             : undefined,
-          requireMethod:
-            Boolean(previous.recipientMethod) ||
-            (recipientV2Enabled() && providerChanged),
+          requireMethod: Boolean(previous.recipientMethod) || providerChanged,
         });
         // A historical correction may use a removed method, but must not write it back into a saved recipient.
         canUpdateOrigin =
@@ -869,7 +904,6 @@ export class RemittanceRequestService {
       const recipient = row.recipientData as RecipientSnapshot;
       const fields: Record<string, string[]> = {};
       if (recipient.recipientMethod) {
-        requireRecipientV2();
         await validateRecipient(
           db,
           row.customerId,
@@ -884,20 +918,16 @@ export class RemittanceRequestService {
       }
       if (recipient.provider?.id !== row.providerId)
         fields.providerId = ['INVALID_REFERENCE'];
-      if (!row.confirmedRate) fields.confirmedRate = ['REQUIRED'];
-      if (!row.confirmedRate || Object.keys(fields).length)
-        throw fieldValidationException(fields);
-      const totalPayableIdr = billPrice(
-        row.receiveAmountCny,
-        row.confirmedRate,
-      );
+      if (Object.keys(fields).length) throw fieldValidationException(fields);
+      const confirmedRate = row.confirmedRate ?? row.estimatedRate;
+      const totalPayableIdr = billPrice(row.receiveAmountCny, confirmedRate);
       const bill = await db.remittanceBill.create({
         data: {
           requestId: id,
           billNumber: `BIL-${randomUUID().replaceAll('-', '').toUpperCase()}`,
           recipientSnapshot: recipient,
           receiveAmountCny: row.receiveAmountCny,
-          confirmedRate: row.confirmedRate,
+          confirmedRate,
           adminFeeCny: billAdminFeeCny,
           totalPayableIdr,
           issuedById: actorId,
@@ -907,10 +937,13 @@ export class RemittanceRequestService {
       });
       return {
         action: 'REQUEST_APPROVED',
-        data: { status: 'APPROVED' },
+        data: { status: 'APPROVED', confirmedRate },
         metadata: {
           billId: bill.id,
           billNumber: bill.billNumber,
+          confirmedRate: confirmedRate.toFixed(2),
+          rateSource:
+            row.confirmedRate === null ? 'estimatedRate' : 'confirmedRate',
           totalPayableIdr,
           issuedAt: bill.issuedAt.toISOString(),
           expiresAt: bill.expiresAt.toISOString(),
@@ -925,7 +958,7 @@ export class RemittanceRequestService {
     input: CancelRemittanceRequestDto,
     key: unknown,
   ) {
-    if (key !== undefined || refundEnabled()) {
+    if (key !== undefined) {
       return remittanceMutation(
         this.prisma,
         {
@@ -1009,9 +1042,9 @@ export class RemittanceRequestService {
             now,
           );
         },
-        ensureRefundEnabled,
       );
     }
+    // The legacy unkeyed path retains the pending-only review guards.
     return this.review(
       actorId,
       id,
@@ -1037,7 +1070,7 @@ export class RemittanceRequestService {
     mode: 'cancel' | 'expired' | 'correction',
     reason?: string,
   ) {
-    return lifecycleMutation(
+    return remittanceMutation(
       this.prisma,
       { actorId, scope: `request-${mode}:${id}`, key },
       { resourceType: 'RemittanceRequest', resourceId: id },
@@ -1163,11 +1196,6 @@ export class RemittanceRequestService {
           metadata: Prisma.InputJsonObject;
         }>,
   ) {
-    if (process.env.REMITTANCE_REVIEW_ENABLED !== 'true')
-      throw new ServiceUnavailableException({
-        code: 'REMITTANCE_REVIEW_DISABLED',
-        message: 'Remittance review is not enabled',
-      });
     return this.prisma.$transaction(
       async (db) => {
         // All actions lock the same Request before reading state or writing any side effects.

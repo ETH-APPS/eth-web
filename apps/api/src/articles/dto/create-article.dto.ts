@@ -103,7 +103,7 @@ export class CreateArticleDto {
 
   @ApiProperty({
     description:
-      'Restricted semantic HTML with left/center/right/justify alignment. Body links can opt in to nofollow via a rel token; the server always sets target="_blank" and rel="noopener noreferrer" plus optional nofollow.',
+      'Restricted semantic HTML with left/center/right/justify alignment. Body links preserve selected noopener, noreferrer, nofollow and sponsored rel tokens; target is always "_blank". An omitted rel defaults to "noopener noreferrer"; rel="" explicitly clears all tokens.',
     maxLength: 500000,
   })
   @IsString()

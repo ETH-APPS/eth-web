@@ -109,7 +109,6 @@ function PaymentReviewEndpoint(summary: string) {
         },
       },
     }),
-    ApiErrorResponse(503),
   );
 }
 
@@ -142,7 +141,6 @@ function PayoutEndpoint(status: 200 | 201, summary: string) {
         },
       },
     }),
-    ApiErrorResponse(503),
   );
 }
 
@@ -300,6 +298,7 @@ export class RemittancePaymentController {
     'Record confirmed payout success and private transfer proofs',
   )
   @UseInterceptors(ParsePayoutProofs)
+  @ApiErrorResponse(503)
   @ApiConsumes('multipart/form-data')
   @ApiErrorResponse(413)
   @ApiBody({
@@ -413,7 +412,6 @@ export class RemittancePaymentController {
       },
     },
   })
-  @ApiErrorResponse(503)
   @ApiErrorResponse(404, {
     cases: { notFound: notFoundExample('Bill not found') },
   })

@@ -15,7 +15,7 @@ import {
   replacementWindow,
   topUpWindow,
 } from '../remittance-requests/remittance-bill.js';
-import { lifecycleMutation } from '../remittance-requests/remittance-mutation.js';
+import { remittanceMutation } from '../remittance-requests/remittance-mutation.js';
 import { CancelRemittanceRequestDto } from '../remittance-requests/remittance-request.dto.js';
 
 const modes = ['TOP_UP', 'REPLACEMENT'] as const;
@@ -64,7 +64,7 @@ export class RemittanceProofReopenService {
     if (input.mode === 'TOP_UP' && input.paymentId !== undefined)
       throw fieldValidationException({ paymentId: ['UNEXPECTED_FOR_TOP_UP'] });
     const paymentId = input.paymentId?.toLowerCase() ?? null;
-    return lifecycleMutation(
+    return remittanceMutation(
       this.prisma,
       { actorId, scope: `bill-reopen-proof:${billId}`, key },
       { resourceType: 'RemittanceBill', resourceId: billId },

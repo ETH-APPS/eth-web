@@ -14,6 +14,7 @@ const recoverySuccess = scenario.endsWith('_recovery_success') || recoveryBootst
 const v2 = process.env.V2 === '1'
 const stagingTransition = scenario === 'mixed_staging_v2'
 const stagingStack = v2 && scenario.startsWith('staging_')
+const crmOnly = scenario.includes('_crm_only_')
 const stack = scenario.startsWith('stack_') || stagingStack
 const scope = stagingStack || stagingTransition ? 'staging' : 'production'
 const sha = 'a'.repeat(40)
@@ -26,6 +27,11 @@ const tag = sha.slice(0, 12)
 const oldTag = 'b'.repeat(12)
 const oldSha = 'b'.repeat(40)
 const digest = digit => `sha256:${digit.repeat(64)}`
+const apiConfig = (scope, version = 'new') => ({
+  SPACES_REMITTANCE_PREFIX: `remittance/${scope}`,
+  SPACES_REMITTANCE_LOGO_PREFIX: `remittance-provider-logos/${scope}`,
+  GOOGLE_WEB_CLIENT_ID: `fixture-${scope}-${version}.apps.googleusercontent.com`,
+})
 const stagingArtifacts = {
   'eth-cms-api': ['1', 'a'], 'eth-cms-api-migrate': ['2', 'b'], 'eth-cms-web': ['3', 'c'],
   'eth-web-staging': ['5', 'd'], 'eth-crm': ['6', 'e'],
@@ -116,6 +122,9 @@ const configuration = production => ({ services: {
 } })
 const production = configuration(true)
 const literal = 'fixture-private-$X ${Y} "quotes" \' single # = 水\n next line '
+const crmSecret = 'fixture-private-crm-' + scope + '-0123456789-abcdef'
+const legacyCrm = recovery && !scenario.endsWith('_rotate_crm') || scenario.endsWith('_legacy_no_recovery')
+const crmEnvPath = `/etc/eth-crm/${scope}/crm.env`
 if (recovery) {
   production.services.api.environment.JWT_ACCESS_SECRET = literal + 'prod'
   if (!stagingStack) {
@@ -143,10 +152,22 @@ if (recovery) {
     containers[id] = item
   }
 }
+if (!recovery && v2) {
+  if (crmOnly && scope === 'production') {
+    add('production-crm', 'eth-crm-production', 'crm-production', `eth-crm:${oldTag}`, digest('e'))
+    images[`eth-crm:${oldTag}`] = { id: digest('e'), revision: oldSha }
+  }
+  for (const [key, item] of Object.entries(containers)) {
+    if (!item.project.startsWith('eth-crm-')) continue
+    const id = createHash('sha256').update(key).digest('hex')
+    delete containers[key]
+    containers[id] = { ...item, id }
+  }
+}
 if (scenario === 'invalid_environment') production.services.api.environment.SPACES_ARTICLE_PREFIX = 'articles/staging'
 if (scenario === 'shared_secret') production.services.api.environment.JWT_ACCESS_SECRET = 's'.repeat(40)
 const initial = { scenario, sha, productionSha, sourceTree, tag, oldTag, images, containers, production,
-  staging: configuration(false), stagingArtifacts, scope, requestedSha, v2, recovery, literal, mutations: [], probes: [], fetches: [], counter: 0,
+  staging: configuration(false), stagingArtifacts, scope, requestedSha, v2, recovery, literal, crmSecret, legacyCrm, mutations: [], probes: [], fetches: [], counter: 0,
   volumes: Object.fromEntries(['staging', 'production'].map(env => [`eth-cms-${env}_postgres_data`, `sentinel-${env}`])) }
 
 fs.mkdirSync('/test/bin', { recursive: true })
@@ -243,15 +264,28 @@ const mutate=action=>{state.mutations.push(action);save();};
 const repo={api:'eth-cms-api',cms:'eth-cms-web',migrate:'eth-cms-api-migrate',web:'eth-web-web','staging-web':'eth-web-staging','crm-staging':'eth-crm','crm-production':'eth-crm'};
 const defaults={Env:['PATH=/bin','NODE_ENV=production'],Cmd:['node','index.mjs'],Entrypoint:['docker-entrypoint.sh'],User:'node',WorkingDir:'/app'};
 const netId=net=>hash(net);
+const apiConfig=${apiConfig.toString()};
 const model=(project,tag,old)=>{
  const scope=project.endsWith('-staging')?'staging':'production';
  const cms=project.startsWith('eth-cms-');const web=project.startsWith('eth-web');
+ const crm=!cms&&!web;
+ const login=crm&&(!old||!state.legacyCrm);
  const names=cms?['api','cms','postgres','migrate']:web?[scope==='staging'?'staging-web':'web']:['crm-'+scope];
  const cfg=JSON.parse(JSON.stringify(state[scope])); const networks={}; const services={};
  const addNet=(nets,key,name,aliases)=>{nets[key]=aliases.length?{aliases}:null;networks[key]={name};};
  for(const name of names){
   let environment={...(cfg.services[name==='migrate'?'api':name]?.environment??{})};
   if(name==='api'||name==='migrate'){
+   const apiCase=state.scenario.split('_recovery_')[1];
+   const opposite=scope==='staging'?'production':'staging';
+   if(apiCase==='api_config_replay'&&old)Object.assign(environment,apiConfig(scope,'old'));
+   if(!old&&apiCase)Object.assign(environment,apiConfig(scope));
+   if(!old&&apiCase==='api_config_prefix_scope')environment.SPACES_REMITTANCE_PREFIX='remittance/'+opposite;
+   if(!old&&apiCase==='api_config_logo_scope')environment.SPACES_REMITTANCE_LOGO_PREFIX='remittance-provider-logos/'+opposite;
+   if(!old&&apiCase==='api_config_prefix_invalid')environment.SPACES_REMITTANCE_PREFIX='remittance/'+scope+'/SECRET_SENTINEL';
+   if(!old&&apiCase==='api_config_logo_invalid')environment.SPACES_REMITTANCE_LOGO_PREFIX='remittance/'+scope;
+   if(!old&&apiCase==='api_config_google_invalid')environment.GOOGLE_WEB_CLIENT_ID='https://SECRET_SENTINEL.apps.googleusercontent.com';
+   if(!old&&apiCase==='api_config_google_empty')environment.GOOGLE_WEB_CLIENT_ID='';
    environment.JWT_ACCESS_SECRET=scope==='production'?state.literal+'prod':state.literal+'stage';
    if(!old&&state.scenario.endsWith('_recovery_rotate'))environment.JWT_ACCESS_SECRET+='revoked';
    // Existing runtime predates avatars; the candidate reads the new /etc key.
@@ -268,15 +302,29 @@ const model=(project,tag,old)=>{
    if(!old&&state.scenario.endsWith('_spaces_unknown'))environment.SPACES_UNKNOWN_CONFIG='SECRET_SENTINEL';
   }
   if(name==='cms'&&!old&&state.scenario.endsWith('_avatar_non_api'))environment.SPACES_AVATAR_PREFIX='avatars/'+scope;
+  if(name==='cms'&&!old&&state.scenario.endsWith('_api_config_non_api'))environment.GOOGLE_WEB_CLIENT_ID=apiConfig(scope).GOOGLE_WEB_CLIENT_ID;
   if(name==='cms'&&old)environment.NUXT_API_BASE_URL='http://api-old:3001';
   const nets={};
   if(cms)addNet(nets,'internal',project+'_internal',[]);
   if(name==='api'||web)addNet(nets,'egress','eth-cms-'+scope+'_egress',[]);
+  if(login){
+   const egressScope=state.scenario.endsWith('_cross_env')?(scope==='production'?'staging':'production'):scope;
+   addNet(nets,'crm-api','eth-cms-'+egressScope+'_egress',[]);
+   environment={NUXT_API_BASE_URL:'http://api:3001',NUXT_CRM_ORIGIN:'https://'+(scope==='production'?'crm':'crm-staging')+'.ethcargoindo.com',NUXT_APP_SECRET:state.crmSecret};
+   if(!old){
+    if(state.scenario.endsWith('_short_env'))environment.NUXT_APP_SECRET='short';
+    if(state.scenario.endsWith('_empty_env'))environment={};
+    if(state.scenario.endsWith('_bad_origin'))environment.NUXT_CRM_ORIGIN='https://crm-other.example';
+    if(state.scenario.endsWith('_bad_api'))environment.NUXT_API_BASE_URL='http://localhost:3001';
+    if(state.scenario.endsWith('_rotate_crm'))environment.NUXT_APP_SECRET+='different';
+    if(state.scenario.endsWith('_unknown_crm'))environment.UNCLASSIFIED='SECRET_SENTINEL';
+   }
+  }
   if(name==='cms'||web||!cms)addNet(nets,'gateway','eth-web_default',name==='web'&&old?[]:[name==='cms'?'cms-'+scope:name==='staging-web'?'web-staging':name]);
   if(web){environment={NUXT_API_BASE_URL:old?'http://api-old:3001':'http://api:3001',NUXT_PUBLIC_SITE_URL:old?'https://old.example':'https://dummy.example',NUXT_DUCKING_SIGNING_SECRET:scope==='production'?'new-fixture':'fixture'};}
-  const healthcheck={test:['CMD','node','-e',"fetch('http://127.0.0.1:"+(name==='api'?'3001/health':'3000/api/health')+"').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval:old?'15s':'30s',retries:5};
+  const healthcheck={test:['CMD','node','-e',"fetch('http://127.0.0.1:"+(name==='api'?'3001/health':'3000/api/health')+"').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval:old||crm?'15s':'30s',retries:5};
   services[name]={image:name==='postgres'?'postgres:17-bookworm':repo[name]+':'+tag,environment:Object.fromEntries(Object.entries(environment).map(([k,v])=>[k,v.replaceAll('$','$$$$')])),networks:nets,healthcheck,restart:'unless-stopped',logging:{driver:'json-file',options:{'max-size':'10m','max-file':'3'}}};
-  if(!old&&name!=='migrate') {
+  if((!old||crm&&!state.legacyCrm)&&name!=='migrate') {
    const prefix=scope==='production'?'eth-prod':'eth-staging';
    const suffix=web?'web':cms?name:'crm';
    services[name].container_name=prefix+'-'+suffix+'-1';
@@ -290,7 +338,7 @@ const model=(project,tag,old)=>{
 };
 const describe=(item,config)=>{
  const svc=config.services[item.service];const labels={};const name=svc.container_name??item.project+'-'+item.service+'-1';
- const networks=Object.fromEntries(Object.entries(svc.networks).map(([k,v])=>{const net=config.networks[k].name;return [net,{NetworkID:netId(net),Aliases:[name,item.service,...(v?.aliases??[])]}];}));
+ const networks=Object.fromEntries(Object.entries(svc.networks).map(([k,v])=>{const net=config.networks[k].name;return [net,{NetworkID:netId(net),Aliases:[name,item.service,...(v?.aliases??[]),...(item.badAlias?['crm-other']:[])]}];}));
  const image=state.images[item.image]??Object.values(state.images).find(x=>x.id===item.imageId);
  if(image)labels['org.opencontainers.image.revision']=image.revision;
  const Env=Object.entries({...Object.fromEntries(defaults.Env.map(v=>v.split('='))),...Object.fromEntries(Object.entries(svc.environment).map(([k,v])=>[k,v.replaceAll('$$','$')]))}).map(([k,v])=>k+'='+v);
@@ -298,7 +346,7 @@ const describe=(item,config)=>{
   Config:{...defaults,Hostname:item.id.slice(0,12),Env,Image:item.image,Labels:{...labels,'com.docker.compose.project':item.project,'com.docker.compose.service':item.service,'com.docker.compose.oneoff':'False'},Healthcheck:{Test:svc.healthcheck.test,Interval:parseInt(svc.healthcheck.interval)*1e9,Retries:5}},
   HostConfig:{Runtime:'runc',IpcMode:'private',CgroupnsMode:'private',NetworkMode:Object.keys(networks).sort()[0],MaskedPaths:['/proc/keys'],ReadonlyPaths:['/proc/bus'],RestartPolicy:{Name:svc.restart,MaximumRetryCount:0},LogConfig:{Type:svc.logging.driver,Config:svc.logging.options}},NetworkSettings:{Networks:networks}};
 };
-if(state.recovery){
+if(state.v2){
  if(args.some(a=>a.includes('fixture-private-')))throw new Error('secret in Docker argv');
  if(args[0]==='inspect'&&args[1]==='--type'&&args[2]==='network'){console.log(JSON.stringify([{Id:netId(last)}]));process.exit(0);}
  if(args[0]==='inspect'&&args[1]==='--type'&&args[2]==='container'){
@@ -337,7 +385,7 @@ if(args[0]==='image'&&args[1]==='inspect'){
  const image=state.images[last]??Object.values(state.images).find(image=>image.id===last);if(!image)process.exit(1);
  if(state.recovery&&state.scenario.endsWith('_missing_image')&&last===image.id&&image.revision==='b'.repeat(40))process.exit(1);
  if(args.includes('--format'))console.log(value('--format').includes('.Id')?image.id:image.revision);
- else if(state.recovery)console.log(JSON.stringify([{Id:image.id,RepoTags:Object.keys(state.images).filter(ref=>state.images[ref].id===image.id && !ref.startsWith('sha256:')),Config:{...defaults,Labels:{'org.opencontainers.image.revision':image.revision}}}]));
+ else if(state.v2)console.log(JSON.stringify([{Id:image.id,RepoTags:Object.keys(state.images).filter(ref=>state.images[ref].id===image.id && !ref.startsWith('sha256:')),Config:{...defaults,Labels:{'org.opencontainers.image.revision':image.revision}}}]));
  process.exit(0);
 }
 if(args[0]==='inspect'){
@@ -346,6 +394,7 @@ if(args[0]==='inspect'){
  else if(format.includes('.Config.Env'))console.log('NUXT_API_BASE_URL='+(item.apiUrl??'http://api:3001')+'\\nNUXT_DUCKING_SIGNING_SECRET=old-fixture\\nNUXT_PUBLIC_SITE_URL=https://old.example');
  else if(format.includes('len .NetworkSettings.Networks'))console.log(Object.keys(item.networks??{}).length);
  else if(format.includes('.Aliases'))console.log((item.networks?.['eth-web_default']??[]).join('\\n'));
+ else if(format.includes('.IPAddress'))console.log('172.28.0.2');
  else if(format.includes('_egress'))console.log(Object.keys(item.networks??{}).some(network=>format.includes('"'+network+'"'))?'connected':'');
  else if(format.includes('.Config.Image'))console.log(item.image);
  else if(format.includes('.Image'))console.log(item.imageId);
@@ -363,9 +412,14 @@ if(args[0]==='exec'){
  if(args.some(arg=>arg.includes('pg_dump'))){mutate('backup');if(state.scenario==='backup_failure')process.exit(1);process.stdout.write('PGDMP-test-backup');process.exit(0);}
  if(args.includes('node')){
    const item=state.containers[args[1]];if(!item)throw new Error('Unexpected probe container');
-   const failed=last==='/artikel' && (state.scenario==='stack_partial'&&item.image==='eth-web-web:'+state.productionSha.slice(0,12)||state.scenario==='staging_web_probe'&&item.image==='eth-web-staging:'+state.tag||state.scenario.endsWith('_recovery_web')&&item.image.endsWith(state.requestedSha.slice(0,12)))
-     || last==='/login'&&(state.scenario==='staging_crm_probe'||state.scenario.endsWith('_recovery_crm'))&&item.image==='eth-crm:'+state.tag;
-   state.probes.push([item.project,item.image,last,failed]);save();process.exit(failed?1:0);
+   const crm=item.project.startsWith('eth-crm-');
+   const probe=crm ? (args.at(-2)==='172.28.0.2'?'crm-api':args.at(-2)) : last;
+   const failed=probe==='/artikel' && (state.scenario==='stack_partial'&&item.image==='eth-web-web:'+state.productionSha.slice(0,12)||state.scenario==='staging_web_probe'&&item.image==='eth-web-staging:'+state.tag||state.scenario.endsWith('_recovery_web')&&item.image.endsWith(state.requestedSha.slice(0,12)))
+     || probe==='/login'&&(state.scenario==='staging_crm_probe'||state.scenario.endsWith('_recovery_crm')||state.scenario.endsWith('_crm_replay_fail'))&&item.image==='eth-crm:'+state.tag
+     || probe==='crm-api'&&state.scenario.endsWith('_api_probe')&&item.image==='eth-crm:'+state.tag;
+   state.probes.push([item.project,item.image,probe,failed,...(crm?[last]:[])]);
+   if(failed&&crm&&state.scenario.endsWith('_recovery_crm'))fs.writeFileSync('/etc/eth-crm/'+state.scope+'/crm.env','synthetic operator edit after swap\\n',{mode:0o600});
+   save();process.exit(failed?1:0);
  }
  throw new Error('Unexpected exec boundary');
 }
@@ -376,14 +430,24 @@ if(args[0]==='compose'){
    'eth-web-staging':['web-staging',['staging-web']], 'eth-web':['web-production',['web']],
    'eth-crm-staging':['crm-staging',['crm-staging']], 'eth-crm-production':['crm-production',['crm-production']],
  }[project];
- if(state.recovery){
+ if(state.recovery||project.startsWith('eth-crm-')&&state.v2){
   const file=value('--file'); const rollback=file.endsWith('/snapshot/compose.json');
   if(command==='config'){
    if(state.scenario.endsWith('_drift')&&project.startsWith('eth-crm-')&&args.includes('json')&&file.startsWith('/etc/')){
     const item=Object.values(state.containers).find(i=>i.project==='eth-cms-'+state.scope&&i.service==='api');
     if(item){const id=hash(item.id+'drift');delete state.containers[item.id];item.id=id;state.containers[id]=item;save();}
    }
-   if(args.includes('json'))console.log(JSON.stringify(rollback?JSON.parse(fs.readFileSync(file)):model(project,process.env.IMAGE_TAG,file.startsWith('/etc/')&&!fs.readFileSync(file,'utf8').includes('Select one fixed profile'))));
+   if(args.includes('json')){
+    const old=file.startsWith('/etc/')&&!fs.readFileSync(file,'utf8').includes('Select one fixed profile');
+    const resolved=rollback?JSON.parse(fs.readFileSync(file)):model(project,process.env.IMAGE_TAG,old);
+    if(project.startsWith('eth-crm-')&&args.includes('--no-env-resolution')&&(!old||!state.legacyCrm)){
+     const scope=project.endsWith('-staging')?'staging':'production';
+     const svc=resolved.services['crm-'+scope];
+     delete svc.environment;
+     svc.env_file=[{path:'/etc/eth-crm/'+(state.scenario.endsWith('_wrong_path')?(scope==='staging'?'production':'staging'):scope)+'/crm.env',required:true}];
+    }
+    console.log(JSON.stringify(resolved));
+   }
    process.exit(0);
   }
   if(command==='up'&&rollback){
@@ -426,10 +490,10 @@ if(args[0]==='compose'){
   for(const service of services){
    for(const item of lookup(project,service))delete state.containers[item.id];
     const tag=process.env.IMAGE_TAG;const image=service==='postgres'?'postgres:17-bookworm':({ api:'eth-cms-api:',cms:'eth-cms-web:',web:'eth-web-web:','staging-web':'eth-web-staging:','crm-staging':'eth-crm:','crm-production':'eth-crm:' }[service])+tag;
-   const label='new-'+service+'-'+(++state.counter);const id=state.recovery?hash(label):label;
+   const label='new-'+service+'-'+(++state.counter);const isCrm=service.startsWith('crm-');const id=state.recovery||isCrm?hash(label):label;
     const candidate=tag===state.tag;
     const healthy=!(candidate && (service==='cms'&&['bootstrap_failure','rollback','merge_rollback'].includes(state.scenario)||
-      service==='api'&&(state.scenario==='staging_api_health'||state.scenario.endsWith('_recovery_api')||state.scenario.endsWith('_recovery_name_transition')||state.scenario.endsWith('_avatar_remove')||state.scenario.endsWith('_replay_fail')||state.scenario.endsWith('_bootstrap'))||service==='cms'&&state.scenario.endsWith('_recovery_cms')||service==='staging-web'&&state.scenario==='staging_web_health'));
+      service==='api'&&(state.scenario==='staging_api_health'||state.scenario.endsWith('_recovery_api')||state.scenario.endsWith('_recovery_name_transition')||state.scenario.endsWith('_avatar_remove')||state.scenario.endsWith('_replay_fail')||state.scenario.endsWith('_bootstrap'))||service==='cms'&&(state.scenario.endsWith('_recovery_cms')||state.scenario.endsWith('_api_config_replay'))||service==='staging-web'&&state.scenario==='staging_web_health'));
     const networks={};
     let apiUrl;
     if(target[0]==='cms'){
@@ -448,15 +512,17 @@ if(args[0]==='compose'){
       }
     }else{
       networks['eth-web_default']=[service];
+      networks['eth-cms-'+state.scope+'_egress']=[];
       if(candidate&&state.scenario==='staging_crm_alias')networks['eth-web_default'].push('crm-production');
     }
-    state.containers[id]={id,project,service,image,imageId:state.images[image]?.id??id,healthy,running:true,networks,apiUrl,...(state.recovery?{model:model(project,tag,false)}:{})};
+    state.containers[id]={id,project,service,image,imageId:state.images[image]?.id??id,healthy,running:true,networks,apiUrl,...(state.recovery||isCrm?{model:model(project,tag,false)}:{}),...(isCrm&&candidate&&state.scenario==='staging_crm_alias'?{badAlias:true}:{})};
    state.mutations.push('start-'+service+'-'+tag);
   }save();process.exit(0);
  }
  if(command==='stop'||command==='rm'){
-  for(const service of ['api','cms'])for(const item of lookup(project,service)){if(command==='rm')delete state.containers[item.id];else item.running=false;}
-  if(command==='rm')for(const item of Object.values(state.containers))if(item.project===project&&['api','cms'].includes(item.service))delete state.containers[item.id];
+  const appServices=project.startsWith('eth-crm-')?target[1]:['api','cms'];
+  for(const service of appServices)for(const item of lookup(project,service)){if(command==='rm')delete state.containers[item.id];else item.running=false;}
+  if(command==='rm')for(const item of Object.values(state.containers))if(item.project===project&&appServices.includes(item.service))delete state.containers[item.id];
   mutate(command+'-applications');process.exit(0);
  }
  throw new Error('Unexpected Compose boundary: '+command);
@@ -478,7 +544,7 @@ if (v2) {
   // Install only boundary doubles in the disposable container's fixed PATH.
   fs.copyFileSync('/test/bin/git', '/usr/bin/git')
   for (const command of ['docker', 'runuser']) fs.copyFileSync(`/test/bin/${command}`, `/usr/local/bin/${command}`)
-  entry = `/usr/local/sbin/deploy-eth-${stack ? '' : 'cms-'}${scope}`
+  entry = `/usr/local/sbin/deploy-eth-${crmOnly ? 'crm-' : stack ? '' : 'cms-'}${scope}`
   fs.copyFileSync('/work/deploy/release/launcher.sh', entry)
   fs.chmodSync(entry, 0o755)
   if (stack) {
@@ -496,6 +562,13 @@ if (v2) {
       fs.writeFileSync(`${webDir}/recaptcha.env`, 'NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY=synthetic-public-site-key\n', { mode: 0o600 })
     }
     fs.writeFileSync(`${crmDir}/crm.compose.yaml`, '# previous crm config\n')
+    const env = `${crmDir}/crm.env`
+    if (!scenario.endsWith('_missing_env')) fs.writeFileSync(env, 'synthetic CRM fixture\n', { mode: scenario.endsWith('_unsafe_mode') ? 0o644 : 0o600 })
+    if (scenario.endsWith('_unsafe_owner')) fs.chownSync(env, 12345, 0)
+    if (recovery && !scenario.endsWith('_no_approval')) {
+      const baseline = Object.values(containers).find(item => item.project === `eth-crm-${scope}`)
+      if (baseline) fs.writeFileSync(`${crmDir}/login-transition.approved`, `${scenario.endsWith('_wrong_approval') ? oldSha : requestedSha} ${baseline.imageId}\n`, { mode: 0o600 })
+    }
     if (!['stack_missing_crm', 'staging_missing_crm'].includes(scenario)) fs.writeFileSync(`${crmDir}/ready`, '')
   }
   if (scenario === 'stack_wrong_scope') {
@@ -506,8 +579,8 @@ if (v2) {
     fs.writeFileSync(entry, `export ETH_RELEASE_SCOPE=staging ETH_RELEASE_TARGET=stack\nexec /bin/bash ${bundle}/helper.sh\n`)
   }
 }
+if (v2 && !fs.existsSync('/usr/bin/python3')) fs.symlinkSync('/usr/local/bin/python3', '/usr/bin/python3')
 if (recovery) {
-  fs.symlinkSync('/usr/local/bin/python3', '/usr/bin/python3')
   fs.mkdirSync('/etc/eth-release', { mode: 0o700 })
   fs.writeFileSync('/etc/eth-release/config-recovery-enabled', scenario.endsWith('_recovery_invalid') ? 'enabled' : 'enabled\n', {mode:0o600})
   if (scenario.endsWith('_mismatch')) fs.copyFileSync('/work/deploy/compose/apps.compose.yaml', `/etc/eth-cms/${scope}/cms.compose.yaml`)
@@ -531,6 +604,47 @@ const output = result.stdout + result.stderr
 assert.ifError(result.error)
 assert(!output.includes(prodPassword) && !output.includes(stagePassword), 'credentials leaked to output')
 assert(!output.includes('SECRET_SENTINEL'), 'configuration value leaked to output')
+if (crmOnly) {
+  const suffix = scenario.split('_crm_only_')[1]
+  const dir = `/var/lib/eth-release/config-recovery/${scope}/crm`
+  const service = `crm-${scope}`
+  const baseline = Object.values(initial.containers).find(item => item.project === `eth-crm-${scope}`)
+  const live = Object.values(final.containers).find(item => item.project === `eth-crm-${scope}`)
+  for (const item of Object.values(initial.containers).filter(item => item !== baseline)) assert.deepEqual(final.containers[item.id], item)
+  assert.deepEqual(final.volumes, initial.volumes)
+  assert(!output.includes(crmSecret), 'CRM credential leaked')
+  if (suffix === 'recovery_success') {
+    assert.equal(result.status, 0, output)
+    assert.deepEqual(final.mutations, [`start-${service}-${tag}`])
+    const pointer = JSON.parse(fs.readFileSync(`${dir}/current.json`))
+    const file = `${dir}/${pointer.attempt}/accepted/compose.json`
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+    assert.equal(JSON.parse(fs.readFileSync(file)).services[service].environment.NUXT_APP_SECRET, crmSecret)
+    assert.equal(pointer.role, 'accepted')
+    assert.deepEqual(final.probes.map(([, , route]) => route), ['/api/health', '/', '/login', '/api/auth/me', 'crm-api'])
+  } else if (suffix === 'recovery_crm' || suffix === 'recovery_api_probe') {
+    assert.equal(result.status, 1, output)
+    assert.match(output, /rollback succeeded from verified snapshot/)
+    assert.equal(live.imageId, baseline.imageId)
+    const data = live.model.services[service]
+    assert.equal(data.environment.NUXT_APP_SECRET, undefined)
+    assert.deepEqual(Object.values(live.model.networks).map(net => net.name), ['eth-web_default'])
+    assert.deepEqual(final.probes.filter(([, , , , mode]) => mode === 'legacy').map(([, , route]) => route), ['/api/health', '/', '/login'])
+    assert(!fs.existsSync(`${dir}/in-flight.json`))
+  } else if (suffix === 'recovery_crm_replay_fail') {
+    assert.equal(result.status, 1, output)
+    assert.match(output, /URGENT: CRM configuration rollback failed/)
+    assert.doesNotMatch(output, /rollback succeeded/)
+    assert.equal(JSON.parse(fs.readFileSync(`${dir}/in-flight.json`)).status, 'rollback-incomplete')
+  } else {
+    assert.equal(result.status, 1, output)
+    assert.deepEqual(final.mutations, [], output)
+    assert.equal(fs.readFileSync(`/etc/eth-crm/${scope}/crm.compose.yaml`, 'utf8'), '# previous crm config\n')
+    assert.match(output, suffix.endsWith('no_approval') || suffix.endsWith('rotate_crm') ? /requires maintenance: NUXT_APP_SECRET/ : suffix.endsWith('wrong_approval') ? /approval does not match/ : /CRM configuration preflight failed/)
+  }
+  console.log(`PASS ${scenario}`)
+  process.exit(0)
+}
 if (recoverySuccess) {
   const read = file => JSON.parse(fs.readFileSync(file))
   const snapshotRoot = `/var/lib/eth-release/config-recovery/${scope}`
@@ -571,6 +685,9 @@ if (recoverySuccess) {
         assert.equal(model.services.api.environment.SPACES_AVATAR_PREFIX,
           live.api.model?.services.api.environment.SPACES_AVATAR_PREFIX)
         if (kind === 'accepted') assert.equal(model.services.api.environment.SPACES_AVATAR_PREFIX, `avatars/${scope}`)
+        if (kind === 'accepted' && ['success', 'bootstrap_success'].includes(scenario.split('_recovery_')[1])) {
+          for (const [key, value] of Object.entries(apiConfig(scope))) assert.equal(model.services.api.environment[key], value)
+        }
       }
       assert.deepEqual(Object.keys(manifest.baseline).sort(), Object.keys(live).sort())
       assert.deepEqual(Object.keys(model.services).sort(), Object.keys(live).sort())
@@ -678,6 +795,12 @@ if (recoverySuccess) {
     assert.deepEqual(restored.mutations.slice(final.mutations.length).filter(x=>x.startsWith('replay-')), services[failedApp].map(service => `replay-${service}`))
     for (const [service, item] of Object.entries(members(restored, failedApp))) {
       assert.equal(item.image, members(final, failedApp)[service].imageId) // Config.Image is now an exact ID.
+      if (failedApp === 'crm') {
+        assert.equal(item.model.services[service].environment.NUXT_APP_SECRET, crmSecret)
+        assert.equal(item.model.services[service].env_file, undefined)
+        assert.match(fs.readFileSync(crmEnvPath, 'utf8'), /operator edit after swap/)
+        assert(restored.probes.some(([, ref, route]) => ref === item.image && route === 'crm-api'))
+      }
     }
     for (const app of Object.keys(services).filter(app => app !== failedApp)) {
       if (stagingStack) {
@@ -718,7 +841,7 @@ if (recovery) {
   assert.equal(result.status, 1, output)
   const snapshotRoot = `/var/lib/eth-release/config-recovery/${scope}`
   const suffix = scenario.split('_recovery_')[1]
-  const failure = suffix === 'avatar_remove' ? 'api' : suffix
+  const failure = suffix === 'avatar_remove' ? 'api' : suffix === 'api_config_replay' ? 'cms' : suffix
   const replay = {api:['api','cms'],cms:['api','cms'],web:[scope==='production'?'web':'staging-web'],crm:[`crm-${scope}`]}[failure]
   if (replay) {
     assert.match(output, /rollback succeeded from verified snapshot/, output + JSON.stringify(final.mutations))
@@ -741,6 +864,15 @@ if (recovery) {
       assert.equal(snapshot.services.api.environment.SPACES_AVATAR_PREFIX, suffix === 'avatar_remove' ? `avatars/${scope}` : undefined)
       const candidate = JSON.parse(fs.readFileSync(`${dir}/${pointer.attempt}/candidate.json`))
       assert.equal(candidate.model.services.api.environment.SPACES_AVATAR_PREFIX, suffix === 'avatar_remove' ? undefined : `avatars/${scope}`)
+      if (suffix === 'api_config_replay') {
+        for (const [key, value] of Object.entries(apiConfig(scope, 'old'))) assert.equal(snapshot.services.api.environment[key], value)
+        for (const [key, value] of Object.entries(apiConfig(scope))) assert.equal(candidate.model.services.api.environment[key], value)
+      } else if (suffix === 'api') {
+        for (const [key, value] of Object.entries(apiConfig(scope))) {
+          assert(!Object.hasOwn(snapshot.services.api.environment, key))
+          assert.equal(candidate.model.services.api.environment[key], value)
+        }
+      }
     }
     if (failed === 'web') assert.equal(snapshot.services[replay[0]].environment.NUXT_API_BASE_URL,'http://api-old:3001')
     if (failed === 'web' || failed === 'crm') assert.equal(fs.readFileSync(markerPath('cms'),'utf8').trim(),requestedSha)
@@ -770,11 +902,15 @@ if (recovery) {
     assert(!fs.existsSync(`${snapshotRoot}/cms/in-flight.json`))
   } else {
     assert.deepEqual(final.mutations,[],output)
-    const maintenance = ['rotate', 'avatar_wrong_scope', 'avatar_invalid', 'avatar_non_api', 'spaces_rotate', 'spaces_unknown'].includes(suffix)
+    const maintenance = suffix.startsWith('api_config_') || ['rotate', 'avatar_wrong_scope', 'avatar_invalid', 'avatar_non_api', 'spaces_rotate', 'spaces_unknown'].includes(suffix)
     assert.match(output, suffix === 'invalid' ? /invalid configuration recovery flag/ : maintenance ? /requires maintenance/ : suffix === 'drift' ? /container or image drifted/ : suffix === 'name_migration' ? /migration must not have a fixed container name/ : suffix.startsWith('name_') ? /container name is not allowed/ : /not reproducible/)
     if (suffix.startsWith('avatar_')) assert.match(output, /SPACES_AVATAR_PREFIX/)
     if (suffix === 'spaces_rotate') assert.match(output, /SPACES_SECRET_ACCESS_KEY/)
     if (suffix === 'spaces_unknown') assert.match(output, /SPACES_UNKNOWN_CONFIG/)
+    if (suffix === 'rotate') assert.match(output, /JWT_ACCESS_SECRET/)
+    if (suffix.startsWith('api_config_prefix_')) assert.match(output, /SPACES_REMITTANCE_PREFIX/)
+    if (suffix.startsWith('api_config_logo_')) assert.match(output, /SPACES_REMITTANCE_LOGO_PREFIX/)
+    if (/^api_config_(google_|non_api)/.test(suffix)) assert.match(output, /GOOGLE_WEB_CLIENT_ID/)
   }
   assert.deepEqual(operatorFiles.map(file => fs.readFileSync(file)), operatorBaseline)
   assert.deepEqual(final.volumes,initial.volumes)
@@ -856,7 +992,7 @@ if (stagingStack) {
     ['cms', 'eth-cms-staging', 'api', 'eth-cms-api', { 'eth-cms-staging_internal': [], 'eth-cms-staging_egress': ['api'] }],
     ['cms', 'eth-cms-staging', 'cms', 'eth-cms-web', { 'eth-cms-staging_internal': [], 'eth-web_default': ['cms-staging'] }],
     ['web', 'eth-web-staging', 'staging-web', 'eth-web-staging', { 'eth-cms-staging_egress': [], 'eth-web_default': ['web-staging'] }],
-    ['crm', 'eth-crm-staging', 'crm-staging', 'eth-crm', { 'eth-web_default': ['crm-staging'] }],
+    ['crm', 'eth-crm-staging', 'crm-staging', 'eth-crm', { 'eth-web_default': ['crm-staging'], 'eth-cms-staging_egress': [] }],
   ]) {
     const items = Object.values(final.containers).filter(item => item.project === project && item.service === service)
     assert.equal(items.length, 1, `${project}/${service}`)
@@ -876,7 +1012,8 @@ if (stagingStack) {
   }
   if (completed.includes('crm') || scenario === 'staging_crm_probe') {
     assert.deepEqual(final.probes.filter(([, image]) => image === `eth-crm:${tag}`),
-      ['/api/health', '/', '/login'].map(route => ['eth-crm-staging', `eth-crm:${tag}`, route, scenario === 'staging_crm_probe' && route === '/login']))
+      (scenario === 'staging_crm_probe' ? ['/api/health', '/', '/login'] : ['/api/health', '/', '/login', '/api/auth/me', 'crm-api'])
+        .map(route => ['eth-crm-staging', `eth-crm:${tag}`, route, scenario === 'staging_crm_probe' && route === '/login', route === 'crm-api' ? 'https://crm-staging.ethcargoindo.com' : 'login']))
   }
   if (scenario === 'staging_web_probe') assert(final.probes.some(([project, , route, failed]) => project === 'eth-web-staging' && route === '/artikel' && failed))
   const crmManifest = '/var/lib/eth-crm-deploy/staging/manifests'
