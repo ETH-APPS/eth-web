@@ -18,25 +18,24 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
-  ApiBadRequestResponse,
   ApiBody,
-  ApiConflictResponse,
   ApiConsumes,
   ApiExtraModels,
-  ApiInternalServerErrorResponse,
   ApiNoContentResponse,
-  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
-  ApiPayloadTooLargeResponse,
   ApiTags,
-  ApiUnsupportedMediaTypeResponse,
   getSchemaPath,
 } from '@nestjs/swagger';
 import type { AuthUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { MediaKind } from '../generated/prisma/client.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+  invalidUuidExample,
+  notFoundExample,
+} from '../openapi/api-error-response.decorator.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
 import { ArticleDraftService } from './article-draft.service.js';
 import { ArticleCmsService } from './article-cms.service.js';
@@ -165,7 +164,7 @@ export class ArticleController {
       },
     },
   })
-  @ApiInternalServerErrorResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(500)
   getPublicSidebarCta() {
     return this.sidebarCta.getPublic();
   }
@@ -181,7 +180,7 @@ export class ArticleController {
   })
   @ApiExtraModels(MediaAssetResponseDto)
   @ApiDataResponse(200, CmsArticleSidebarCtaResponseDto)
-  @ApiInternalServerErrorResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(500)
   getCmsSidebarCta() {
     return this.sidebarCta.getCms();
   }
@@ -246,18 +245,32 @@ export class ArticleController {
     },
   })
   @ApiDataResponse(200, CmsArticleSidebarCtaResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({
-    type: ApiErrorResponseDto,
-    description: 'ARTICLE_SIDEBAR_CTA_VERSION_CONFLICT',
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ image: ['INVALID_IMAGE'] }) },
   })
-  @ApiPayloadTooLargeResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(409, {
+    description: 'ARTICLE_SIDEBAR_CTA_VERSION_CONFLICT',
+    cases: {
+      conflict: {
+        code: 'ARTICLE_SIDEBAR_CTA_VERSION_CONFLICT',
+        message:
+          'Article sidebar CTA has changed; read the current version before saving',
+      },
+    },
+  })
+  @ApiErrorResponse(413, {
     description:
       'PAYLOAD_TOO_LARGE with fields.image: [MAX_SIZE] for files over 5 MiB.',
+    cases: {
+      fileTooLarge: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'File too large',
+        fields: { image: ['MAX_SIZE'] },
+      },
+    },
   })
-  @ApiUnsupportedMediaTypeResponse({ type: ApiErrorResponseDto })
-  @ApiInternalServerErrorResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(415)
+  @ApiErrorResponse(500)
   updateSidebarCta(
     @CurrentUser() user: AuthUser,
     @Body() input: UpdateArticleSidebarCtaDto,
@@ -274,7 +287,9 @@ export class ArticleController {
       'Published articles only, ordered by publishedAt DESC then id DESC. Returns hero, popular (latest fallback), nonempty CMS category sections, and all articles in one snapshot. Page and limit apply only to allArticles. Use GET /articles for search and filters or subsequent category pages.',
   })
   @ApiDataResponse(200, ArticleHomepageResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ page: ['MIN_VALUE'] }) },
+  })
   homepage(@Query() query: ArticleHomepageQueryDto) {
     return this.articles.getHomepage(query);
   }
@@ -283,7 +298,9 @@ export class ArticleController {
   @ApiTags('Articles')
   @ApiOperation({ summary: 'List published articles' })
   @ApiDataResponse(200, ArticleListResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ page: ['MIN_VALUE'] }) },
+  })
   list(@Query() query: ArticleQueryDto) {
     return this.articles.listPublishedArticles(query);
   }
@@ -292,7 +309,9 @@ export class ArticleController {
   @ApiTags('Articles')
   @ApiOperation({ summary: 'Read a published article by slug' })
   @ApiDataResponse(200, ArticleDetailResponseDto)
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Article not found') },
+  })
   get(@Param('slug') slug: string) {
     return this.articles.getPublishedArticle(slug);
   }
@@ -321,7 +340,9 @@ export class ArticleController {
     description: 'Newest first, with ID descending as the tie-breaker.',
   })
   @ApiDataResponse(200, ArticleMediaListResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ page: ['MIN_VALUE'] }) },
+  })
   listArticleAssets(@Query() query: ArticleMediaListQueryDto) {
     return this.media.list(query);
   }
@@ -334,8 +355,10 @@ export class ArticleController {
       'Rename, archive, or restore a CMS media item without changing its stored file',
   })
   @ApiDataResponse(200, ArticleMediaListItemDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Media asset not found') },
+  })
   updateArticleAsset(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() input: UpdateArticleMediaDto,
@@ -351,8 +374,18 @@ export class ArticleController {
     summary: 'Permanently delete an unused media asset and its stored file',
   })
   @ApiNoContentResponse()
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: {
+        code: 'MEDIA_IN_USE',
+        message:
+          'Media is still used by an article, draft, banner, or sidebar CTA',
+      },
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Media asset not found') },
+  })
   deleteArticleAsset(@Param('id', ParseUUIDPipe) id: string) {
     return this.media.deleteGalleryItem(id);
   }
@@ -377,8 +410,10 @@ export class ArticleController {
     },
   })
   @ApiDataResponse(201, MediaAssetResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ file: ['INVALID_IMAGE'] }) },
+  })
+  @ApiErrorResponse(413)
   uploadArticleAsset(
     @CurrentUser() user: AuthUser,
     @Body() input: ArticleAssetUploadDto,
@@ -401,8 +436,17 @@ export class ArticleController {
   @ApiTags('Article taxonomy')
   @ApiOperation({ summary: 'Create an article category' })
   @ApiDataResponse(201, TaxonomyResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ name: ['REQUIRED'] }) },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: {
+        code: 'CATEGORY_CONFLICT',
+        message: 'Category already exists',
+      },
+    },
+  })
   createCategory(@Body() input: CreateTaxonomyDto) {
     return this.articles.createCategory(input);
   }
@@ -415,9 +459,23 @@ export class ArticleController {
       'Rename an article category; the slug is regenerated from the new name',
   })
   @ApiDataResponse(200, TaxonomyResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: invalidUuidExample,
+      validation: validationExample({ name: ['REQUIRED'] }),
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Category not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: {
+        code: 'CATEGORY_CONFLICT',
+        message: 'Category already exists',
+      },
+    },
+  })
   updateCategory(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() input: UpdateTaxonomyDto,
@@ -432,8 +490,17 @@ export class ArticleController {
     summary: 'Delete an article category that is not used by any article',
   })
   @ApiNoContentResponse()
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Category not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: {
+        code: 'CATEGORY_IN_USE',
+        message: 'Category is still used by one or more articles',
+      },
+    },
+  })
   @HttpCode(HttpStatus.NO_CONTENT)
   deleteCategory(@Param('id', ParseUUIDPipe) id: string) {
     return this.articles.deleteCategory(id);
@@ -453,8 +520,14 @@ export class ArticleController {
   @ApiTags('Article taxonomy')
   @ApiOperation({ summary: 'Create an article tag' })
   @ApiDataResponse(201, TaxonomyResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ name: ['REQUIRED'] }) },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: { code: 'TAG_CONFLICT', message: 'Tag already exists' },
+    },
+  })
   createTag(@Body() input: CreateTaxonomyDto) {
     return this.articles.createTag(input);
   }
@@ -466,9 +539,20 @@ export class ArticleController {
     summary: 'Rename an article tag; the slug is regenerated from the new name',
   })
   @ApiDataResponse(200, TaxonomyResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: invalidUuidExample,
+      validation: validationExample({ name: ['REQUIRED'] }),
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Tag not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: { code: 'TAG_CONFLICT', message: 'Tag already exists' },
+    },
+  })
   updateTag(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() input: UpdateTaxonomyDto,
@@ -483,8 +567,17 @@ export class ArticleController {
     summary: 'Delete an article tag that is not used by any article',
   })
   @ApiNoContentResponse()
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Tag not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: {
+        code: 'TAG_IN_USE',
+        message: 'Tag is still used by one or more articles',
+      },
+    },
+  })
   @HttpCode(HttpStatus.NO_CONTENT)
   deleteTag(@Param('id', ParseUUIDPipe) id: string) {
     return this.articles.deleteTag(id);
@@ -517,8 +610,18 @@ export class ArticleController {
     },
   })
   @ApiDataResponse(201, ArticleBannerResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ image: ['INVALID_IMAGE'] }) },
+  })
+  @ApiErrorResponse(413, {
+    cases: {
+      fileTooLarge: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'File too large',
+        fields: { image: ['MAX_SIZE'] },
+      },
+    },
+  })
   createBanner(
     @CurrentUser() user: AuthUser,
     @Body() input: CreateBannerDto,
@@ -552,9 +655,24 @@ export class ArticleController {
     },
   })
   @ApiDataResponse(200, ArticleBannerResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: invalidUuidExample,
+      validation: validationExample({ image: ['INVALID_IMAGE'] }),
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Article banner not found') },
+  })
+  @ApiErrorResponse(413, {
+    cases: {
+      fileTooLarge: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'File too large',
+        fields: { image: ['MAX_SIZE'] },
+      },
+    },
+  })
   updateBanner(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -572,8 +690,17 @@ export class ArticleController {
       'Delete an article banner that no article uses; both image objects are kept',
   })
   @ApiNoContentResponse()
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Article banner not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: {
+        code: 'BANNER_IN_USE',
+        message: 'Banner is still used by one or more articles',
+      },
+    },
+  })
   @HttpCode(HttpStatus.NO_CONTENT)
   deleteBanner(@Param('id', ParseUUIDPipe) id: string) {
     return this.articles.deleteBanner(id);
@@ -584,8 +711,22 @@ export class ArticleController {
   @ApiTags('Articles')
   @ApiOperation({ summary: 'Create and publish now or schedule a new article' })
   @ApiDataResponse(201, CreatedArticleResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      validation: validationExample({ title: ['REQUIRED'] }),
+      unsupportedFaqHtml: validationExample({
+        'faq.items.0.answerHtml': ['UNSUPPORTED_HTML'],
+      }),
+    },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      duplicateSlug: {
+        code: 'ARTICLE_SLUG_CONFLICT',
+        message: 'Article slug is already in use',
+      },
+    },
+  })
   createArticle(
     @CurrentUser() user: AuthUser,
     @Body() input: PublishNewArticleDto,
@@ -599,14 +740,32 @@ export class ArticleController {
   @ApiTags('Articles')
   @ApiOperation({
     summary:
-      'Replace an article you authored (full payload, same rules as create; the published slug is immutable)',
+      'Replace an article as a CMS team member (full payload; original author and published slug are preserved)',
     description:
       'Omit faq to preserve it or send null to clear it. Omit scheduledAt to keep the publication time; a future scheduledAt is only accepted before publication (409 ARTICLE_ALREADY_PUBLISHED otherwise).',
   })
   @ApiDataResponse(200, CreatedArticleResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: invalidUuidExample,
+      validation: validationExample({ title: ['REQUIRED'] }),
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Article not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      duplicateSlug: {
+        code: 'ARTICLE_SLUG_CONFLICT',
+        message: 'Article slug is already in use',
+      },
+      immutableSlug: {
+        code: 'ARTICLE_SLUG_IMMUTABLE',
+        message: 'A published article slug cannot be changed',
+      },
+    },
+  })
   updateArticle(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -621,11 +780,13 @@ export class ArticleController {
   @ApiTags('Articles')
   @ApiOperation({
     summary:
-      'Read the full detail of your own scheduled or published article by ID',
+      'Read the full detail of any scheduled or published article as a CMS team member',
   })
   @ApiDataResponse(200, CmsArticleDetailResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Article not found') },
+  })
   getCmsArticle(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -635,14 +796,18 @@ export class ArticleController {
 
   @Get('cms/articles')
   @CmsAccess()
+  @Header('Cache-Control', 'private, no-store')
   @ApiTags('Articles')
   @ApiOperation({
-    summary: 'List your published articles, scheduled articles and drafts',
+    summary:
+      "List all authors' published articles, scheduled articles and drafts for the CMS team",
     description:
       'Search title or tag name literally, ignoring case. Category, tag and author slug filters combine with AND. Ordered by updatedAt DESC, id DESC, status DESC. Statistics use the same filters as items; all reads use one database snapshot.',
   })
   @ApiDataResponse(200, CmsArticleListResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ page: ['MIN_VALUE'] }) },
+  })
   listCmsArticles(
     @CurrentUser() user: AuthUser,
     @Query() query: ArticleQueryDto,
@@ -654,15 +819,24 @@ export class ArticleController {
   @CmsAccess()
   @ApiTags('Articles')
   @ApiOperation({
-    summary: 'Delete an article you authored; uploaded media files are kept',
+    summary:
+      'Delete any article as a CMS team member; uploaded media files are kept',
     description:
       'An article referenced by glossary entries cannot be deleted (409 ARTICLE_USED_BY_GLOSSARY). Detach or move their target, or delete those entries first.',
   })
   @ApiNoContentResponse()
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Article not found') },
+  })
+  @ApiErrorResponse(409, {
     description: 'ARTICLE_USED_BY_GLOSSARY',
+    cases: {
+      conflict: {
+        code: 'ARTICLE_USED_BY_GLOSSARY',
+        message:
+          'Move or delete glossary entries referencing this article before deleting it',
+      },
+    },
   })
   @HttpCode(HttpStatus.NO_CONTENT)
   deleteArticle(
@@ -680,7 +854,9 @@ export class ArticleController {
       'Create a new article draft. Every field is optional; nothing is written to the published articles table',
   })
   @ApiDataResponse(201, ArticleDraftResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ title: ['INVALID_TYPE'] }) },
+  })
   createDraft(
     @CurrentUser() user: AuthUser,
     @Body() input: SaveArticleDraftDto,
@@ -690,9 +866,11 @@ export class ArticleController {
 
   @Get('cms/article-drafts')
   @CmsAccess()
+  @Header('Cache-Control', 'private, no-store')
   @ApiTags('Article drafts')
   @ApiOperation({
-    summary: 'List your drafts, most recently edited first (without payload)',
+    summary:
+      'List all team drafts, most recently edited first (without payload)',
   })
   @ApiDataResponse(200, ArticleDraftSummaryResponseDto, true)
   listDrafts(@CurrentUser() user: AuthUser) {
@@ -701,10 +879,13 @@ export class ArticleController {
 
   @Get('cms/article-drafts/:id')
   @CmsAccess()
+  @Header('Cache-Control', 'private, no-store')
   @ApiTags('Article drafts')
-  @ApiOperation({ summary: 'Open one of your drafts with its full payload' })
+  @ApiOperation({ summary: 'Open any team draft with its full payload' })
   @ApiDataResponse(200, ArticleDraftResponseDto)
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Draft not found') },
+  })
   getDraft(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -722,9 +903,18 @@ export class ArticleController {
       'Omitting faq preserves the saved section. Null records explicit removal on publish.',
   })
   @ApiDataResponse(200, ArticleDraftResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Draft not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: {
+        code: 'ARTICLE_DRAFT_VERSION_CONFLICT',
+        message: 'Draft has been changed since you last loaded it',
+      },
+    },
+  })
   updateDraft(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -738,7 +928,9 @@ export class ArticleController {
   @ApiTags('Article drafts')
   @ApiOperation({ summary: 'Delete a draft; uploaded media files are kept' })
   @ApiNoContentResponse()
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Draft not found') },
+  })
   @HttpCode(HttpStatus.NO_CONTENT)
   deleteDraft(
     @CurrentUser() user: AuthUser,
@@ -757,9 +949,27 @@ export class ArticleController {
       'The saved FAQ is validated using the article FAQ schema. A revision with no saved faq key preserves the live FAQ; an explicit null removes it.',
   })
   @ApiDataResponse(200, CreatedArticleResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Draft not found') },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      duplicateSlug: {
+        code: 'ARTICLE_SLUG_CONFLICT',
+        message: 'Article slug is already in use',
+      },
+      revisionChanged: {
+        code: 'ARTICLE_REVISION_CONFLICT',
+        message:
+          'The published article has changed; create a new revision draft before publishing',
+      },
+      authorRequired: {
+        code: 'AUTHOR_PROFILE_REQUIRED',
+        message: 'Set up the author profile before publishing an article',
+      },
+    },
+  })
   @HttpCode(HttpStatus.OK)
   publishDraft(
     @CurrentUser() user: AuthUser,
@@ -774,10 +984,12 @@ export class ArticleController {
   @ApiTags('Article drafts')
   @ApiOperation({
     summary:
-      'Start a revision draft from a published article you authored. Returns the existing revision draft if there already is one. The live article is untouched until the draft is published',
+      'Start or continue a shared revision draft while preserving the article author. The live article is untouched until the draft is published',
   })
   @ApiDataResponse(200, ArticleDraftResponseDto)
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Article not found') },
+  })
   @HttpCode(HttpStatus.OK)
   createDraftFromArticle(
     @CurrentUser() user: AuthUser,

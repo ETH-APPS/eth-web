@@ -528,7 +528,7 @@ Memakai ulang token yang sudah dicabut menghasilkan 401 `UNAUTHORIZED` dan
 mencabut seluruh refresh token aktif dalam keluarga tersebut. Pencabutan di-commit
 sebelum mengirim 401. Sesi login lain, termasuk milik pengguna yang sama, tetap
 aktif. Token lama yang sudah expired tetapi pernah dirotasi tetap memicu deteksi
-reuse selama record-nya dipertahankan.
+reuse selama keluarga masih aktif.
 
 Rotasi, reuse, dan logout menggunakan PostgreSQL advisory transaction lock per
 keluarga, termasuk antar-instance API. Dua refresh bersamaan dengan token yang
@@ -578,6 +578,59 @@ sebelum API baru. Sesi lama yang masih aktif diadopsi ke keluarga saat rotasi
 pertama; hubungan antartoken yang sudah dirotasi versi lama tidak dapat dipulihkan.
 Jangan menghapus riwayat keluarga yang masih memiliki token aktif, karena record
 tersebut diperlukan untuk mendeteksi replay.
+
+#### Cleanup riwayat refresh session
+
+- Cleanup menghapus **seluruh keluarga** hanya jika `max(expiresAt) <= waktu
+  server − 30 × 24 jam` (batas inklusif). Cutoff dihitung sekali per batch.
+  Logout atau revoke tidak mempercepat penghapusan. Contoh: dua token dengan
+  expiry 45 dan 30 hari lalu bisa dihapus bersama; bila expiry terakhir 29 hari
+  lalu, keduanya disimpan meski sudah dicabut. Ini sengaja konservatif.
+- Identitas keluarga adalah `familyId ?? id`. Root legacy yang diacu keturunan
+  tetap dihitung bersama keturunannya. Hubungan lama yang tidak diketahui tidak
+  ditebak atau di-backfill. Jika riwayat sudah dibersihkan, token lama tetap
+  mendapat 401 pada refresh tanpa pencatatan reuse keluarga; logout tetap 204.
+- Default: satu batch per jam per proses, pertama setelah satu jam; set
+  `AUTH_REFRESH_CLEANUP_ENABLED=false` untuk mematikan penjadwalan. Tidak ada
+  endpoint dan cleanup tidak dijalankan dari request auth. Satu batch memeriksa
+  satu halaman hingga 100 row kandidat, urut `(expiresAt, id)`, lalu
+  mendeduplikasi keluarga. Cursor maju melewati riwayat yang dipertahankan dan
+  kembali ke awal setelah halaman terakhir. Lock dan transaksi berlaku untuk
+  satu keluarga sekaligus, dengan pemeriksaan ulang setelah lock. Run satu
+  proses tidak overlap; shutdown menghentikan jadwal dan menunggu batch aktif.
+- Retensi bukan batas umur sesi atau jaminan penghapusan 30 hari dari `createdAt`.
+  Keluarga yang terus berotasi dapat tumbuh tanpa batas tetap; seluruh riwayatnya
+  diperlukan untuk reuse detection. Backlog, lock, dan siklus halaman juga dapat
+  menunda penghapusan setelah cutoff. Masa berlaku access/refresh tidak berubah.
+- Log job: `auth.refresh_cleanup_completed` untuk penghapusan (jumlah keluarga,
+  row, durasi) atau `auth.refresh_cleanup_failed` untuk kegagalan (durasi);
+  tidak ada token, hash, identitas pengguna, atau detail sesi. Kegagalan transaksi
+  tidak menghapus sebagian keluarga; keluarga yang sudah di-commit sebelumnya
+  dalam batch tetap terhapus. Pantau kegagalan berulang dan backlog secara terpisah.
+- Migration `20261229210000_refresh_session_cleanup_index` menambah indeks
+  `(expiresAt, id)` dengan `CREATE INDEX CONCURRENTLY`, tanpa backfill. Terapkan
+  migration sebelum menjalankan cleanup. Mematikan job atau rollback kode tidak
+  mengembalikan keluarga expired yang sudah dihapus; tidak perlu membuang indeks.
+
+Verifikasi lokal PostgreSQL 17.12: pada 200.000 row sintetis (2.000 row di sisi
+cutoff), probe halaman pertama sebelum indeks membaca 2.000 row dan melakukan
+top-N sort. Dengan indeks, probe membaca 100 row langsung dalam urutan indeks.
+Query kandidat lengkap menggunakan indeks expiry dan lookup keluarga; angka ini
+bukan estimasi durasi atau backlog di production. Rehearsal tanpa restore memakai
+build/client terpisah dari baseline lokal `7f4b51a203c23e9a046811ec7c1bf6ea998e914e`
+plus perubahan remittance existing. Ledger 36 → 37 dengan checksum lama utuh.
+Kandidat menghapus satu keluarga expired dan mempertahankan ancestor expired
+keluarga aktif; baseline masih bisa login/rotasi, serta mendeteksi reuse ancestor
+dan mencabut keturunan buatan kandidat. Ini bukan pengujian artifact production;
+konfirmasi baseline yang benar-benar berjalan sebelum promosi.
+
+Review independen cleanup: source, shared family lock, retensi, keyset batch,
+legacy dan tes race diperiksa tanpa temuan revisi. Pengulangan pada PostgreSQL 17
+disposable lulus **467 tes / 24 file**, termasuk **10 tes cleanup**; Prisma validate,
+deploy 37 migration, lint, type-check, build dan diff checks juga lulus. Pengujian
+memakai kredensial sintetis, tanpa dotenv operasional atau provider live. Artifact
+production dan rehearsal compatibility tidak diuji ulang oleh reviewer. Pekerjaan
+provider yang sedang berjalan tidak termasuk persetujuan review cleanup ini.
 
 Schema tetap menerima write versi sebelumnya dengan `familyId: NULL`, tetapi
 aplikasi lama tidak meneruskan keluarga token maupun menegakkan rate limit.
@@ -782,6 +835,22 @@ Tidak ada perbaikan kode aplikasi pada verifikasi akhir; fixture tes diperluas.
 Kompatibilitas artifact production belum direhearsal. Migration development
 lokal yang disebut sebelumnya bukan migration staging/production.
 
+## Dashboard CMS
+
+`GET /cms/dashboard` menyediakan satu snapshot lintas penulis: total artikel,
+banner reusable, kategori/tag, recent articles, dan perubahan konten terbaru.
+Memerlukan Bearer token dan `CMS_ACCESS`, dengan `Cache-Control: no-store`.
+Preview memakai limit masing-masing 1–20; default artikel/kategori/perubahan 5,
+tag 7. Tidak ada angka tren/perbandingan periode.
+
+`GET /cms/dashboard/articles` dan `GET /cms/dashboard/changes` memakai `page`
+(default 1) dan `limit` (default 12, maksimal 100). Total artikel menghitung
+published + scheduled + draft baru; draft revisi tidak dihitung dua kali.
+Feed perubahan memakai timestamp kondisi resource saat ini, bukan audit log
+permanen. Batasan field, sorting, contoh respons, mapping aksi UI, dan perubahan
+akses artikel didokumentasikan di [handoff dashboard CMS](../../docs/cms/06-dashboard-api-handoff.md).
+Tidak ada migration; consumer dashboard CMS dikerjakan terpisah sesudah API.
+
 ## Artikel: CMS dan pembaca publik
 
 Endpoint CMS memerlukan Bearer token dari `POST /auth/login` dan permission
@@ -865,11 +934,24 @@ validasi tersedia di OpenAPI `/docs` atau `/docs-json`.
 Isi `bodyHtml` boleh memuat tautan HTTP(S) atau path internal yang diawali `/`.
 Paragraf dan heading H2/H3 boleh memakai `text-align: left`, `center`, `right`,
 atau `justify`. API menolak URL berbahaya, style lain, script, dan event handler.
-Tautan yang disimpan diberi `target="_blank"` serta `rel="noopener noreferrer"`.
-Token `nofollow` pada anchor body dipertahankan per tautan (tanpa membedakan
-kapital), menghasilkan `rel="noopener noreferrer nofollow"`. Token lain tidak
-diteruskan. Pilihan disimpan di `bodyHtml`, termasuk pada draft yang belum
-disanitasi, tanpa field atau migration baru. Aturan link FAQ tidak berubah.
+Tautan yang disimpan diberi `target="_blank"`. Token `noopener`, `noreferrer`,
+`nofollow`, dan `sponsored` pada anchor body dipertahankan per tautan (tanpa
+membedakan kapital), dinormalisasi dalam urutan tersebut tanpa duplikasi.
+Keempatnya dapat dipilih secara independen. Atribut `rel` yang tidak dikirim
+tetap memakai default lama `noopener noreferrer`; kirim `rel=""` untuk melepas
+semua token secara eksplisit. Nilai kosong dipertahankan pada hasil sanitasi
+agar pilihan tetap kosong ketika dipublish atau dibuka ulang. Token lain,
+termasuk `follow`, tidak diteruskan. Pilihan disimpan di `bodyHtml`, termasuk pada
+draft yang belum disanitasi, tanpa field atau migration baru. Aturan link FAQ
+tidak berubah.
+
+API yang mendukung keempat pilihan harus siap sebelum CMS yang mengizinkan
+pengaturannya digunakan. API lama masih bisa membaca HTML ini, tetapi dapat
+menghapus `sponsored` dan memasang ulang `noopener noreferrer` saat menyimpan
+ulang atau menerbitkan revisi. Rollback ke API lama tidak mempertahankan pilihan
+baru pada penulisan berikutnya; pertahankan dukungan sanitizer ini saat
+menyiapkan perbaikan atau rollback. Tidak ada backfill artikel. Kompatibilitas
+image runtime production belum diuji; tes lokal bukan bukti rollback rilis.
 
 Upload memakai `multipart/form-data`. Asset artikel memakai field `file` dan
 `kind` (`ARTICLE_COVER` atau `ARTICLE_BODY`). JPEG, PNG, dan WebP diterima hingga
@@ -1089,24 +1171,26 @@ live berdasarkan `updatedAt` sekarang mengikuti perubahan konten, sehingga edit
 pengelompokan saja tidak memindahkan kartu ke urutan terbaru. Tidak ada backfill
 tanggal historis atau migration baru untuk aturan ini.
 
-Seluruh endpoint berikut memerlukan `CMS_ACCESS`. Artikel serta draft dibatasi
-pada penulis yang login; kategori, tag, dan banner tetap reusable bersama.
+Seluruh endpoint berikut memerlukan `CMS_ACCESS`. Semua anggota CMS dapat
+melihat, mengedit, menerbitkan, dan menghapus artikel/draft lintas penulis.
+Penulis asli tetap dipertahankan; kategori, tag, banner, dan media artikel
+terdaftar dapat dipakai bersama. Upload tetap mencatat akun pengunggah.
 
 | Method | Path | Fungsi |
 | --- | --- | --- |
-| GET | `/cms/articles` | Kartu artikel terbit, terjadwal, dan draft milik sendiri, pagination dan statistik |
-| GET | `/cms/articles/:id` | Detail privat artikel terjadwal/terbit milik sendiri, termasuk `bodyHtml`, `faq`, `updatedAt`, dan `status` |
-| PUT, DELETE | `/cms/articles/:id` | Ganti isi (dan jadwal sebelum tayang) atau hapus artikel sendiri |
-| POST, GET | `/cms/article-drafts` | Simpan draft baru atau baca ringkasan draft sendiri |
-| GET, PUT, DELETE | `/cms/article-drafts/:id` | Buka, replace dengan `version`, atau hapus draft sendiri |
+| GET | `/cms/articles` | Kartu artikel terbit, terjadwal, dan draft seluruh tim, pagination dan statistik |
+| GET | `/cms/articles/:id` | Detail privat artikel terjadwal/terbit semua penulis, termasuk `bodyHtml`, `faq`, `updatedAt`, dan `status` |
+| PUT, DELETE | `/cms/articles/:id` | Ganti isi (dan jadwal sebelum tayang) atau hapus artikel tim |
+| POST, GET | `/cms/article-drafts` | Simpan draft baru atau baca ringkasan draft seluruh tim |
+| GET, PUT, DELETE | `/cms/article-drafts/:id` | Buka, replace dengan `version`, atau hapus draft tim |
 | POST | `/cms/article-drafts/:id/publish` | Validasi lalu publish dengan `version`; draft baru dapat dijadwalkan |
 | POST | `/cms/articles/:id/draft` | Ambil/buat satu draft revisi tanpa mengubah artikel live |
 
 `GET /cms/articles` menerima query `page`, `limit`, `q`, `category`, `tag`, dan
 `author` dengan batas yang sama seperti daftar publik. Filter slug digabung AND;
 `q` mencari judul atau nama tag tanpa membedakan kapital dan memperlakukan `%`,
-`_`, serta backslash sebagai teks biasa. Akses tetap dibatasi ke penulis login,
-sehingga slug penulis lain menghasilkan daftar kosong. Urutan
+`_`, serta backslash sebagai teks biasa. Query `author` memfilter penulis yang
+diminta, termasuk penulis lain; tanpa filter seluruh tim terlihat. Urutan
 `updatedAt DESC, id DESC, status DESC`; pagination
 nomor halaman tetap dapat bergeser bila data berubah di antara request.
 
@@ -1163,8 +1247,8 @@ waktunya. URL media Spaces tetap publik bagi siapa pun yang mengetahui URL-nya.
 
 #### Edit artikel terjadwal
 
-`GET /cms/articles/:id` menerima UUID dan hanya tersedia untuk penulis dengan
-`CMS_ACCESS` (`404` untuk ID yang tidak ditemukan atau milik penulis lain). Detail
+`GET /cms/articles/:id` menerima UUID dan tersedia untuk semua anggota dengan
+`CMS_ACCESS` (`404` untuk ID yang tidak ditemukan). Detail
 setara dengan detail publik, ditambah `status: SCHEDULED | PUBLISHED`, dan tidak
 boleh di-cache oleh perantara.
 

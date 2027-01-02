@@ -139,6 +139,40 @@ Sebelum mencoba rilis berikutnya:
    tetap terpisah dari kelulusan fixture lokal. Production dipersiapkan dan
    dipromosikan terpisah setelah staging diterima.
 
+## Konfigurasi API remittance dan Google sebelum rilis
+
+Review classifier recovery pada SHA rilis **sebelum** provisioning. Operator
+menyiapkan hanya `/etc/eth-cms/<scope>/api.env` yang root-owned `0600`, bukan env
+CMS, CRM, web, atau PostgreSQL. Job migration memakai env API yang sama.
+
+| Key | Staging | Production (setelah staging diterima) |
+| --- | --- | --- |
+| `SPACES_REMITTANCE_PREFIX` | `remittance/staging` | `remittance/production` |
+| `SPACES_REMITTANCE_LOGO_PREFIX` | `remittance-provider-logos/staging` | `remittance-provider-logos/production` |
+| `GOOGLE_WEB_CLIENT_ID` | Web OAuth Client ID yang disetujui untuk staging | Web OAuth Client ID yang disetujui untuk production |
+
+Gunakan satu audience literal dengan suffix `.apps.googleusercontent.com` yang
+cocok dengan client aplikasi, tanpa URL, spasi, daftar, atau client secret.
+Jika Google belum dikonfigurasi, hilangkan key, jangan isi dengan nilai kosong.
+Periksa kebijakan bucket secara terpisah: prefix proof tetap privat dan berbeda
+dari prefix logo publik. Validasi bentuk ID dan prefix di helper tidak membuktikan
+client OAuth yang benar atau kebijakan akses bucket.
+
+Sebelum mengedit env, gunakan window operator dan global lock rilis yang sudah
+ada. Pastikan tidak ada swap tertunda dan baseline punya snapshot `current`
+yang terverifikasi, atau model lama yang masih dapat direkonstruksi tanpa
+menebak env runtime. Pertahankan salinan privat env lama dan exact image lama.
+Jangan mencetak env atau resolved Compose; jangan mencampur perubahan
+credential storage/JWT atau key lain yang belum direview. Jika baseline tidak
+dapat dibuktikan, berhenti tanpa recreate manual atau menonaktifkan guard.
+
+Gunakan workflow normal dengan SHA staging yang memuat classifier ini. Sesudah
+rilis, periksa health, status `accepted`, dan tidak adanya journal tertinggal.
+Review fitur Google serta akses storage staging secara terpisah sebelum
+menyiapkan production. Jika swap gagal, recovery memakai env efektif snapshot
+dan tidak mengganti file operator baru; hasil replay yang sukses tetap bukan
+rilis sukses.
+
 ## Aktivasi kurs estimasi RMB
 
 **Status terbaru, 7 Desember 2026 pukul 10.08.11 WIB:** operator mengaktifkan

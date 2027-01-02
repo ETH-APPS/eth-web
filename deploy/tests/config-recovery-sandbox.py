@@ -161,7 +161,7 @@ printf '%s\\n' "$result"'''
 
     def test_json_pipe_and_engine_failure_status(self):
         body = '''result="$(cat <<'JSON' | recovery_engine "$@"
-{"name":"eth-crm-staging","services":{"crm-staging":{"environment":{"SYNTHETIC":"SECRET_SENTINEL"}}}}
+{"name":"eth-crm-staging","services":{"crm-staging":{"environment":{"SYNTHETIC":"SECRET_SENTINEL"},"networks":{"gateway":{"aliases":["crm-staging"]}}}},"networks":{"gateway":{"name":"eth-web_default"}}}
 JSON
 )" || exit "$?"
 printf '%s' "$result"'''

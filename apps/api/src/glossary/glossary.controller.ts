@@ -12,17 +12,15 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import {
-  ApiBadRequestResponse,
-  ApiConflictResponse,
-  ApiNoContentResponse,
-  ApiNotFoundResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CmsAccess } from '../articles/cms-access.decorator.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+  invalidUuidExample,
+  notFoundExample,
+} from '../openapi/api-error-response.decorator.js';
 import {
   GlossaryQueryDto,
   PublicGlossaryQueryDto,
@@ -50,7 +48,9 @@ export class GlossaryController {
       'Complete flat array, ordered by normalizedKeyword ASC then id ASC. No pagination, query parameters, or authentication. Empty results are []. Consumers group and filter by letter; # follows Z in the UI.',
   })
   @ApiDataResponse(200, GlossaryEntryResponseDto, true)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ q: ['UNKNOWN_FIELD'] }) },
+  })
   listPublished(@Query() _query: PublicGlossaryQueryDto) {
     return this.glossary.listPublished();
   }
@@ -64,7 +64,9 @@ export class GlossaryController {
       'Ordered by normalizedKeyword ASC then id ASC; items and pagination share one database snapshot.',
   })
   @ApiDataResponse(200, GlossaryListResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ page: ['MIN_VALUE'] }) },
+  })
   listCms(@Query() query: GlossaryQueryDto) {
     return this.glossary.listCms(query);
   }
@@ -76,10 +78,17 @@ export class GlossaryController {
     summary: 'Create a keyword with an optional published article target',
   })
   @ApiDataResponse(201, GlossaryEntryResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ keyword: ['REQUIRED'] }) },
+  })
+  @ApiErrorResponse(409, {
     description: 'GLOSSARY_KEYWORD_CONFLICT',
+    cases: {
+      conflict: {
+        code: 'GLOSSARY_KEYWORD_CONFLICT',
+        message: 'Glossary keyword is already in use',
+      },
+    },
   })
   create(@Body() input: CreateGlossaryEntryDto) {
     return this.glossary.save({
@@ -97,11 +106,23 @@ export class GlossaryController {
       'Both keyword and articleId are required. Send null to detach the target. Does not change the article or its content timestamp.',
   })
   @ApiDataResponse(200, GlossaryEntryResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
+    cases: {
+      invalidId: invalidUuidExample,
+      validation: validationExample({ keyword: ['REQUIRED'] }),
+    },
+  })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Glossary entry not found') },
+  })
+  @ApiErrorResponse(409, {
     description: 'GLOSSARY_KEYWORD_CONFLICT',
+    cases: {
+      conflict: {
+        code: 'GLOSSARY_KEYWORD_CONFLICT',
+        message: 'Glossary keyword is already in use',
+      },
+    },
   })
   update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -118,8 +139,10 @@ export class GlossaryController {
     summary: 'Delete a glossary entry without deleting its article',
   })
   @ApiNoContentResponse()
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, { cases: { invalidId: invalidUuidExample } })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Glossary entry not found') },
+  })
   delete(@Param('id', ParseUUIDPipe) id: string) {
     return this.glossary.delete(id);
   }

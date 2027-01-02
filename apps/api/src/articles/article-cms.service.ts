@@ -24,7 +24,7 @@ type CmsCount = {
 
 // SQL merges the two tables before pagination, projecting only draft card fields.
 // JSON references remain text: incomplete/legacy drafts must never be cast to UUID.
-function cmsEntries(authorId: string, query: ArticleQueryDto, now: Date) {
+function cmsEntries(query: ArticleQueryDto, now: Date) {
   const search = query.q?.trim() ?? '';
   const filters = [Prisma.sql`TRUE`];
   if (query.category)
@@ -38,7 +38,7 @@ function cmsEntries(authorId: string, query: ArticleQueryDto, now: Date) {
   if (query.author)
     filters.push(Prisma.sql`EXISTS (
     SELECT 1 FROM "AuthorProfile" p
-    WHERE p."userId" = ${authorId}::uuid AND p.slug = ${query.author})`);
+    WHERE p."userId" = e."authorId" AND p.slug = ${query.author})`);
   if (search)
     filters.push(Prisma.sql`(
     strpos(lower(COALESCE(e.title, '')), lower(${search})) > 0 OR EXISTS (
@@ -47,21 +47,20 @@ function cmsEntries(authorId: string, query: ArticleQueryDto, now: Date) {
   return Prisma.sql`
     WITH entries AS (
       SELECT a.id, CASE WHEN a."publishedAt" <= ${now} THEN 'PUBLISHED' ELSE 'SCHEDULED' END AS status,
-        a."updatedAt", a.title,
+        a."updatedAt", a.title, a."authorId",
         a."categoryId"::text AS "categoryId",
         COALESCE((SELECT jsonb_agg(t."tagId"::text) FROM "ArticleTagAssignment" t
           WHERE t."articleId" = a.id), '[]'::jsonb) AS "tagIds",
         NULL::uuid AS "articleId", NULL::integer AS version, a."createdAt", NULL::jsonb AS payload
       FROM "Article" a
-      WHERE a."authorId" = ${authorId}::uuid
       UNION ALL
-      SELECT d.id, 'DRAFT' AS status, d."updatedAt", d.title,
+      SELECT d.id, 'DRAFT' AS status, d."updatedAt", d.title, d."authorId",
         d.payload->>'categoryId' AS "categoryId", d.payload->'tagIds' AS "tagIds",
         d."articleId", d.version, d."createdAt",
         jsonb_build_object('slug', d.payload->'slug', 'coverMediaId', d.payload->'coverMediaId',
           'coverImageAlt', d.payload->'coverImageAlt', 'categoryId', d.payload->'categoryId',
           'tagIds', d.payload->'tagIds', 'bannerId', d.payload->'bannerId') AS payload
-      FROM "ArticleDraft" d WHERE d."authorId" = ${authorId}::uuid
+      FROM "ArticleDraft" d
     ), filtered AS (
       SELECT e.* FROM entries e
       WHERE ${Prisma.join(filters, ' AND ')}
@@ -72,8 +71,8 @@ function cmsEntries(authorId: string, query: ArticleQueryDto, now: Date) {
 export class ArticleCmsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(authorId: string, query: ArticleQueryDto) {
-    const entries = cmsEntries(authorId, query, new Date());
+  async list(_actorId: string, query: ArticleQueryDto) {
+    const entries = cmsEntries(query, new Date());
     return this.prisma.$transaction(
       async (db) => {
         const rows = await db.$queryRaw<CmsEntry[]>(Prisma.sql`${entries}
@@ -112,7 +111,6 @@ export class ArticleCmsService {
         const media = await db.mediaAsset.findMany({
           where: {
             id: { in: referenceIds('coverMediaId') },
-            uploadedById: authorId,
             kind: MediaKind.ARTICLE_COVER,
           },
         });
@@ -123,8 +121,10 @@ export class ArticleCmsService {
           where: { id: { in: referenceIds('bannerId') } },
           include: bannerInclude,
         });
-        const author = await db.user.findUniqueOrThrow({
-          where: { id: authorId },
+        const authors = await db.user.findMany({
+          where: {
+            id: { in: [...new Set(drafts.map((draft) => draft.authorId))] },
+          },
           select: {
             id: true,
             firstName: true,
@@ -137,8 +137,10 @@ export class ArticleCmsService {
           categories: new Map(categories.map((value) => [value.id, value])),
           tags: new Map(tags.map((value) => [value.id, value])),
           banners: new Map(banners.map((value) => [value.id, value])),
-          author,
         };
+        const authorById = new Map(
+          authors.map((author) => [author.id, author]),
+        );
         const articleById = new Map(
           articles.map((article) => [article.id, article]),
         );
@@ -146,7 +148,10 @@ export class ArticleCmsService {
         return {
           items: rows.map((row) => {
             if (row.status === 'DRAFT')
-              return toCmsDraftCardResponse(row, references);
+              return toCmsDraftCardResponse(row, {
+                ...references,
+                author: authorById.get(row.authorId)!,
+              });
             return {
               ...toArticleCardResponse(articleById.get(row.id)!),
               status: row.status,

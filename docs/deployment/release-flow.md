@@ -97,7 +97,10 @@ tree/history production tetap berlaku saat kedua branch berbeda versi.
 
 Workflow v2 menjalankan CMS/API → web → CRM, lalu maintenance sebagai langkah
 terpisah setelah lock stack lepas. CRM wajib: marker yang tidak aman/hilang
-gagal sebelum swap. API/migration/CMS dan CRM production mempromosikan image
+gagal sebelum swap. Kandidat login CRM juga memerlukan env privat dan jaringan
+API scope yang benar pada preflight seluruh stack. Transisi placeholder
+memerlukan [review dan approval CRM khusus](crm.md#operator-sebelum-staging).
+API/migration/CMS dan CRM production mempromosikan image
 staging; web production memakai SHA `main`. Prebackup production harus lolos
 sebelum migration. Komponen berhasil menulis marker sendiri; stack menulis
 marker hanya jika seluruh komponen berhasil. Jika web gagal setelah CMS sehat,

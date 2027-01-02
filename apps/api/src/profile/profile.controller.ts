@@ -12,17 +12,11 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
-  ApiBadRequestResponse,
   ApiBody,
-  ApiConflictResponse,
   ApiConsumes,
   ApiExtraModels,
   ApiOperation,
-  ApiNotFoundResponse,
-  ApiPayloadTooLargeResponse,
-  ApiServiceUnavailableResponse,
   ApiTags,
-  ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
 import type { AuthUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -30,7 +24,11 @@ import { AuthUserResponseDto } from '../auth/dto/auth-user-response.dto.js';
 import { CmsAccess } from '../articles/cms-access.decorator.js';
 import { MAX_IMAGE_BYTES } from '../media/validate-image.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+  notFoundExample,
+} from '../openapi/api-error-response.decorator.js';
 import {
   UpdateProfileDto,
   UpdateProfileMultipartDto,
@@ -49,7 +47,9 @@ export class ProfileController {
     summary: 'Resolve a current or previous author slug to its canonical slug',
   })
   @ApiDataResponse(200, AuthorSlugResponseDto)
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Author not found') },
+  })
   resolveSlug(@Param('slug') slug: string) {
     return this.profiles.resolveSlug(slug);
   }
@@ -92,11 +92,33 @@ export class ProfileController {
     },
   })
   @ApiDataResponse(200, AuthUserResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
-  @ApiPayloadTooLargeResponse({ type: ApiErrorResponseDto })
-  @ApiUnsupportedMediaTypeResponse({ type: ApiErrorResponseDto })
-  @ApiServiceUnavailableResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ avatar: ['INVALID_IMAGE'] }) },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      authorRequired: {
+        code: 'AUTHOR_PROFILE_REQUIRED',
+        message: 'Set up the author profile before editing author details',
+      },
+      slugTaken: {
+        code: 'AUTHOR_SLUG_CONFLICT',
+        message:
+          'This author slug is already used or reserved by an earlier URL',
+        fields: { 'profile.authorProfile.slug': ['ALREADY_USED'] },
+      },
+    },
+  })
+  @ApiErrorResponse(413)
+  @ApiErrorResponse(415)
+  @ApiErrorResponse(503, {
+    cases: {
+      avatarStorageUnavailable: {
+        code: 'AVATAR_STORAGE_UNAVAILABLE',
+        message: 'Internal Server Error',
+      },
+    },
+  })
   update(
     @CurrentUser() user: AuthUser,
     @Body() input: UpdateProfileMultipartDto,

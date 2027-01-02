@@ -214,9 +214,20 @@ try {
   const click = selector => js(`${visible(selector)}.click()`)
   const fill = (selector, text) => js(`{ const input = ${q(selector)}; input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); }`)
   const title = '#article-title'
+  const bodyEditor = '[aria-label="Isi artikel"][contenteditable]'
+  const linkDialog = 'dialog[aria-labelledby="body-link-title"][open]'
   const editor = value => wait(`${q(title)}?.value === ${JSON.stringify(value)} && !!${q('[aria-label="Isi artikel"][contenteditable]')}`)
   const byText = text => js(`[...document.querySelectorAll('button')].find(e => e.textContent.trim() === ${JSON.stringify(text)}).click()`)
+  const openBodyLink = async () => {
+    await js(`${q(bodyEditor)}.editor.chain().focus().setTextSelection(2).run()`)
+    await byText('Link')
+    await wait(`!!${q(linkDialog)}`)
+    const tokens = await js(`${q(bodyEditor)}.editor.getAttributes('link').rel.split(' ')`)
+    for (const token of ['noopener', 'noreferrer', 'nofollow', 'sponsored'])
+      assert.deepEqual(await js(`(() => { const input = ${q('#body-link-' + token)}; return [input.checked, input.disabled] })()`), [tokens.includes(token), false])
+  }
   const home = 'header a[href="/dashboard"], a[aria-label="ETH Cargo CMS, halaman ringkasan"]'
+  const articleNav = '#cms-sidebar a[href="/articles"]'
   const edit = `a[href="/articles/${articleId}/edit?revision=1"]`
   const existing = `a[href="/articles/${draftId}/edit?draft=1"]`
   const list = count => wait(`location.pathname === '/articles' && !!${visible(edit)} && [...document.querySelectorAll('[aria-label="Ringkasan artikel"] > div')].some(d => d.firstElementChild.textContent === 'Draft' && d.lastElementChild.textContent.trim() === '${count}')`)
@@ -236,8 +247,8 @@ try {
   await fill('#email', fixtureEmail)
   await fill('#password', fixturePassword)
   await byText('Masuk')
-  await wait(`location.pathname === '/dashboard' && !!${visible('main a[href="/articles"]')}`)
-  await click('main a[href="/articles"]')
+  await wait(`location.pathname === '/dashboard' && !!${visible(articleNav)}`)
+  await click(articleNav)
   await list(0)
   assert.equal(draft, undefined)
   const initialPublic = await publicArticle()
@@ -250,7 +261,7 @@ try {
   await click(home)
   await wait(`location.pathname === '/dashboard'`)
   assert.deepEqual(confirms, [])
-  await click('main a[href="/articles"]')
+  await click(articleNav)
   await list(0)
   assert.equal(draft, undefined)
 
@@ -267,7 +278,7 @@ try {
   await click(home)
   await wait(`location.pathname === '/dashboard'`)
   assert.equal(confirms.length, 2)
-  await click('main a[href="/articles"]')
+  await click(articleNav)
   await list(0)
   assert.deepEqual(writes, [])
 
@@ -288,6 +299,51 @@ try {
   })()`)
   const pastedAnswer = '<p><strong>Tebal</strong> <em>Miring</em> <a href="/panduan">Panduan</a></p><ol><li><p>Langkah pertama</p></li></ol><p></p>'
   assert.equal(await js(`${q(faqAnswer)}.editor.getHTML()`), pastedAnswer)
+  await js(`${q(bodyEditor)}.editor.chain().setContent('<p>Referensi pilihan</p><p><a href="/biasa">Referensi biasa</a></p>').setTextSelection({ from: 1, to: 18 }).run()`)
+  await byText('Link')
+  await wait(`!!${q(linkDialog)}`)
+  assert.equal(await js(`${q('#body-link-sponsored')}.checked`), false)
+  assert.equal(await js(`${q('#body-link-nofollow')}.checked`), false)
+  assert.equal(await js(`${q('#body-link-noreferrer')}.checked`), true)
+  assert.equal(await js(`${q('#body-link-noopener')}.checked`), true)
+  await fill('#body-link-url', 'https://example.test/paid')
+  await click('#body-link-sponsored')
+  await click(`${linkDialog} button[type="submit"]`)
+  assert.match(await js(`${q(bodyEditor)}.editor.getHTML()`), /rel="noopener noreferrer sponsored"/)
+  await openBodyLink()
+  assert.equal(await js(`${q('#body-link-sponsored')}.checked`), true)
+  await click('#body-link-nofollow')
+  await click(`${linkDialog} button[type="submit"]`)
+  await openBodyLink()
+  await click('#body-link-sponsored')
+  await click(`${linkDialog} button[type="submit"]`)
+  assert.match(await js(`${q(bodyEditor)}.editor.getHTML()`), /rel="noopener noreferrer nofollow"/)
+  assert.doesNotMatch(await js(`${q(bodyEditor)}.editor.getHTML()`), /sponsored/)
+  await openBodyLink()
+  await click('#body-link-sponsored')
+  await click(`${linkDialog} button[type="submit"]`)
+  // Every checkbox is independent, including clearing the entire rel attribute.
+  const relTokens = ['noopener', 'noreferrer', 'nofollow', 'sponsored']
+  for (let mask = 0; mask < 16; mask++) {
+    await openBodyLink()
+    for (const [bit, token] of relTokens.entries()) {
+      const checked = Boolean(mask & (1 << bit))
+      if (await js(`${q('#body-link-' + token)}.checked`) !== checked)
+        await click('#body-link-' + token)
+    }
+    await click(`${linkDialog} button[type="submit"]`)
+    assert.equal(await js(`${q(bodyEditor + ' a')}.getAttribute('rel')`), relTokens.filter((_token, bit) => mask & (1 << bit)).join(' '))
+  }
+  await openBodyLink()
+  await click('#body-link-noopener')
+  await click('#body-link-noreferrer')
+  await click('#body-link-nofollow')
+  await click(`${linkDialog} button[type="submit"]`)
+  const linkedBody = await js(`${q(bodyEditor)}.editor.getHTML()`)
+  assert.deepEqual(await js(`Array.from(${q(bodyEditor)}.querySelectorAll('a'), a => [a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')])`), [
+    ['https://example.test/paid', '_blank', 'sponsored'],
+    ['/biasa', '_blank', 'noopener noreferrer'],
+  ])
   await byText('Simpan sebagai draft')
   await list(1)
   assert.deepEqual(writes, [`POST ${revisionPath}`, `PUT ${draftPath}`])
@@ -295,15 +351,23 @@ try {
   assert.equal(saved.version, 2)
   assert.equal(saved.payload.faq.subtitle, 'FAQ revisi tersimpan')
   assert.equal(saved.payload.faq.items[0].answerHtml, pastedAnswer)
+  assert.equal(saved.payload.bodyHtml, linkedBody)
   assert.deepEqual(await publicArticle(), initialPublic)
 
   await click(existing)
   await editor(saved.title)
   await wait(`${q(faqAnswer)}?.editor.getHTML() === ${JSON.stringify(pastedAnswer)}`)
+  assert.equal(await js(`${q(bodyEditor)}.editor.getHTML()`), linkedBody)
+  await openBodyLink()
+  assert.equal(await js(`${q('#body-link-sponsored')}.checked`), true)
+  assert.equal(await js(`${q('#body-link-nofollow')}.checked`), false)
+  assert.equal(await js(`${q('#body-link-noopener')}.checked`), false)
+  assert.equal(await js(`${q('#body-link-noreferrer')}.checked`), false)
+  await click(`${linkDialog} button[type="button"]:nth-last-child(2)`)
   await click(home)
   await wait(`location.pathname === '/dashboard'`)
   assert.equal(confirms.length, 2, 'a clean saved draft must not prompt')
-  await click('main a[href="/articles"]')
+  await click(articleNav)
   await list(1)
   await click(edit)
   await editor(saved.title)
@@ -313,7 +377,7 @@ try {
   assert.equal(confirms.length, 3)
   assert.deepEqual(draft, saved)
   assert.equal(writes.length, 2)
-  await click('main a[href="/articles"]')
+  await click(articleNav)
   await list(1)
   await click(edit)
   await editor(saved.title)
@@ -325,6 +389,7 @@ try {
   assert.equal(revised.title, saved.title)
   assert.equal(revised.faq.subtitle, saved.payload.faq.subtitle)
   assert.equal(revised.publishedAt, initialPublic.publishedAt)
+  assert.equal(revised.bodyHtml, linkedBody)
   console.log('Verified draft count 0 → 0 → 0 on open/leave; saved draft 1 survives discard; publish 1 → 0 and updates public only then')
 
   // A draft saved by another editor after initial entry must not be overwritten.
@@ -341,10 +406,11 @@ try {
   assert.equal(await js(`${q(title)}.value`), 'Perubahan tab lokal')
   await click(home)
   await wait(`location.pathname === '/dashboard'`)
-  await click('main a[href="/articles"]')
+  await click(articleNav)
   await list(1)
 
   await mkdir(artifacts, { recursive: true })
+  await writeFile(join(artifacts, 'body-links.json'), JSON.stringify({ bodyHtml: linkedBody }))
   for (const [width, height] of [[320, 800], [390, 844], [768, 900], [1023, 900], [1024, 900], [1280, 900], [1440, 900], [1280, 540]]) {
     await setViewport(width, height)
     const noOverflow = () => js('document.documentElement.scrollWidth <= innerWidth + 1')
@@ -363,6 +429,17 @@ try {
       const { data } = await c('Page.captureScreenshot', { format: 'png' })
       await writeFile(join(artifacts, `editor-${width}.png`), Buffer.from(data, 'base64'))
     }
+    await openBodyLink()
+    assert.equal(await noOverflow(), true, `link dialog overflows at ${width}×${height}`)
+    assert.equal(await js(`(() => { const d = ${q(linkDialog)}; const r = d.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && d.scrollWidth <= d.clientWidth })()`), true, `link dialog does not fit ${width}×${height}`)
+    assert.equal(await js(`${q('label[for="body-link-sponsored"]')}.getBoundingClientRect().height >= 44`), true)
+    await js(`${q('#body-link-sponsored')}.focus()`)
+    assert.equal(await js(`document.activeElement === ${q('#body-link-sponsored')}`), true)
+    if (width === 390 || width === 1440) {
+      const { data } = await c('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(artifacts, `link-${width}.png`), Buffer.from(data, 'base64'))
+    }
+    await click(`${linkDialog} button[type="button"]:nth-last-child(2)`)
     await js('history.back()')
     await list(1)
     console.log(`${width}×${height}: list/editor overflow, keyboard, navigation and publish touch target OK`)
@@ -462,7 +539,6 @@ try {
   console.log('Verified manual slug hyphens in draft POST/PUT and scheduled article PUT')
 
   const createLink = 'a[href="/articles/create"]'
-  const bodyEditor = '[aria-label="Isi artikel"][contenteditable]'
   const review = 'dialog[aria-labelledby="publication-review-title"][open]'
   const picker = 'dialog[aria-labelledby="publication-picker-title"][open]'
   const submittedTime = 'fieldset time[datetime]'
@@ -721,5 +797,5 @@ try {
     await exited
   }
   await fixture.stop()
-  await rm(profile, { recursive: true, force: true })
+  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 }

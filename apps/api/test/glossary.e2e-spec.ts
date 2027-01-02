@@ -817,7 +817,7 @@ describe('Glossary API', () => {
     await request(app.getHttpServer())
       .delete(`/cms/articles/${disposable.id}`)
       .set(editorAuth)
-      .expect(404);
+      .expect(409);
     const conflict = await request(app.getHttpServer())
       .delete(`/cms/articles/${disposable.id}`)
       .set(ownerAuth)
@@ -839,7 +839,7 @@ describe('Glossary API', () => {
       .expect(200);
     await request(app.getHttpServer())
       .delete(`/cms/articles/${disposable.id}`)
-      .set(ownerAuth)
+      .set(editorAuth)
       .expect(204);
     expect(
       await db.article.findUnique({ where: { id: liveId } }),

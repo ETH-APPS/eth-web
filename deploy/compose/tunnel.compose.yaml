@@ -8,7 +8,7 @@ services:
       - tunnel
       - --no-autoupdate
       - --protocol
-      - http2
+      - quic
       - run
       - --token-file
       - /run/secrets/ethcargo-tunnel-token

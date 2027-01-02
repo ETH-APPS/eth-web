@@ -10,6 +10,7 @@ const props = defineProps<{
   description: string
   placeholder: string
   showFormInitially?: boolean
+  focusCreate?: boolean
 }>()
 
 const {
@@ -54,6 +55,9 @@ async function openForm() {
   await nextTick()
   nameInput.value?.focus()
 }
+
+onMounted(() => { if (props.focusCreate) void openForm() })
+watch(() => props.focusCreate, (focus) => { if (focus) void openForm() })
 
 async function closeForm() {
   formOpen.value = false

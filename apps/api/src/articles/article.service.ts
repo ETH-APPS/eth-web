@@ -166,9 +166,9 @@ export class ArticleService {
     };
   }
 
-  async getCmsArticle(authorId: string, id: string) {
+  async getCmsArticle(_actorId: string, id: string) {
     const article = await this.prisma.article.findFirst({
-      where: { id, authorId },
+      where: { id },
       include: articleInclude,
     });
     if (!article) throw new NotFoundException('Article not found');
@@ -487,7 +487,7 @@ export class ArticleService {
       });
     }
     const existing = await db.article.findFirst({
-      where: { id: articleId, authorId },
+      where: { id: articleId },
     });
     if (!existing) throw new NotFoundException('Article not found');
     const publishedAt =
@@ -505,7 +505,11 @@ export class ArticleService {
         message: 'A published article slug cannot be changed',
       });
     }
-    const prepared = await this.prepareArticleFields(authorId, input, db);
+    const prepared = await this.prepareArticleFields(
+      existing.authorId,
+      input,
+      db,
+    );
     const contentChanged =
       (
         [
@@ -533,7 +537,7 @@ export class ArticleService {
         { publishedAt: Date; revision: number }[]
       >`
         SELECT "publishedAt", revision FROM "Article"
-        WHERE id = ${articleId}::uuid AND "authorId" = ${authorId}::uuid FOR UPDATE`;
+        WHERE id = ${articleId}::uuid FOR UPDATE`;
       if (!locked) throw articleRevisionConflict();
       assertCanReschedule(locked.publishedAt, publishedAt, new Date());
       if (locked.revision !== existing.revision)
@@ -541,7 +545,7 @@ export class ArticleService {
     }
     try {
       const article = await db.article.update({
-        where: { id: articleId, authorId, revision: existing.revision },
+        where: { id: articleId, revision: existing.revision },
         data: {
           ...prepared.fields,
           ...(publishedAt ? { publishedAt } : {}),
@@ -576,8 +580,8 @@ export class ArticleService {
     }
   }
 
-  async deleteArticle(authorId: string, articleId: string) {
-    await this.findOwnedArticleOrThrow(authorId, articleId);
+  async deleteArticle(_actorId: string, articleId: string) {
+    await this.findArticleOrThrow(articleId);
     try {
       await this.prisma.article.delete({ where: { id: articleId } });
     } catch (error) {
@@ -597,9 +601,9 @@ export class ArticleService {
     }
   }
 
-  private async findOwnedArticleOrThrow(authorId: string, articleId: string) {
+  private async findArticleOrThrow(articleId: string) {
     const article = await this.prisma.article.findFirst({
-      where: { id: articleId, authorId },
+      where: { id: articleId },
       select: { id: true },
     });
     if (!article) throw new NotFoundException('Article not found');
@@ -646,7 +650,6 @@ export class ArticleService {
       db.mediaAsset.findFirst({
         where: {
           id: input.coverMediaId,
-          uploadedById: authorId,
           kind: MediaKind.ARTICLE_COVER,
         },
       }),

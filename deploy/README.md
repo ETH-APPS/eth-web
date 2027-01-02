@@ -58,11 +58,14 @@ ke `crm-production`/`crm-staging`. Web terhubung ke network API environment
 yang sesuai untuk artikel dan kurs RMB; PostgreSQL tetap berada pada network
 internal CMS. Detail jaringan ada di [alur akses website](../docs/alur-akses-website.md).
 
-Named Tunnel memakai override HTTP/2 sejak 3 Desember. Empat koneksi sempat
-terverifikasi dan pemeriksaan HTTPS sesudah aktivasi berhasil. Pengguna masih
-melaporkan error Cloudflare sesekali pada 4 Desember; sampel pemeriksaan dari
-luar belum menangkap gangguan itu. Penyebabnya belum dipastikan. Lihat
-[diagnosis dan status CRM](../docs/deployment/crm.md#diagnosis-gangguan-sesekali--4-desember).
+**Checkpoint 29 Desember 2026:** Named Tunnel VM telah beralih ke QUIC sebagai
+mitigasi reset koneksi HTTP/2 berulang. Empat koneksi utama dan enam health HTTPS
+200 terverifikasi oleh operator; log semalam tetap mencatat reconnect terpisah.
+Source transport juga memakai QUIC; template image/nama container tetap berbeda
+dari runtime yang dipatok operator. Tidak ada rollout tunnel dari workflow
+aplikasi. Lihat [transport dan rollback](../docs/deployment/tunnel-transport.md).
+Riwayat pemilihan HTTP/2 pada 3 Desember dan diagnosis awal tetap tersedia di
+[catatan CRM](../docs/deployment/crm.md#diagnosis-gangguan-sesekali--4-desember).
 
 ## Alur rilis
 

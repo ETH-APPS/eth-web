@@ -7,6 +7,7 @@ import { AuthService } from './auth.service.js';
 import { GoogleTokenVerifier } from './google-token-verifier.js';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
 import { AuthRateLimitService } from './auth-rate-limit.service.js';
+import { RefreshSessionCleanup } from './refresh-session-cleanup.js';
 
 @Module({
   imports: [DatabaseModule, JwtModule.register({})],
@@ -17,6 +18,7 @@ import { AuthRateLimitService } from './auth-rate-limit.service.js';
     GoogleTokenVerifier,
     AuthRateLimitService,
     AuthRateLimitGuard,
+    RefreshSessionCleanup,
   ],
   exports: [AccessGuard, AuthService],
 })

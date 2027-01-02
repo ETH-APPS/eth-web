@@ -8,20 +8,15 @@ import {
   Put,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiBadRequestResponse,
-  ApiConflictResponse,
-  ApiForbiddenResponse,
-  ApiOperation,
-  ApiTags,
-  ApiUnauthorizedResponse,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AccessGuard } from '../auth/auth.guard.js';
 import { Permissions } from '../auth/permissions.decorator.js';
 import { ShippingMethod, UserPermission } from '../generated/prisma/client.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+} from '../openapi/api-error-response.decorator.js';
 import { CargoRateDto, UpdateCargoRateDto } from './cargo-rates.dto.js';
 import { CargoRatesService } from './cargo-rates.service.js';
 
@@ -45,8 +40,8 @@ export class CargoRatesController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Read cargo calculator settings (CMS_ACCESS)' })
   @ApiDataResponse(200, CargoRateDto, true)
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(401)
+  @ApiErrorResponse(403)
   listCms() {
     return this.rates.list();
   }
@@ -58,10 +53,21 @@ export class CargoRatesController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Replace one cargo service rate configuration' })
   @ApiDataResponse(200, CargoRateDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: {
+      validation: validationExample({ mode: ['INVALID_CONFIGURATION'] }),
+    },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      conflict: {
+        code: 'CARGO_RATE_VERSION_CONFLICT',
+        message: 'Cargo rate settings changed; reload before saving',
+      },
+    },
+  })
+  @ApiErrorResponse(401)
+  @ApiErrorResponse(403)
   update(
     @Param('service', new ParseEnumPipe(ShippingMethod))
     service: ShippingMethod,

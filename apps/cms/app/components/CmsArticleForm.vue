@@ -2,6 +2,7 @@
 import type { ArticleBodyImageDraft } from '~/types/article'
 import type { ArticleDraft as ArticleDraftRecord, CreatedArticle, PublishedArticle, SaveArticleDraftPayload } from '#shared/types/article'
 import { createArticleDraft, createArticleRevisionDraft, getCmsArticle, updateArticleDraft, uploadArticleAsset, deleteArticleDraft } from '~/services/api/articles'
+import { cmsDashboardKey } from '~/composables/useCmsDashboard'
 import type { ApiErrorDetail, ApiErrorResponse } from '#shared/types/api'
 import { articleDeleteMessage } from '~/utils/api-error'
 import { toast } from 'vue-sonner'
@@ -375,6 +376,7 @@ async function performSave(forPublish = false): Promise<boolean> {
       const revision = await createArticleRevisionDraft($api, revisionSource.id)
       draftId.value = revision.id
       draftVersion.value = revision.version
+      void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
       void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
       // POST is idempotent: another editor may already have saved this revision.
       // A concurrent update after this check is rejected by the PUT version check.
@@ -400,6 +402,7 @@ async function performSave(forPublish = false): Promise<boolean> {
     draftVersion.value = result.version
     savedFormSignature.value = savingSignature
     savedFaqSignature.value = savingFaqSignature
+    void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
     void queryClient.invalidateQueries({ queryKey: ['articles', 'draft', result.id], refetchType: 'inactive' })
     void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
     saveState.value = isDirty.value ? 'idle' : 'saved'
@@ -450,6 +453,8 @@ async function handleDelete() {
     if (!window.confirm(`Hapus draft “${title.value || 'Tanpa judul'}”? Tindakan ini tidak dapat dibatalkan.`)) return
     try {
       await deleteArticleDraft($api, draftId.value)
+      void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
+      void queryClient.invalidateQueries({ queryKey: ['articles', 'cms-list'] })
       toast.success('Draft berhasil dihapus.')
       allowLeave = true
       await navigateTo('/articles')

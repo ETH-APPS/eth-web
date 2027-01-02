@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { isAxiosError } from 'axios'
 import type { ArticleTaxonomy } from '#shared/types/article'
+import { cmsDashboardKey } from '~/composables/useCmsDashboard'
 import {
   createTaxonomy,
   deleteTaxonomy,
@@ -34,6 +35,7 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
         sortByName([...(values ?? []).filter(value => value.id !== item.id), item])
       ))
       void queryClient.invalidateQueries({ queryKey })
+      void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
       toast.success(`${label} “${item.name}” berhasil ditambahkan.`)
     },
     onError: () => toast.error(`${label} gagal ditambahkan. Periksa isian lalu coba lagi.`),
@@ -47,6 +49,7 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
         sortByName((values ?? []).map(value => (value.id === item.id ? item : value)))
       ))
       void queryClient.invalidateQueries({ queryKey: ['articles'] })
+      void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
       toast.success(`${label} “${item.name}” berhasil diperbarui.`)
     },
     onError: (error) => {
@@ -63,6 +66,7 @@ export function useArticleTaxonomy(resource: TaxonomyResource) {
         (values ?? []).filter(value => value.id !== id)
       ))
       void queryClient.invalidateQueries({ queryKey: ['articles'] })
+      void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
       toast.success(`${label} berhasil dihapus.`)
     },
     onError: (error) => {

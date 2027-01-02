@@ -9,17 +9,15 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
-  ApiBadRequestResponse,
-  ApiConflictResponse,
-  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiOperation,
-  ApiServiceUnavailableResponse,
   ApiTags,
-  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+} from '../openapi/api-error-response.decorator.js';
 import { UserRole } from '../generated/prisma/client.js';
 import { AccessGuard } from './auth.guard.js';
 import type { AuthUser } from './auth-user.js';
@@ -46,10 +44,17 @@ export class AuthController {
   @AuthRateLimit('register')
   @ApiOperation({ summary: 'Register a customer account' })
   @ApiDataResponse(201, AuthTokenResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ email: ['INVALID_FORMAT'] }) },
+  })
+  @ApiErrorResponse(409, {
     description: 'Email is already registered',
+    cases: {
+      duplicateEmail: {
+        code: 'CONFLICT',
+        message: 'Email is already registered',
+      },
+    },
   })
   register(@Body() input: RegisterDto) {
     return this.auth.register(input);
@@ -60,10 +65,17 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Log in with email and password' })
   @ApiDataResponse(200, AuthTokenResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiUnauthorizedResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ email: ['INVALID_FORMAT'] }) },
+  })
+  @ApiErrorResponse(401, {
     description: 'Invalid credentials',
+    cases: {
+      invalidCredentials: {
+        code: 'UNAUTHORIZED',
+        message: 'Invalid credentials',
+      },
+    },
   })
   login(@Body() input: LoginDto) {
     return this.auth.login(input);
@@ -74,12 +86,39 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Register or log in a customer with Google' })
   @ApiDataResponse(200, AuthTokenResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
-  @ApiServiceUnavailableResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
+    cases: {
+      validation: validationExample({ idToken: ['REQUIRED'] }),
+      termsRequired: {
+        code: 'TERMS_ACCEPTANCE_REQUIRED',
+        message: 'Accept the terms before creating an account',
+      },
+    },
+  })
+  @ApiErrorResponse(401, {
+    cases: {
+      invalidGoogleToken: {
+        code: 'INVALID_GOOGLE_TOKEN',
+        message: 'Invalid Google ID token',
+      },
+    },
+  })
+  @ApiErrorResponse(409, {
+    cases: {
+      linkRequired: {
+        code: 'ACCOUNT_LINK_REQUIRED',
+        message: 'Sign in with your password, then link Google to this account',
+      },
+    },
+  })
+  @ApiErrorResponse(503, {
     description: 'Google OAuth client ID is not configured',
+    cases: {
+      googleNotConfigured: {
+        code: 'GOOGLE_AUTH_NOT_CONFIGURED',
+        message: 'Internal Server Error',
+      },
+    },
   })
   googleLogin(@Body() input: GoogleAuthDto) {
     return this.auth.googleLogin(input);
@@ -93,10 +132,35 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Link Google to a customer account' })
   @ApiNoContentResponse()
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
-  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ idToken: ['REQUIRED'] }) },
+  })
+  @ApiErrorResponse(401, {
+    cases: {
+      missingToken: {
+        code: 'UNAUTHORIZED',
+        message: 'Authentication required',
+      },
+      invalidToken: { code: 'UNAUTHORIZED', message: 'Invalid access token' },
+      invalidGoogleToken: {
+        code: 'INVALID_GOOGLE_TOKEN',
+        message: 'Invalid Google ID token',
+      },
+    },
+  })
+  @ApiErrorResponse(403)
+  @ApiErrorResponse(409, {
+    cases: {
+      emailMismatch: {
+        code: 'GOOGLE_EMAIL_MISMATCH',
+        message: 'Google email must match your account email',
+      },
+      alreadyLinked: {
+        code: 'CONFLICT',
+        message: 'Google account is already linked',
+      },
+    },
+  })
   linkGoogle(@CurrentUser() user: AuthUser, @Body() input: LinkGoogleDto) {
     return this.auth.linkGoogle(user.id, input.idToken);
   }
@@ -106,10 +170,17 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate a refresh token' })
   @ApiDataResponse(200, AuthTokenResponseDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiUnauthorizedResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ refreshToken: ['REQUIRED'] }) },
+  })
+  @ApiErrorResponse(401, {
     description: 'Invalid refresh token',
+    cases: {
+      invalidRefreshToken: {
+        code: 'UNAUTHORIZED',
+        message: 'Invalid refresh token',
+      },
+    },
   })
   refresh(@Body() input: RefreshTokenDto) {
     return this.auth.refresh(input.refreshToken);
@@ -120,7 +191,9 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Revoke a refresh token' })
   @ApiNoContentResponse()
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ refreshToken: ['REQUIRED'] }) },
+  })
   logout(@Body() input: RefreshTokenDto) {
     return this.auth.logout(input.refreshToken);
   }
@@ -130,10 +203,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get the current account' })
   @ApiDataResponse(200, AuthUserResponseDto)
-  @ApiUnauthorizedResponse({
-    type: ApiErrorResponseDto,
-    description: 'Missing or invalid access token',
-  })
+  @ApiErrorResponse(401, { description: 'Missing or invalid access token' })
   me(@CurrentUser() user: AuthUser) {
     return user;
   }

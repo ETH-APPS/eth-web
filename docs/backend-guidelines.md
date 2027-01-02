@@ -174,6 +174,38 @@ Keep this a small shared helper; no base service, custom exception hierarchy, or
 new validation dependency is needed. See Nest's [validation documentation](https://docs.nestjs.com/techniques/validation)
 and [file upload documentation](https://docs.nestjs.com/techniques/file-upload).
 
+### OpenAPI error responses
+
+Use `ApiErrorResponse` from `src/openapi/api-error-response.decorator.ts` for
+documented errors, including in shared access decorators. The error DTO defines
+the envelope and optional `fields` only; do not put error examples on the DTO.
+Use the default only when its case matches the route (for example, 401 from
+`AccessGuard`). Supply named `cases` for other errors, using the **formatted**
+code/message and including `fields` only when runtime returns them. For example:
+
+```ts
+@ApiErrorResponse(409, {
+  cases: {
+    staleVersion: {
+      code: 'RMB_MARGIN_VERSION_CONFLICT',
+      message: 'RMB margin version has changed; reload the settings',
+    },
+  },
+})
+```
+
+Add each important alternative as a separate named case under the same status.
+Use `validationExample` with a real request field and field code. A parse-pipe
+failure can instead return `BAD_REQUEST` without fields. Check the exception
+filter: most 5xx messages are masked even when the code is domain-specific.
+Do not add statuses the route does not produce or change runtime to match docs.
+
+`test/openapi-errors.e2e-spec.ts` walks `/docs-json` for every operation, resolves
+references and combined schemas, and checks effective examples and optional
+fields. When introducing a documented domain code, update the test's
+status/code compatibility checks as needed. Add a representative HTTP
+comparison in the feature suite when the case can be exercised safely.
+
 ### Paginated list endpoints
 
 - Define query defaults, numeric conversion, and bounds in a feature query DTO.

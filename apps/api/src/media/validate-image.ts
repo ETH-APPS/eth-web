@@ -14,6 +14,7 @@ const acceptedMimeTypes = new Set<string>(
 export async function validateImage(
   file: Express.Multer.File | undefined,
   field: string,
+  options: { strictStill?: boolean } = {},
 ) {
   if (!file) throw fieldValidationException({ [field]: ['REQUIRED'] });
   if (file.size > MAX_IMAGE_BYTES) {
@@ -24,11 +25,12 @@ export async function validateImage(
   }
 
   let metadata: Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>;
+  const decodeOptions = {
+    failOn: options.strictStill ? 'warning' : 'error',
+    limitInputPixels: 40_000_000,
+  } as const;
   try {
-    metadata = await sharp(file.buffer, {
-      failOn: 'error',
-      limitInputPixels: 40_000_000,
-    }).metadata();
+    metadata = await sharp(file.buffer, decodeOptions).metadata();
   } catch {
     throw fieldValidationException({ [field]: ['INVALID_IMAGE'] });
   }
@@ -37,6 +39,7 @@ export async function validateImage(
   if (
     !details ||
     details.mimeType !== file.mimetype ||
+    (options.strictStill && (metadata.pages ?? 1) > 1) ||
     !metadata.width ||
     !metadata.height
   ) {
@@ -44,10 +47,7 @@ export async function validateImage(
   }
   try {
     // Metadata alone can accept truncated files whose pixels cannot be decoded.
-    await sharp(file.buffer, {
-      failOn: 'error',
-      limitInputPixels: 40_000_000,
-    }).stats();
+    await sharp(file.buffer, decodeOptions).stats();
   } catch {
     throw fieldValidationException({ [field]: ['INVALID_IMAGE'] });
   }

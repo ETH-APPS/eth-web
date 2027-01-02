@@ -30,6 +30,8 @@ jobs:
           persist-credentials: false
       - name: Build and typecheck CRM
         run: docker build --target check --file apps/crm/Dockerfile --tag eth-crm-check:ci .
+      - name: Test CRM login and session access over HTTP
+        run: docker run --rm --network none --entrypoint node eth-crm-check:ci --test apps/crm/test/auth-session.test.mjs
       - name: Build runtime
         run: docker build --target runtime --file apps/crm/Dockerfile --tag eth-crm:ci .
       - name: Smoke test isolated runtime

@@ -306,6 +306,17 @@ describe('Auth session protection', () => {
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
     expect(Number(limited.headers['retry-after'])).toBeLessThanOrEqual(900);
     expect(limited.headers['cache-control']).toBe('no-store');
+    const docs = (
+      await request(app.getHttpServer()).get('/docs-json').expect(200)
+    ).body;
+    const documented = docs.paths['/auth/login'].post.responses['429'];
+    expect(
+      documented.content['application/json'].examples.rateLimited.value.error,
+    ).toEqual(limited.body.error);
+    expect(documented.headers['Retry-After'].schema).toMatchObject({
+      type: 'integer',
+      minimum: 1,
+    });
     expect(
       await prisma.refreshSession.count({ where: { userId: user.id } }),
     ).toBe(initialSessions);

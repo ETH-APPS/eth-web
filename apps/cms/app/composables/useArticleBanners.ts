@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { isAxiosError } from 'axios'
 import type { ArticleBanner } from '#shared/types/article'
+import { cmsDashboardKey } from '~/composables/useCmsDashboard'
 import { createBanner as createBannerRequest, deleteBanner as deleteBannerRequest, listBanners, updateBanner as updateBannerRequest, type CreateBannerInput, type UpdateBannerInput } from '~/services/api/articles'
 
 const bannerKey = ['articles', 'banners'] as const
@@ -25,6 +26,7 @@ export function useArticleBanners() {
         return [banner, ...values.filter(item => item.id !== banner.id)]
       })
       void queryClient.invalidateQueries({ queryKey: bannerKey })
+      void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
       if (editing) {
         // Embedded banners in article/draft reads are now stale. Do not reload an open editor.
         for (const key of ['detail', 'cms-detail', 'cms-list', 'draft', 'revision-editor'])
@@ -46,6 +48,7 @@ export function useArticleBanners() {
         (values ?? []).filter(item => item.id !== id)
       ))
       void queryClient.invalidateQueries({ queryKey: bannerKey })
+      void queryClient.invalidateQueries({ queryKey: cmsDashboardKey })
       toast.success('Banner berhasil dihapus.')
     },
     onError: (error) => {

@@ -13,11 +13,18 @@ import { bodyForLog, sanitize } from './sanitize.js';
 
 const responseBody = Symbol('responseBody');
 const summary = Symbol('httpSummary');
+const omitBodies = Symbol('omitHttpLogBodies');
 export interface HttpLogSummary {
   input?: unknown;
   result?: unknown;
 }
-type LoggedRequest = Request & { [summary]?: HttpLogSummary };
+type LoggedRequest = Request & {
+  [summary]?: HttpLogSummary;
+  [omitBodies]?: true;
+};
+export function omitHttpLogBodies(req: LoggedRequest) {
+  req[omitBodies] = true;
+}
 export function setHttpLogSummary(req: LoggedRequest, value: HttpLogSummary) {
   req[summary] = {
     ...(value.input !== undefined ? { input: bodyForLog(value.input) } : {}),
@@ -139,7 +146,7 @@ export function createLogging(
       ...req[summary],
       ...(error ? { error } : {}),
       ...(!res.writableFinished ? { aborted: true } : {}),
-      ...(logBodies
+      ...(logBodies && !req[omitBodies]
         ? { requestBody: bodyForLog(req.body), responseBody: res[responseBody] }
         : {}),
     };
@@ -182,14 +189,14 @@ export function createLogging(
       const send = res.send;
       const json = res.json;
       res.json = function (body: unknown) {
-        if (!captured) {
+        if (!captured && !(req as LoggedRequest)[omitBodies]) {
           this[responseBody] = bodyForLog(body);
           captured = true;
         }
         return json.call(this, body);
       };
       res.send = function (body: unknown) {
-        if (!captured) {
+        if (!captured && !(req as LoggedRequest)[omitBodies]) {
           this[responseBody] = bodyForLog(body);
           captured = true;
         }

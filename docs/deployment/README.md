@@ -8,6 +8,12 @@ Lihat [laporan akhir dan backlog](../audit/closure-2026-12-19.md),
 [kontrak recovery](configuration-recovery-plan.md) dan [status storage](storage-lifecycle.md).
 Checkpoint bertanggal di bawah dipertahankan sebagai riwayat.
 
+**29 Desember 2026, 08:53 WIB:** mitigasi QUIC pada Named Tunnel telah diterima
+operator; konektor utama memiliki empat koneksi dan enam health HTTPS 200.
+Log semalam tetap mencatat empat reconnect terpisah. Transport source juga
+diselaraskan ke QUIC; merge aplikasi tidak memasang template tunnel.
+Lihat [runbook transport dan rollback](tunnel-transport.md).
+
 ## Pilih alur yang ingin dipelajari
 
 | Alur visual | Detail operasional |
@@ -16,6 +22,7 @@ Checkpoint bertanggal di bawah dipertahankan sebagai riwayat.
 | [Promosi artifact](../deployment-map.md#saat-kandidat-masuk-production-bedakan-tiga-identitas) | [Alur rilis teknis](release-flow.md) |
 | [Kegagalan dan recovery](../deployment-map.md#alur-kegagalan-dan-recovery) | [Kontrak konfigurasi](configuration-recovery-plan.md) |
 | Nama container | [Tabel nama dan transisi staging → production](container-names.md) |
+| Koneksi tunnel dan error 1033 | [Transport QUIC, diagnosis, dan kontrak rollback](tunnel-transport.md) |
 | [Backup](../deployment-map.md#alur-backup-database) dan [restore latihan](../deployment-map.md#alur-restore-latihan) | [Runbook backup](database-backup-offsite.md) |
 | [Maintenance storage](../deployment-map.md#alur-maintenance-storage) | [Policy, dry-run dan penerimaan](storage-lifecycle.md) |
 | Profil CMS dan upload avatar | [Persiapan env staging sebelum merge](cms-production.md#persiapan-env-avatar-sebelum-merge-staging) |

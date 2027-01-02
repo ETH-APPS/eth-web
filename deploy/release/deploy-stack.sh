@@ -52,7 +52,8 @@ for component in "${components[@]}"; do
   case "$component" in
     cms) for file in "$POSTGRES_ENV_PATH" "$API_ENV_PATH" "$CMS_ENV_PATH"; do root_file "$file" 600; done ;;
     web) web_environment ;;
-    crm) root_file "/etc/eth-crm/${SCOPE}/ready" 644 "CRM ${SCOPE} provisioning incomplete (readiness marker)" ;;
+    crm) root_file "/etc/eth-crm/${SCOPE}/ready" 644 "CRM ${SCOPE} provisioning incomplete (readiness marker)"
+      crm_preflight ;;
   esac
   verify_compose_target "$COMPOSE_PATH"
   if [[ "$RECOVERY_ENABLED" == true ]]; then recovery_prepare; else compose "$TARGET_SHA" config --quiet; fi

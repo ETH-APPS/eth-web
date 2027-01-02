@@ -14,9 +14,11 @@ const targets = [
 const sources = ['release/launcher.sh', 'release/launcher.sh', 'compose/apps.compose.yaml',
   'compose/apps.compose.yaml', 'sudoers/github-runner-crm.sudoers']
 const modes = [0o755, 0o755, 0o644, 0o644, 0o440]
+const privateEnv = '/etc/eth-crm/staging/crm.env'
 for (const directory of ['/test/bin', '/etc/sudoers.d', '/usr/local/lib/eth-release',
   '/opt/eth-web/.git', '/etc/eth-crm/staging', '/etc/eth-crm/production']) fs.mkdirSync(directory, {recursive:true})
 for (const [i, target] of targets.entries()) if (existing) fs.writeFileSync(target, 'previous '+i+'\n', {mode:modes[i]})
+if (existing) fs.writeFileSync(privateEnv, 'unchanged fixture\n', {mode:0o600})
 const legacy = ['deploy-eth-cms-staging', 'deploy-eth-cms-production', 'deploy-eth-web', 'deploy-eth-web-staging']
 for (const entry of legacy) fs.writeFileSync('/usr/local/sbin/'+entry, 'untouched legacy\n', {mode:0o755})
 const storage = '/usr/local/lib/eth-release/storage-lifecycle.py'
@@ -39,7 +41,7 @@ process.exit(process.env.SCENARIO==='invalid_sudoers'?1:0);
 `, {mode:0o755})
 fs.writeFileSync('/test/bin/docker', `#!/usr/local/bin/node
 const a=process.argv.slice(2);
-if(a[0]!=='compose'||a.at(-2)!=='config'||a.at(-1)!=='--quiet')throw new Error('Installer mutated Docker');
+if(a[0]!=='compose'||a.slice(-3).join(' ')!=='config --no-env-resolution --quiet')throw new Error('Installer read env or mutated Docker');
 if(!['eth-crm-staging','eth-crm-production'].includes(a[a.indexOf('--project-name')+1]))throw new Error('Wrong project');
 process.exit('${scenario}'==='invalid_compose'?1:0);
 `, {mode:0o755})
@@ -74,4 +76,10 @@ for(const[i,target]of targets.entries()){
 for(const scope of ['staging','production'])
   assert.equal(fs.existsSync('/etc/eth-crm/'+scope+'/ready'),scenario==='ready'&&scope==='staging')
 assert.equal(fs.readFileSync(storage,'utf8'),fs.readFileSync('/work/deploy/ops/storage/lifecycle.py','utf8')+(scenario==='storage_mismatch'?'# old version':''))
+assert.equal(fs.existsSync(privateEnv), existing)
+if (existing) {
+  assert.equal(fs.readFileSync(privateEnv, 'utf8'), 'unchanged fixture\n')
+  assert.equal(fs.statSync(privateEnv).mode & 0o777, 0o600)
+}
+assert(!fs.existsSync('/etc/eth-crm/production/crm.env'))
 console.log('PASS CRM installer '+scenario)

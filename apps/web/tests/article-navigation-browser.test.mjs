@@ -109,7 +109,7 @@ test('article navigation keeps the loading shell stable and cached content visib
     send({
       ...card, seoTitle: `SEO ${slug}`, seoDescription: `Deskripsi ${slug}`, seoKeywords: ['logistik'], keyPoints: [],
       author: { ...card.author, avatarUrl: authorAvatarUrl },
-      bodyHtml: `<h2>Pengantar</h2><p>Isi ${slug}.</p>`,
+      bodyHtml: `<h2>Pengantar</h2><p>Isi ${slug}. <a href="/referensi" target="_blank" rel="sponsored">Sponsor</a> <a href="https://example.test/paid" target="_blank" rel="noopener noreferrer nofollow sponsored">Sponsor nofollow</a> <a href="/biasa" target="_blank" rel="">Tanpa atribut pilihan</a></p>`,
       banner: {
         id: 'banner', title: 'Banner', description: 'Deskripsi banner', image: cover,
         ...(linkedBanners && { linkUrl: slug === 'mobile-a' ? internalCta : slug === 'mobile-b' ? invalidCta : slug === primary ? null : customWhatsapp }),
@@ -287,6 +287,7 @@ test('article navigation keeps the loading shell stable and cached content visib
     release()
     await wait(`${heading(primary)} && ${gone(loading)}`)
     await checkLayout(width, height, 'success')
+    assert.deepEqual(await js(`Array.from(document.querySelectorAll('.article-body a'), a => [a.getAttribute('target'), a.getAttribute('rel')])`), [['_blank', 'sponsored'], ['_blank', 'noopener noreferrer nofollow sponsored'], ['_blank', '']])
     assert.deepEqual(await dates(), [['Terakhir Diperbarui', '2 Januari 2025'], ['Diterbitkan', '1 Januari 2025']])
     const banner = '.article-body + section[aria-labelledby^="illustrated-cta-"]'
     const mobileBanner = '#article-mobile-quote'

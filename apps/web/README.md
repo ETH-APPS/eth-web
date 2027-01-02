@@ -109,6 +109,14 @@ sumber migrasi; halaman publik tidak lagi memakai fallback ke katalog tersebut.
 Artikel lama yang belum dimigrasikan tidak muncul dan detailnya menghasilkan
 404. Respons kosong, kegagalan API, dan slug tidak ditemukan ditangani terpisah.
 
+Tautan pada `bodyHtml` mempertahankan pilihan `noopener`, `noreferrer`,
+`nofollow`, dan `sponsored` yang disanitasi API, termasuk `rel=""` bila semua
+pilihan dilepas, pada BFF, HTML awal SSR, dan navigasi browser. Tautan tetap
+memakai `target="_blank"`; web tidak menambahkan atau menghapus pilihan per
+tautan. API yang mendukung seluruh pilihan harus siap sebelum checkbox CMS
+digunakan; perubahan konten terlihat setelah fetch detail berikutnya sesuai
+cache per slug, tanpa rebuild web.
+
 Verifikasi dari root: `pnpm --filter web typecheck`, `pnpm --filter web build`,
 `pnpm --filter web test:articles`, dan `git diff --check`.
 

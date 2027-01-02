@@ -19,6 +19,7 @@ configure() {
       COMPOSE_PATH=/etc/eth-web/web.compose.yaml RELEASE_ROOT=/var/lib/eth-web-deploy/releases ;;
     crm/staging|crm/production)
       PROFILE="crm-$scope" PROJECT_NAME="eth-crm-$scope" SERVICE="crm-$scope"
+      CRM_API_NETWORK="eth-cms-${scope}_egress"
       COMPOSE_PATH="/etc/eth-crm/$scope/crm.compose.yaml" RELEASE_ROOT="/var/lib/eth-crm-deploy/$scope/releases" ;;
     *) fail 'invalid component/environment' ;;
   esac
@@ -33,10 +34,10 @@ compose() (
     cms) export POSTGRES_ENV_FILE="$POSTGRES_ENV_PATH" API_ENV_FILE="$API_ENV_PATH" CMS_ENV_FILE="$CMS_ENV_PATH" CMS_NETWORK_ALIAS CMS_CONTAINER_PREFIX ;;
     web-staging) export WEB_STAGING_ENV_FILE=/etc/eth-web/staging/ducking.env ARTICLE_NETWORK=eth-cms-staging_egress ;;
     web-production) export ARTICLE_NETWORK=eth-cms-production_egress NUXT_PUBLIC_SITE_URL="${SITE_URL:?}" NUXT_DUCKING_SIGNING_SECRET="${SIGNING_SECRET:?}" ;;
-    crm-staging|crm-production) ;;
+    crm-staging|crm-production) export CRM_STAGING_ENV_FILE=/etc/eth-crm/staging/crm.env CRM_PRODUCTION_ENV_FILE=/etc/eth-crm/production/crm.env ;;
     *) fail 'invalid Compose profile' ;;
   esac
-  if [[ "${RECOVERY_ENABLED:-false}" == true ]]; then exec 2>/dev/null; fi
+  if [[ "${RECOVERY_ENABLED:-false}" == true || "$PROFILE" == crm-* ]]; then exec 2>/dev/null; fi
   docker compose --project-name "$PROJECT_NAME" --profile "$PROFILE" --env-file /dev/null \
     --file "${COMPOSE_INPUT:-$BUNDLE/compose.yaml}" "$@"
 )
@@ -280,16 +281,77 @@ def model_env(service):
     return {k: v.replace('$$', '$') for k, v in strings(service.get('environment', {})).items()}
 
 
-def credentials(old, new, service):
+CRM_KEYS = {'NUXT_API_BASE_URL', 'NUXT_CRM_ORIGIN', 'NUXT_APP_SECRET'}
+
+
+def crm_mode(networks):
+    if set(networks) == {'eth-web_default'}:
+        return 'legacy'
+    require(set(networks) == {'eth-web_default', f'eth-cms-{scope}_egress'},
+            'CRM network is not allowed for environment')
+    return 'login'
+
+
+def crm_env(values, mode):
+    if mode == 'legacy':
+        require(not CRM_KEYS.intersection(values), 'legacy CRM must not have login environment')
+        return
+    origin = 'crm' if scope == 'production' else 'crm-staging'
+    require(values.get('NUXT_API_BASE_URL') == 'http://api:3001', 'invalid CRM API URL')
+    require(values.get('NUXT_CRM_ORIGIN') == f'https://{origin}.ethcargoindo.com', 'invalid CRM origin')
+    secret = values.get('NUXT_APP_SECRET', '')
+    require(len(secret.strip()) >= 32, 'CRM session secret must contain at least 32 characters after trimming')
+
+
+def crm_transition(old_mode, image_id):
+    if component != 'crm' or old_mode != 'legacy':
+        return False
+    path = pathlib.Path(f'/etc/eth-crm/{scope}/login-transition.approved')
+    if not exists(path):
+        return False
+    private_env_path(path)
+    require(path.read_bytes() == f'{sha} {checked_id(image_id, IMAGE)}\n'.encode(),
+            'CRM login transition approval does not match source and legacy image')
+    return True
+
+
+API_PREFIXES = {
+    'SPACES_AVATAR_PREFIX': f'avatars/{scope}',
+    'SPACES_REMITTANCE_PREFIX': f'remittance/{scope}',
+    'SPACES_REMITTANCE_LOGO_PREFIX': f'remittance-provider-logos/{scope}',
+}
+GOOGLE_AUDIENCE = 'GOOGLE_WEB_CLIENT_ID'
+API_ONLY_KEYS = (set(API_PREFIXES) - {'SPACES_AVATAR_PREFIX'}) | {GOOGLE_AUDIENCE}
+
+
+def api_nonsecret(values):
+    # Missing keys are valid for older images/snapshots. Never normalize or
+    # rewrite values: replay must preserve the exact effective environment.
+    for key, expected in API_PREFIXES.items():
+        require(key not in values or values[key] == expected,
+                'object prefix requires maintenance: ' + key)
+    # The API passes this literal audience to verifyIdToken. Accept the Web
+    # OAuth client ID shape used by the app and its fixtures, not a URL/list.
+    require(GOOGLE_AUDIENCE not in values or re.fullmatch(r'[A-Za-z0-9_-]+\.apps\.googleusercontent\.com', values[GOOGLE_AUDIENCE]),
+            'Google Web OAuth audience requires maintenance: ' + GOOGLE_AUDIENCE)
+
+
+def candidate_api_config(values, service):
+    if service == 'api':
+        api_nonsecret(values)
+    else:
+        for key in sorted(API_ONLY_KEYS.intersection(values)):
+            raise Rejected('API-only environment key requires maintenance: ' + key)
+
+
+def credentials(old, new, service, *, approve_crm_initial=False):
     # Explicit non-credential list only; unknown additions/removals/changes
     # require maintenance too. Database/credential-bearing URLs are not exempt.
     nonsecret = set('PATH NODE_VERSION YARN_VERSION NODE_ENV PORT NITRO_HOST NITRO_PORT LOG_FORMAT LOG_LEVEL LOG_HTTP_BODY RMB_RATE_DEPLOYMENT_ENV RMB_RATE_SCHEDULER_ENABLED'.split())
     if service == 'api':
-        # An object namespace, not a credential. Absence supports the legacy
-        # runtime; any configured value must stay in this environment's prefix.
-        for value in (old.get('SPACES_AVATAR_PREFIX'), new.get('SPACES_AVATAR_PREFIX')):
-            require(value is None or value == f'avatars/{scope}', 'avatar prefix requires maintenance: SPACES_AVATAR_PREFIX')
-        nonsecret.add('SPACES_AVATAR_PREFIX')
+        api_nonsecret(old)
+        api_nonsecret(new)
+        nonsecret |= set(API_PREFIXES) | {GOOGLE_AUDIENCE}
     if service in ('cms', 'web', 'staging-web'):
         nonsecret |= set('NUXT_API_BASE_URL NUXT_CMS_ORIGIN NUXT_PUBLIC_SITE_URL NUXT_PUBLIC_GLOSSARY_ENABLED NUXT_PUBLIC_DUCKING_RECAPTCHA_SITE_KEY NUXT_NOINDEX'.split())
         for key in ('NUXT_API_BASE_URL', 'NUXT_CMS_ORIGIN', 'NUXT_PUBLIC_SITE_URL'):
@@ -298,12 +360,18 @@ def credentials(old, new, service):
                     url = urlsplit(value)
                     require(url.scheme in ('http', 'https') and url.hostname and url.username is None and url.password is None
                             and not url.query and not url.fragment and url.path in ('', '/'), 'URL requires separate maintenance: ' + key)
+    if service == f'crm-{scope}':
+        crm_env(old, 'login' if CRM_KEYS.intersection(old) else 'legacy')
+        crm_env(new, 'login')
+        nonsecret |= CRM_KEYS - {'NUXT_APP_SECRET'}
+        if approve_crm_initial and not CRM_KEYS.intersection(old):
+            nonsecret.add('NUXT_APP_SECRET')
     for key in sorted(set(old) | set(new)):
         if old.get(key) != new.get(key) and key not in nonsecret:
             raise Rejected('credential or unclassified environment change requires maintenance: ' + checked_id(key, KEY))
 
 
-def network_rules(service):
+def network_rules(service, mode=None):
     internal, egress, gateway = f'eth-cms-{scope}_internal', f'eth-cms-{scope}_egress', 'eth-web_default'
     if service == 'api':
         return {internal: set(), egress: set()}
@@ -311,19 +379,21 @@ def network_rules(service):
         return {internal: set(), gateway: {f'cms-{scope}'}}
     if service in ('web', 'staging-web'):
         return {egress: set(), gateway: {'web-staging' if service == 'staging-web' else service}}
-    return {gateway: {service}}
+    return {gateway: {service}, **({egress: set()} if mode == 'login' else {})}
 
 
 def network_model(model, service):
     result = {}
-    rules = network_rules(service)
-    for key, options in model['services'][service]['networks'].items():
+    attached = model['services'][service]['networks']
+    mode = crm_mode([model['networks'][key]['name'] for key in attached]) if component == 'crm' else None
+    rules = network_rules(service, mode)
+    for key, options in attached.items():
         network = model['networks'][key]['name']
         options = options or {}
         require(set(options) <= {'aliases'} and network in rules and network not in result)
         aliases = options.get('aliases', [])
         require(set(aliases) <= rules[network] and len(aliases) == len(set(aliases)))
-        if service in ('staging-web', 'cms') and network == 'eth-web_default':
+        if (service in ('staging-web', 'cms') or component == 'crm') and network == 'eth-web_default':
             require(set(aliases) == rules[network])
         result[network] = (key, sorted(aliases))
     require(set(result) == set(rules), 'network is not allowed for component/environment')
@@ -361,8 +431,10 @@ def service_model(model, name, frozen=False):
     log = data['logging']
     require(set(log) == {'driver', 'options'} and log['driver'] == 'json-file' and set(log['options']) == {'max-size', 'max-file'})
     require(all(isinstance(v, str) and re.fullmatch(r'[0-9]+[kmg]?', v) for v in log['options'].values()))
-    network_model(model, name)
+    networks = network_model(model, name)
     model_env(data)
+    if component == 'crm':
+        crm_env(model_env(data), crm_mode(networks))
     return data
 
 
@@ -431,6 +503,10 @@ def candidate(model):
     for name in services:
         repo = {'api': 'eth-cms-api', 'cms': 'eth-cms-web', 'web': 'eth-web-web', 'staging-web': 'eth-web-staging'}.get(name, 'eth-crm')
         require(model['services'][name]['image'] == repo + ':' + sha)
+        candidate_api_config(model_env(model['services'][name]), name)
+        if component == 'crm':
+            require(crm_mode(network_model(model, name)) == 'login', 'CRM candidate must use login configuration')
+            require(set(model_env(model['services'][name])) == CRM_KEYS, 'unexpected CRM environment key')
     db = None
     if component == 'cms':
         postgres, migrate = (model['services'][name] for name in ('postgres', 'migrate'))
@@ -439,6 +515,7 @@ def candidate(model):
         require(migrate['image'] == 'eth-cms-api-migrate:' + sha and model_env(migrate) == model_env(model['services']['api']))
         require(postgres['image'] == 'postgres:17-bookworm')
         db = model_env(postgres)
+        candidate_api_config(db, 'postgres')
         require(all(db.get(key) for key in ('POSTGRES_DB', 'POSTGRES_USER', 'POSTGRES_PASSWORD')))
     return dict(model=result, db=db)
 
@@ -465,6 +542,14 @@ def read_input():
     return json.load(sys.stdin.buffer)
 
 
+def private_env_path(path):
+    for parent in path.parents:
+        info = parent.lstat()
+        require(info.st_uid == info.st_gid == 0 and stat.S_ISDIR(info.st_mode)
+                and stat.S_IMODE(info.st_mode) in (0o700, 0o750, 0o755), 'unsafe environment directory')
+    private(path)
+
+
 def validate_inputs(model):
     require(model['name'] == project)
     paths = {}
@@ -475,6 +560,15 @@ def validate_inputs(model):
     elif component == 'web':
         paths = {'web': {'/etc/eth-web/recaptcha.env'}} if scope == 'production' else {
             'staging-web': {'/etc/eth-web/staging/ducking.env', '/etc/eth-web/staging/recaptcha.env'}}
+    elif component == 'crm':
+        name = services[0]
+        path = f'/etc/eth-crm/{scope}/crm.env'
+        paths = {name: {path}}
+        data = model['services'][name]
+        mode = crm_mode(network_model(model, name))
+        files = data.get('env_file', [])
+        require((not files if mode == 'legacy' else files in ([{'path': path}], [{'path': path, 'required': True}])),
+                'CRM environment file is outside recovery allowlist or not required')
     for name, data in model['services'].items():
         require(name in set(services) | set(paths), 'unexpected service in recovery profile')
         for entry in data.get('env_file', []):
@@ -483,11 +577,7 @@ def validate_inputs(model):
             require(str(path) in paths.get(name, set()), 'environment file is outside recovery allowlist')
             if not exists(path) and entry.get('required') is False:
                 continue
-            for parent in path.parents:
-                info = parent.lstat()
-                require(info.st_uid == info.st_gid == 0 and stat.S_ISDIR(info.st_mode)
-                        and stat.S_IMODE(info.st_mode) in (0o700, 0o750, 0o755), 'unsafe environment directory')
-            private(path)
+            private_env_path(path)
 
 
 def package(folder, role):
@@ -513,8 +603,9 @@ def package(folder, role):
         require(model['services'][name]['image'] == checked_id(entry['image'], IMAGE))
         checked_id(entry['container'], HEX)
         checked_id(entry['revision'], SHA)
-        require(set(entry['networks']) == set(network_rules(name)))
-        for net, (key, _) in network_model(model, name).items():
+        networks = network_model(model, name)
+        require(set(entry['networks']) == set(networks))
+        for net, (key, _) in networks.items():
             used_networks.add(key)
             require(model['networks'][key] == dict(name=net, external=True))
     require(set(model['networks']) == used_networks)
@@ -594,6 +685,41 @@ def run():
     if action == 'inputs':
         validate_inputs(read_input())
         return
+    if action == 'crm-preflight':
+        require(component == 'crm')
+        model = candidate(read_input())['model']
+        # Without recovery, permit only a first install or an exactly matching
+        # login baseline. Never cross the legacy/config boundary by tag alone.
+        if args == ['false']:
+            for name in services:
+                item = runtime(name, allow_absent=True)
+                if item:
+                    image, _ = exact_image(item['Image'])
+                    match(model, name, item, image)
+        return
+    if action == 'crm-runtime':
+        require(component == 'crm')
+        ident, mode = args
+        name = services[0]
+        item = runtime(name)
+        require(item['Id'] == ident and mode in ('legacy', 'login'), 'unexpected CRM runtime identity')
+        networks = item['NetworkSettings']['Networks']
+        require(crm_mode(networks) == mode, 'unexpected CRM runtime network mode')
+        container = item['Name'].removeprefix('/')
+        require(container in (approved_name(name), f'{project}-{name}-1'), 'unexpected CRM runtime name')
+        require(not item['HostConfig'].get('PortBindings') and not item['HostConfig'].get('PublishAllPorts'), 'CRM must not publish ports')
+        for network, endpoint in networks.items():
+            require(set(endpoint.get('Aliases') or ()) == {container, name}, 'unexpected CRM runtime aliases')
+            live_network = inspect('network', network)
+            require(live_network['Id'] == endpoint['NetworkID'], 'CRM runtime network identity differs')
+            for peer_id in live_network.get('Containers', {}):
+                if peer_id != ident:
+                    peer = inspect('container', checked_id(peer_id, HEX))
+                    aliases = peer['NetworkSettings']['Networks'][network].get('Aliases') or ()
+                    require(not {container, name}.intersection([*aliases, peer['Name'].removeprefix('/')]),
+                            'CRM runtime alias collides with another service')
+        crm_env(environment(item['Config']['Env']), mode)
+        return
     parents()
     journal = base / 'in-flight.json'
     if action == 'allocate':
@@ -649,7 +775,9 @@ def run():
         for name, item in live.items():
             image, _ = exact_image(item['Image'])
             require(item['State'].get('Health', {}).get('Status') == 'healthy', 'baseline application is not healthy')
-            credentials(environment(item['Config']['Env']), environment(image['Config'].get('Env')) | model_env(desired['model']['services'][name]), name)
+            mode = crm_mode(network_model(model, name)) if component == 'crm' else None
+            credentials(environment(item['Config']['Env']), environment(image['Config'].get('Env')) | model_env(desired['model']['services'][name]), name,
+                        approve_crm_initial=crm_transition(mode, item['Image']))
         save(folder / 'db-baseline.json', check_db(desired, bool(live)))
         freeze(folder, 'snapshot', model, live)
         return
@@ -661,7 +789,7 @@ def run():
             return
         entry = entries[services[0]]
         if component == 'crm':
-            print(entry['image'], entry['revision'])
+            print(entry['image'], entry['revision'], crm_mode(network_model(model, services[0])))
         else:
             revision = entry['revision']
             tags = set()
@@ -680,14 +808,19 @@ def run():
         if component == 'cms':
             migrate, _ = exact_image(args[-1])
             migration_env = environment(migrate['Config'].get('Env')) | model_env(desired['model']['services']['api'])
+            api_nonsecret(migration_env)
             if 'api' in entries:
                 credentials(model_env(model['services']['api']), migration_env, 'api')
         for name, ident in selected.items():
             image, _ = exact_image(ident)
             defaults = image['Config']
             require(not defaults.get('Volumes'), 'candidate image uses unsupported mounts')
+            effective = environment(defaults.get('Env')) | model_env(desired['model']['services'][name])
+            candidate_api_config(effective, name)
             if name in entries:
-                credentials(model_env(model['services'][name]), environment(defaults.get('Env')) | model_env(desired['model']['services'][name]), name)
+                mode = crm_mode(network_model(model, name)) if component == 'crm' else None
+                credentials(model_env(model['services'][name]), effective, name,
+                            approve_crm_initial=crm_transition(mode, entries[name]['image']))
         save(folder / 'images.json', selected)
         return
     if action in ('guard', 'start'):
@@ -699,6 +832,10 @@ def run():
         old_db = read(folder / 'db-baseline.json')
         require(old_db == db or old_db is None and not entries, 'PostgreSQL container changed after capture')
         if action == 'start':
+            if component == 'crm' and entries:
+                name = services[0]
+                mode = crm_mode(network_model(model, name))
+                require(mode != 'legacy' or crm_transition(mode, entries[name]['image']), 'CRM login transition requires maintenance approval')
             for ident in read(folder / 'images.json').values():
                 exact_image(ident)
             save(journal, dict(attempt=folder.name, status='swap-started'))

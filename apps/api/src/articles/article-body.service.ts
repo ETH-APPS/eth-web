@@ -30,6 +30,11 @@ const allowedTextAlignStyles = {
   h2: { 'text-align': [/^(left|center|right|justify)$/] },
   h3: { 'text-align': [/^(left|center|right|justify)$/] },
 };
+// Supported by the installed sanitizer, but omitted by its @types package.
+// An explicit empty rel must survive both passes and subsequent publishes.
+const emptyRelOptions: sanitizeHtml.IOptions & {
+  allowedEmptyAttributes: string[];
+} = { allowedEmptyAttributes: ['rel'] };
 
 function isSafeArticleHref(href: string | undefined) {
   if (!href || /\s/.test(href) || href.startsWith('//')) return false;
@@ -47,7 +52,7 @@ export class ArticleBodyService {
   constructor(private readonly prisma: PrismaService) {}
 
   async sanitize(
-    authorId: string,
+    _authorId: string,
     rawHtml: string,
     db: Prisma.TransactionClient = this.prisma,
   ) {
@@ -75,6 +80,7 @@ export class ArticleBodyService {
       },
       allowedStyles: allowedTextAlignStyles,
       allowedSchemes: ['http', 'https'],
+      ...emptyRelOptions,
       allowProtocolRelative: false,
       enforceHtmlBoundary: true,
       transformTags: {
@@ -105,7 +111,6 @@ export class ArticleBodyService {
       ? await db.mediaAsset.findMany({
           where: {
             id: { in: uniqueMediaIds },
-            uploadedById: authorId,
             kind: MediaKind.ARTICLE_BODY,
           },
         })
@@ -135,22 +140,25 @@ export class ArticleBodyService {
       },
       allowedStyles: allowedTextAlignStyles,
       allowedSchemes: ['http', 'https'],
+      ...emptyRelOptions,
       allowProtocolRelative: false,
       enforceHtmlBoundary: true,
       transformTags: {
-        a: (_tagName, attribs) => ({
-          tagName: 'a',
-          attribs: {
-            href: attribs.href,
-            target: '_blank',
-            rel: attribs.rel
-              ?.toLowerCase()
-              .split(/[\t\n\f\r ]+/)
-              .includes('nofollow')
-              ? 'noopener noreferrer nofollow'
-              : 'noopener noreferrer',
-          },
-        }),
+        a: (_tagName, attribs) => {
+          const tokens = (attribs.rel ?? 'noopener noreferrer')
+            .toLowerCase()
+            .split(/[\t\n\f\r ]+/);
+          return {
+            tagName: 'a',
+            attribs: {
+              href: attribs.href,
+              target: '_blank',
+              rel: ['noopener', 'noreferrer', 'nofollow', 'sponsored']
+                .filter((token) => tokens.includes(token))
+                .join(' '),
+            },
+          };
+        },
         img: (_tagName, attribs) => {
           const id = attribs['data-media-id'];
           const item = id ? mediaById.get(id) : undefined;

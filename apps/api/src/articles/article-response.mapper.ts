@@ -153,6 +153,7 @@ export function draftPayloadObject(
 export function toDraftResponse(draft: ArticleDraft) {
   return {
     id: draft.id,
+    authorId: draft.authorId,
     articleId: draft.articleId,
     title: draft.title,
     payload: draftPayloadObject(draft.payload),
@@ -165,6 +166,7 @@ export function toDraftResponse(draft: ArticleDraft) {
 export type CmsDraftCard = Pick<
   ArticleDraft,
   | 'id'
+  | 'authorId'
   | 'articleId'
   | 'title'
   | 'payload'
@@ -208,6 +210,7 @@ export function toCmsDraftCardResponse(
     : [];
   return {
     id: draft.id,
+    authorId: draft.authorId,
     articleId: draft.articleId,
     title: draft.title,
     slug: typeof payload.slug === 'string' ? payload.slug : '',

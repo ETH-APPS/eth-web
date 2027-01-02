@@ -1,13 +1,12 @@
 import { Body, Controller, Get, Header, Put } from '@nestjs/common';
-import {
-  ApiBadRequestResponse,
-  ApiConflictResponse,
-  ApiNotFoundResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiTags } from '@nestjs/swagger';
 import { CmsAccess } from '../articles/cms-access.decorator.js';
 import { ApiDataResponse } from '../openapi/api-data-response.decorator.js';
-import { ApiErrorResponseDto } from '../openapi/api-error-response.dto.js';
+import {
+  ApiErrorResponse,
+  validationExample,
+  notFoundExample,
+} from '../openapi/api-error-response.decorator.js';
 import {
   CmsGuideDto,
   GuideAuthorOptionDto,
@@ -24,7 +23,9 @@ export class ImportGuideController {
   @Get('pages/import-china-guide')
   @Header('Cache-Control', 'no-store')
   @ApiDataResponse(200, PublishedGuideDto)
-  @ApiNotFoundResponse({ type: ApiErrorResponseDto })
+  @ApiErrorResponse(404, {
+    cases: { notFound: notFoundExample('Guide not published') },
+  })
   getPublished() {
     return this.guide.getPublished();
   }
@@ -49,10 +50,17 @@ export class ImportGuideController {
   @CmsAccess()
   @Header('Cache-Control', 'no-store')
   @ApiDataResponse(200, CmsGuideDto)
-  @ApiBadRequestResponse({ type: ApiErrorResponseDto })
-  @ApiConflictResponse({
-    type: ApiErrorResponseDto,
+  @ApiErrorResponse(400, {
+    cases: { validation: validationExample({ version: ['REQUIRED'] }) },
+  })
+  @ApiErrorResponse(409, {
     description: 'GUIDE_VERSION_CONFLICT',
+    cases: {
+      conflict: {
+        code: 'GUIDE_VERSION_CONFLICT',
+        message: 'The guide has changed. Reload the current version.',
+      },
+    },
   })
   save(@Body() input: SaveGuideDto) {
     return this.guide.save(input);

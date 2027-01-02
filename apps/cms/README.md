@@ -38,10 +38,10 @@ CHROME_BIN= pnpm --filter cms test:http
 
 Filter `cms...` menyertakan `@eth/ui`, Nuxt Layer yang dibutuhkan CMS. Build
 harus selesai sebelum tes HTTP karena fixture menjalankan
-`.output/server/index.mjs`. `test:http` memilih delapan file secara eksplisit:
+`.output/server/index.mjs`. `test:http` memilih sembilan file secara eksplisit:
 `auth-session.test.mjs`, `glossary.test.mjs`, `rmb-rate-settings.test.mjs`,
 `cargo-rates.test.mjs`, `import-guide.test.mjs`, `profile.test.mjs`,
-`banner.test.mjs`, dan `sidebar-cta.test.mjs`. Fixture menjalankan CMS
+`banner.test.mjs`, `sidebar-cta.test.mjs`, dan `dashboard.test.mjs`. Fixture menjalankan CMS
 dan API simulasi di loopback dengan akun dan secret sintetis. Tidak perlu
 PostgreSQL, API NestJS, bucket, provider nyata, atau kredensial aplikasi.
 
@@ -133,6 +133,71 @@ respons server CMS. Keduanya juga dipakai dalam
 [deployment CMS](../../docs/cms/02-deployment-plan.md#health-check-cms-dan-api).
 
 ## Lokasi kerja UI
+
+### Dashboard dan kerja tim SEO
+
+`/dashboard` menampilkan empat total dari snapshot API, aksi cepat, artikel
+terbaru, kategori beserta hitungan artikel, tag beserta jumlah yang tidak
+ditampilkan, dan perubahan terbaru. Daftar lengkap dengan pagination tersedia
+di `/dashboard/articles` dan `/dashboard/changes`. Untuk pencarian/filter,
+buka manajemen artikel di `/articles`. Tombol kategori/tag menggunakan halaman
+taksonomi yang sama dan aksi cepat langsung membuka form tambah yang sesuai.
+Panel Aksi Cepat memakai aset banner lokal `public/dashboard-quick-actions.png`
+sebagai latar dekoratif; tombolnya tetap berupa tautan yang bisa diakses keyboard.
+Dashboard dan manajemen `/articles` memakai `CmsArticleList` yang sama untuk
+kartu dan tabel. Dashboard memakai baris ringkas dengan garis pemisah di desktop;
+panel yang sempit memakai susunan bertumpuk. Judul dan ringkasan masing-masing
+satu baris dengan elipsis bila panjang. Aksi per baris hanya Ubah dan Hapus.
+Ringkasan berasal dari API dashboard; filter dan pagination manajemen artikel
+tidak digabung.
+
+Browser memakai Axios dan TanStack Vue Query. Tiga GET `/api/cms/dashboard`,
+`/api/cms/dashboard/articles`, dan `/api/cms/dashboard/changes` diteruskan ke
+path NestJS yang tetap dengan `cmsAccessToken()` dan `private, no-store`; URL
+privat API dan Bearer tidak dikirim ke browser.
+
+Total artikel = terbit + terjadwal + draft baru, tanpa menghitung salinan revisi
+atau angka pertumbuhan. Perubahan terbaru hanya mencerminkan kondisi resource
+yang masih ada, bukan audit trail dan bukan informasi pelaku edit. Kegagalan
+API menampilkan coba lagi, bukan angka nol. Mutasi artikel/draft, banner, dan
+taksonomi menginvalidasi snapshot dan daftar dashboard; buka kembali atau
+fokuskan jendela untuk memuat ulang status jadwal. Tidak ada polling atau push.
+Ikuti [kontrak dashboard](../../docs/cms/06-dashboard-api-handoff.md).
+
+Seluruh anggota dengan `CMS_ACCESS` dapat melihat, mengedit, menerbitkan, dan
+menghapus artikel/draft seluruh tim. Penulis asli tetap dipertahankan meskipun
+rekan lain mengedit atau menerbitkan. Media artikel dapat dipakai bersama;
+konflik versi draft/revisi tetap perlu ditinjau, bukan ditimpa otomatis.
+
+Verifikasi lokal 2 Januari 2027:
+
+```sh
+pnpm --filter cms typecheck
+pnpm --filter cms build
+CHROME_BIN= pnpm --filter cms test:http
+CHROME_BIN=/path/to/chrome node apps/cms/test/dashboard-browser.mjs
+CHROME_BIN=/path/to/chrome node apps/cms/test/article-revision-browser.mjs
+git diff --check
+```
+
+- Typecheck, build, dan pemeriksaan diff lulus. HTTP CMS: 50 lulus, 1 kasus
+  browser tarif opsional dilewati; tiga tes dashboard mencakup sesi/izin, query,
+  pagination, cache, dan status error upstream.
+- Chrome dengan API sintetis memeriksa loading/error/retry/kosong, cover gagal,
+  draft belum lengkap, pemetaan tautan, pagination, form tambah taksonomi,
+  konflik hapus glosarium, dan refetch setelah mutasi. Tidak ada overflow
+  horizontal pada 320, 390, 768, 1023, 1024, 1280, 1440 px dan 1280×540;
+  breakpoint navigasi, target 44 px, Tab, Enter, Escape, dan fokus dialog lulus.
+  Screenshot 390/1440 ada di direktori temp `cms-dashboard-consumer-artifacts`
+  (override `DASHBOARD_BROWSER_ARTIFACTS`). Smoke editor revisi juga lulus,
+  termasuk konflik versi dan alur draft/terjadwal.
+- Lima suite API terarah (`cms-dashboard`, `article-management`, `cms-articles`,
+  `public-articles`, dan `openapi-errors`): 154 lulus di PostgreSQL 17 UTF-8
+  disposable. Cakupan ini termasuk kolaborasi dua akun dan penulis asli.
+- Referensi hanya screenshot desktop yang dilampirkan, tanpa Figma atau desain
+  mobile; layout mobile mengikuti pedoman repo dan shell CMS tidak diubah.
+  Browser dan NestJS diuji terpisah; belum ada uji browser lintas-engine atau
+  deployment. API dashboard harus tersedia sebelum consumer CMS dirilis.
 
 ### Profil akun dan avatar
 
@@ -252,11 +317,21 @@ saat navigasi, tutup/auto-dismiss, serta posisi/warna/overflow pada 320, 390,
 `/tmp/eth-cms-toast-artifacts/settings-{390,1440}.png`. Tidak ada referensi Figma,
 pengujian lintas-browser, atau verifikasi deployment untuk perubahan ini.
 
-Di editor isi artikel, buka **Link** lalu centang **Nofollow** bila diperlukan.
-Pilihan berlaku per tautan (termasuk path internal), tidak memengaruhi FAQ, dan
-ditampilkan kembali saat tautan diedit. Hapus centang dan simpan untuk melepas
-token. API versi yang mendukung nofollow diperlukan saat menerbitkan atau
-menyimpan perubahan artikel terjadwal.
+Di editor isi artikel, buka **Link** untuk mengatur **Nofollow**, **Noreferrer**,
+**Noopener**, dan **Sponsored** secara independen. Semua checkbox dapat dicentang
+atau dilepas. Noreferrer dan Noopener tercentang sebagai nilai awal untuk tautan
+baru; saat membuka tautan existing, checkbox mengikuti atribut yang tersimpan.
+Sponsored menandai tautan iklan atau penempatan berbayar. Pilihan berlaku per
+tautan (termasuk path internal), bertahan pada draft, revisi, dan artikel
+terjadwal, serta ditampilkan kembali saat tautan diedit. Melepas semua centang
+menyimpan `rel=""`; tidak ada token yang dipasang ulang. Tautan tetap memakai
+`target="_blank"`. Opsi tambahan ini hanya tersedia di body artikel,
+bukan editor panduan impor atau FAQ.
+
+API yang mendukung seluruh pilihan rel ini harus tersedia sebelum CMS digunakan
+untuk menerbitkan atau menyimpan artikel terjadwal. Tidak perlu migration.
+API lama dapat menghapus Sponsored atau memasang ulang Noopener/Noreferrer
+pada penulisan berikutnya.
 
 - `app/layouts/auth.vue`: shell login.
 - `app/layouts/dashboard.vue`: shell dashboard dan sidebar.
@@ -563,8 +638,8 @@ lokal sebelum memilih **Muat ulang versi server**. Jika artikel publik berubah
 setelah draft dibuat, tinjau versi publik terbaru dan salin pekerjaan sebelum
 menghapus draft lama secara eksplisit. Lihat [handoff revisi CMS](../../docs/cms/04-published-revision-plan.md).
 
-Halaman dashboard dan manajemen lain masih placeholder. Sidebar dan header
-berasal dari `app/layouts/dashboard.vue` untuk seluruh halaman dashboard.
+Sidebar dan header berasal dari `app/layouts/dashboard.vue` untuk seluruh
+halaman dashboard; halaman manajemen yang belum terhubung tetap placeholder.
 
 Menu **Media** (`/media`) menampilkan cover, gambar isi artikel, dan ilustrasi
 banner yang tercatat di `MediaAsset`. Galeri menyediakan pratinjau, filter jenis,
